@@ -38,6 +38,7 @@ import { blobConfigured, getDataUrl, putDataUrl } from "./blob-store";
 import { parseModelJson } from "./json-repair";
 import { SONNET_MODEL, THINKING_OFF } from "./claude-model";
 import { createLogger } from "./logger";
+import { sourceForFiling, sourceOf } from "./strategist-sources";
 
 const log = createLogger("Strategist-reports");
 
@@ -56,6 +57,19 @@ export type ReportLevel = { instrument: string; kind: "support" | "resistance" |
 export type ReportFxView = { pair: string; view: string; forecast?: string; horizon?: string };
 
 export type ReportSummary = {
+  /**
+   * The same framework as the Fundstrat dailies (Newton / Lee), set when the
+   * report is filed: a fixed three-way view, the wording it rests on, a
+   * one-line headline, and what changed since the same source's prior report.
+   * All optional — reports filed before Nov 27 2026 have none and fall back
+   * to the keyword read of `stance`.
+   */
+  view?: "positive" | "neutral" | "negative" | "not stated";
+  viewBasis?: string;
+  headline?: string;
+  changeVsPrior?: string;
+  /** The report `changeVsPrior` was measured against. */
+  priorId?: string;
   /** A few words, in the strategist's own terms ("Cautious near term"). */
   stance: string;
   /** The short version: 3–5 bullets. */
@@ -142,6 +156,10 @@ Return ONE JSON object and nothing else:
   "title": "the report's own title, or \\"\\"",
   "reportDate": "YYYY-MM-DD publication date as printed, or \\"\\"",
   "stance": "the author's overall stance in at most 8 words, in THEIR terms (e.g. \\"Cautious near term, constructive into year-end\\"). \\"No overall stance stated\\" if there is none.",
+  "view": "exactly one of: positive | neutral | negative | not stated — the author's OWN overall conclusion on the main subject of the report (for equity strategy and technical reports: the equity market over their stated horizon). positive = they expect gains / recommend adding risk; negative = they expect declines / recommend reducing risk; neutral = balanced, range-bound or explicitly two-sided; not stated = the report draws no overall conclusion (a data pack, a thematic piece). When the author gives different views for different horizons, use the view for the report's own main horizon (a weekly technical note: the intermediate-term trend; a year-ahead outlook: the 12 months) and name that horizon in viewBasis. Never infer a view the author does not state.",
+  "viewBasis": "the phrase or sentence the view rests on, close to the author's wording, at most 25 words. \\"\\" when view is not stated.",
+  "headline": "one line, at most 18 words: what this report says, in the author's terms",
+  "changeVsPrior": "ONLY when a PRIOR REPORT block is given below: 1-2 sentences on what changed versus it — the view, a target, a level, a recommendation — with the figures. \\"No material change\\" if nothing did. \\"\\" when no PRIOR REPORT block is given.",
   "bullets": ["3 to 5 short bullets, at most 22 words each: the points that matter most"],
   "full": [{ "heading": "section or theme", "points": ["every substantive point in that section, one per item, with its numbers"] }],
   "levels": [{ "instrument": "S&P 500", "kind": "support | resistance | target | other", "value": "6,800", "note": "optional context" }],
@@ -154,6 +172,24 @@ carries a view, a forecast or a recommendation. "levels" and "fx" are empty arra
 
 const str = (v: unknown, max = 400) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const strs = (v: unknown, n: number, max = 400) => (Array.isArray(v) ? v.map((x) => str(x, max)).filter(Boolean).slice(0, n) : []);
+
+type View = NonNullable<ReportSummary["view"]>;
+const VIEWS: View[] = ["positive", "neutral", "negative", "not stated"];
+
+/** What the model is shown of the same source's previous report, so it can say what changed. */
+export type PriorForPrompt = { id: string; date: string; title: string; summary: ReportSummary };
+function priorBlock(p: PriorForPrompt): string {
+  const s = p.summary;
+  return [
+    `--- PRIOR REPORT FROM THE SAME SOURCE (${p.date}: "${p.title}") — a summary, for comparison only ---`,
+    `View: ${s.view ?? "not recorded"} · Stance in their words: ${s.stance}`,
+    ...(s.headline ? [`Headline: ${s.headline}`] : []),
+    ...s.bullets.map((b) => `- ${b}`),
+    ...(s.levels.length ? [`Levels: ${s.levels.map((l) => `${l.instrument} ${l.kind} ${l.value}`).join("; ")}`] : []),
+    ...(s.fx.length ? [`Currency: ${s.fx.map((f) => `${f.pair} ${f.forecast ?? f.view}`).join("; ")}`] : []),
+    "--- END PRIOR REPORT ---",
+  ].join("\n");
+}
 
 type Extracted = { author: string; firm: string; title: string; reportDate: string; summary: ReportSummary };
 
@@ -194,20 +230,26 @@ function shape(raw: Record<string, unknown>): Extracted {
     firm: str(raw.firm, 120),
     title: str(raw.title, 200),
     reportDate: /^\d{4}-\d{2}-\d{2}$/.test(reportDate) ? reportDate : "",
-    summary: { stance: str(raw.stance, 120) || "No overall stance stated", bullets: strs(raw.bullets, 6, 300), full, levels, fx, topics: strs(raw.topics, 6, 40), model: SONNET_MODEL, at: new Date().toISOString() },
+    summary: {
+      ...(VIEWS.includes(str(raw.view, 20).toLowerCase() as View) ? { view: str(raw.view, 20).toLowerCase() as View } : {}),
+      ...(str(raw.viewBasis, 260) ? { viewBasis: str(raw.viewBasis, 260) } : {}),
+      ...(str(raw.headline, 220) ? { headline: str(raw.headline, 220) } : {}),
+      ...(str(raw.changeVsPrior, 500) ? { changeVsPrior: str(raw.changeVsPrior, 500) } : {}),
+      stance: str(raw.stance, 120) || "No overall stance stated", bullets: strs(raw.bullets, 6, 300), full, levels, fx, topics: strs(raw.topics, 6, 40), model: SONNET_MODEL, at: new Date().toISOString() },
   };
 }
 
 /** One model call. `pdfDataUrl` is used only when the text layer was empty (an image-only PDF). */
-async function extract(text: string, pdfDataUrl?: string): Promise<Extracted> {
+async function extract(text: string, pdfDataUrl?: string, prior?: PriorForPrompt | null): Promise<Extracted> {
   const client = new Anthropic();
+  const instructions = prior ? `${SCHEMA}\n\n${priorBlock(prior)}` : SCHEMA;
   const content: Anthropic.ContentBlockParam[] =
     !text && pdfDataUrl
       ? [
           { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdfDataUrl.slice(pdfDataUrl.indexOf(",") + 1) } },
-          { type: "text", text: SCHEMA },
+          { type: "text", text: instructions },
         ]
-      : [{ type: "text", text: `${SCHEMA}\n\n--- DOCUMENT ---\n${text.slice(0, MODEL_TEXT_CAP)}` }];
+      : [{ type: "text", text: `${instructions}\n\n--- DOCUMENT ---\n${text.slice(0, MODEL_TEXT_CAP)}` }];
   const msg = await client.messages.create({ model: SONNET_MODEL, thinking: THINKING_OFF, max_tokens: 6000, messages: [{ role: "user", content }] });
   const out = msg.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
@@ -269,10 +311,27 @@ export async function fileStrategistReport(input: {
     }
   }
 
+  // The same source's most recent report with a summary, so the new summary can say what changed.
+  let prior: PriorForPrompt | null = null;
+  try {
+    const all = await listStrategistReports();
+    // The source is read from the subject and the opening of the document; with no match there is no prior (never guessed).
+    const source = sourceForFiling(parsed.firm, parsed.kind, `${parsed.title} ${input.subject}`, text.slice(0, 4000));
+    const hit = source
+      ? all
+          .filter((r) => r.source !== "note" && r.summary && sourceOf(r)?.id === source.id)
+          .sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0]
+      : undefined;
+    if (hit?.summary) prior = { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary };
+  } catch (e) {
+    log.warn("could not look up the prior report:", e);
+  }
+
   let ex: Extracted | null = null;
   let summaryError: string | undefined;
   try {
-    ex = await extract(text, input.pdfDataUrl);
+    ex = await extract(text, input.pdfDataUrl, prior);
+    if (ex && prior && ex.summary.changeVsPrior) ex.summary.priorId = prior.id;
   } catch (e) {
     summaryError = e instanceof Error ? e.message : String(e);
     log.warn("summary failed:", summaryError);

@@ -117,7 +117,8 @@ export function auditFund(fd: FundLike | null | undefined, today: string): FundI
       seen.add(k);
     }
   }
-  const stamp = fd.holdingsLastUpdated ?? fd.lastUpdated;
+  // A filed report states the date its holdings are as of; a feed only has the day we fetched it.
+  const stamp = (fd as { holdingsAsOf?: string }).holdingsAsOf ?? fd.holdingsLastUpdated ?? fd.lastUpdated;
   if (!stamp) out.push({ severity: "missing", what: "No date on the holdings data." });
   else {
     const age = Math.round((Date.parse(today) - Date.parse(stamp.slice(0, 10))) / 86_400_000);

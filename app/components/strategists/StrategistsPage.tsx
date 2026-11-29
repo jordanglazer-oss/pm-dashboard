@@ -17,6 +17,7 @@
  * is a hand-set stance (POST /api/strategist-stance, one id at a time).
  */
 
+import { StrategyReportUpload } from "@/app/components/intake/ReportUpload";
 import React, { useMemo, useState } from "react";
 import type { ReportKind, StrategistReport } from "@/app/lib/strategist-reports";
 import type { FundstratView, StrategistView } from "@/app/api/fundstrat-view/route";
@@ -26,6 +27,7 @@ import {
   fundstratKey,
   reportsFor,
   resolveStance,
+  stanceTextOf,
   unmatchedReports,
   type SourceGroup,
   type Stance,
@@ -146,7 +148,7 @@ function ReportList({ reports, overrides, showFirm }: { reports: StrategistRepor
   return (
     <div>
       {reports.map((r) => {
-        const st = resolveStance(r.summary?.stance, r.id, overrides);
+        const st = resolveStance(stanceTextOf(r), r.id, overrides);
         return (
           <div key={r.id} className="border-b border-line-soft py-2 last:border-b-0">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -175,9 +177,12 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
   const latest = fs ? null : (emailed[0] ?? null);
   const has = Boolean(fs || latest);
 
+  // Their wording is shown; the three-way tag is read from the fixed view set at filing when there is one.
   const stanceText = fs ? fs.stance : (latest?.summary?.stance ?? "");
   const key = fs && source.fundstrat ? fundstratKey(source.fundstrat, fs.date) : (latest?.id ?? null);
-  const st = resolveStance(stanceText, key, overrides);
+  const st = resolveStance(fs ? fs.stance : stanceTextOf(latest), key, overrides);
+  const headline = fs ? fs.headline : latest?.summary?.headline;
+  const change = fs ? null : latest?.summary?.changeVsPrior;
   const bullets = fs ? fs.bullets : (latest?.summary?.bullets ?? []);
   const date = fs ? fs.date : latest?.date;
   const earlier = fs ? emailed : emailed.slice(1);
@@ -196,10 +201,12 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
           <div className="text-[15px] leading-snug text-ink-2">
             <span className="text-ink-3">In their words: </span>
             <span className="font-semibold capitalize text-ink">{stanceText || "no stance stated"}</span>
-            {fs?.headline ? <span> — {fs.headline}</span> : null}
+            {headline ? <span> — {headline}</span> : null}
           </div>
+          {!fs && latest?.summary?.viewBasis ? <div className="text-[13.5px] text-ink-3">Based on: &ldquo;{latest.summary.viewBasis}&rdquo;</div> : null}
           {latest && <div className="text-[13.5px] text-ink-3">{latest.title}</div>}
           {bullets.length ? <Bullets items={bullets.slice(0, 4)} className="mt-1" /> : <Empty>{latest?.summaryError ? `No summary: ${latest.summaryError}` : "No summary on file."}</Empty>}
+          {change ? <p className="text-[14.5px] text-ink-2"><span className="font-semibold text-ink">Change from the prior report: </span>{change}</p> : null}
         </>
       ) : (
         <div className="text-[14.5px] text-ink-2">
@@ -275,11 +282,15 @@ export default function StrategistsPage() {
   return (
     <Page title="Strategists" lede="What each strategist is saying. Their views, not ours.">
       {reports.loading && <Card><Loading what="Loading reports" /></Card>}
+      <Card title="Add a report" sub="PDF · filed the same way as an emailed one">
+        <StrategyReportUpload onFiled={() => window.location.reload()} />
+      </Card>
       {group("strategists")}
       {group("technicals")}
 
       <Explain prefKey="explain.strategists.stance" label="How the stance is set" className="px-1">
-        <p className="text-[13px]">Positive, Neutral or Negative is read from the report&apos;s own wording (for example &ldquo;constructive&rdquo; reads Positive, &ldquo;cautious&rdquo; reads Negative; the first such word decides). Wording that fits none shows &ldquo;Not stated&rdquo;. It is the author&apos;s view, never ours. Open a card to set the stance by hand; that is marked &ldquo;set by hand&rdquo; and can be undone. Summaries are extracted from each report by AI. Newton and Lee come from the Fundstrat daily notes; the summary covers their latest note. No economists are listed.</p>
+        <p className="text-[13px]">For reports filed from Nov 27 2026 on, the three-way view is set when the report is read, from the author&apos;s own stated conclusion for the report&apos;s main horizon, with the phrase it rests on shown as &ldquo;Based on&rdquo;; a report with no overall conclusion reads &ldquo;Not stated&rdquo;. &ldquo;Change from the prior report&rdquo; compares it with the same source&apos;s previous report on file.</p>
+        <p className="mt-1 text-[13px]">For earlier reports, Positive, Neutral or Negative is read from the report&apos;s own wording (for example &ldquo;constructive&rdquo; reads Positive, &ldquo;cautious&rdquo; reads Negative; the first such word decides). Wording that fits none shows &ldquo;Not stated&rdquo;. It is the author&apos;s view, never ours. Open a card to set the stance by hand; that is marked &ldquo;set by hand&rdquo; and can be undone. Summaries are extracted from each report by AI. Newton and Lee come from the Fundstrat daily notes; the summary covers their latest note. No economists are listed.</p>
       </Explain>
 
       {other.length > 0 && (
@@ -311,7 +322,7 @@ export default function StrategistsPage() {
             <div className="-mx-5">
               <Table head={[{ label: "Date" }, { label: "Firm" }, { label: "Author" }, { label: "Type" }, { label: "Stance" }, { label: "In their words" }, { label: "Title" }]} minWidth={980}>
                 {shown.map((r) => {
-                  const st = resolveStance(r.summary?.stance, r.id, overrides);
+                  const st = resolveStance(stanceTextOf(r), r.id, overrides);
                   return (
                     <tr key={r.id}>
                       <td className={`${TD} whitespace-nowrap`}>{fmtAsOf(r.date)}</td>

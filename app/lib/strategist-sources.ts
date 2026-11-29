@@ -40,14 +40,18 @@ export type StrategistSource = {
 export const STRATEGIST_SOURCES: StrategistSource[] = [
   // ── Strategists ──
   { id: "lee", name: "Tom Lee", firm: "Fundstrat", group: "strategists", match: { firm: "Fundstrat", author: "tom\\s+lee|\\blee\\b" }, fundstrat: "lee", subject: "Strategist Lee (the daily note, pasted in)" },
-  { id: "cembalest", name: "Michael Cembalest", firm: "J.P. Morgan", group: "strategists", match: { firm: "JPM", author: "cembalest", title: "cembalest|eye on the market" }, subject: "Strategy: JPM – Cembalest – Eye on the Market" },
+  { id: "cembalest", name: "Michael Cembalest", firm: "J.P. Morgan · Eye on the Market", group: "strategists", match: { firm: "JPM", author: "cembalest", title: "cembalest|eye on the market" }, subject: "Strategy: JPM – Eye on the Market" },
+  { id: "lakos-bujas", name: "Dubravko Lakos-Bujas", firm: "J.P. Morgan · US Equity Strategy", group: "strategists", match: { firm: "JPM", author: "lakos", title: "us equity strategy|equity outlook|lakos" }, subject: "Strategy: JPM – US Equity Strategy" },
+  { id: "calvasina", name: "Lori Calvasina", firm: "RBC Capital Markets · The Pulse of the Market", group: "strategists", match: { firm: "RBC", author: "calvasina", title: "pulse of the market|calvasina" }, subject: "Strategy: RBC – The Pulse of the Market" },
+  { id: "mahaffy", name: "Sara Mahaffy", firm: "RBC Capital Markets · Canadian Compass", group: "strategists", match: { firm: "RBC", author: "mahaffy", title: "canadian compass|mahaffy" }, subject: "Strategy: RBC – Canadian Compass" },
   { id: "timmer", name: "Jurrien Timmer", firm: "Fidelity", group: "strategists", match: { author: "timmer", title: "timmer" }, pending: "no feed yet", subject: "Strategy: Other – Fidelity – Timmer" },
-  { id: "rbc-strategist", name: "RBC strategist", firm: "RBC", group: "strategists", match: { firm: "RBC", kind: "strategy" }, pending: "strategist to be chosen by the team", subject: "Strategy: RBC – …" },
   { id: "sia-action", name: "SIA equity action call", firm: "SIA Charts", group: "strategists", match: { title: "SIA.*equity action" }, pending: "no report on file yet", subject: "Strategy: Other – SIA – Equity Action Call" },
   { id: "rbc-fx", name: "RBC FX forecast", firm: "RBC · Currency Outlook", group: "strategists", match: { firm: "RBC", kind: "fx" }, subject: "FX: RBC – …" },
   // ── Technicals ──
   { id: "newton", name: "Mark Newton", firm: "Fundstrat", group: "technicals", match: { firm: "Fundstrat", author: "newton" }, fundstrat: "newton", subject: "Strategist Newton (the daily note, pasted in)" },
-  { id: "sluymer", name: "Robert Sluymer", firm: "RBC", group: "technicals", match: { firm: "RBC", kind: "technical" }, subject: "Technical: RBC – Sluymer – …" },
+  // RBC Wealth Management's Portfolio Advisory Group publishes "Trend & Cycle" (Roadmap, Technical Market Update) and
+  // "The Long View" without naming an author; the team reads them as Robert Sluymer's work. Internal use only.
+  { id: "sluymer", name: "Robert Sluymer", firm: "RBC · Portfolio Advisory Group · Trend & Cycle", group: "technicals", match: { firm: "RBC", kind: "technical" }, subject: "Technical: RBC – Trend & Cycle" },
 ];
 
 export const GROUP_LABEL: Record<SourceGroup, string> = { strategists: "Strategists", technicals: "Technicals" };
@@ -125,6 +129,15 @@ export function resolveStance(text: string | null | undefined, key: string | nul
 
 // ── Latest read per source, and the roll-up ───────────────────────
 
+/**
+ * The text a report's stance is read from: the fixed view set when the report
+ * was filed (Nov 27 2026 on), else the author's own stance wording.
+ */
+export function stanceTextOf(r: Pick<StrategistReport, "summary"> | null | undefined): string {
+  const v = r?.summary?.view;
+  return v ? v : (r?.summary?.stance ?? "");
+}
+
 /** The latest thing a source said. `key` is what a hand-set stance is stored under. */
 export type SourceRead = { stanceText: string; date: string; key: string };
 /** Fundstrat views from /api/fundstrat-view (their stance word, their date). */
@@ -140,7 +153,7 @@ export function latestRead(source: StrategistSource, reports: StrategistReport[]
     if (v) return { stanceText: v.stance, date: v.date, key: fundstratKey(source.fundstrat, v.date) };
   }
   const r = reportsFor(source, reports, sources).find((x) => x.source !== "note");
-  return r ? { stanceText: r.summary?.stance ?? "", date: r.date, key: r.id } : null;
+  return r ? { stanceText: stanceTextOf(r), date: r.date, key: r.id } : null;
 }
 
 export type GroupRollup = {
@@ -156,6 +169,13 @@ export type GroupRollup = {
 
 /** A person is named by surname; a desk or product ("RBC strategist", "SIA equity action call") keeps its full name. */
 const lastName = (name: string) => (/^(RBC|SIA|J\.P\.|JPM|Fidelity|Fundstrat)\b/i.test(name) ? name : (name.split(/\s+/).pop() ?? name));
+
+/** Which source a report being filed belongs to, from its subject and the opening of its text (the author is not known until it is read). Null = none; never guessed. */
+export function sourceForFiling(firm: ReportFirm, kind: ReportKind, subjectTitle: string, textHead: string, sources: StrategistSource[] = STRATEGIST_SOURCES): StrategistSource | null {
+  const probe = { firm, kind, title: `${subjectTitle} ${textHead}`, subject: "", author: undefined };
+  const hits = sources.filter((s) => !s.fundstrat && matchesSource(s, probe));
+  return hits.find((s) => s.match.author || s.match.title) ?? hits[0] ?? null;
+}
 
 /**
  * One line per group for the Market Brief roll-up. Counts only sources with a

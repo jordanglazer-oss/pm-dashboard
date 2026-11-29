@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STRATEGIST_SOURCES, fundstratKey, latestRead, reportsFor, resolveStance, sourceOf, stanceBucket, strategistRollup, unmatchedReports } from "@/app/lib/strategist-sources";
+import { STRATEGIST_SOURCES, sourceForFiling, stanceTextOf, fundstratKey, latestRead, reportsFor, resolveStance, sourceOf, stanceBucket, strategistRollup, unmatchedReports } from "@/app/lib/strategist-sources";
 import type { StrategistReport } from "@/app/lib/strategist-reports";
 
 const rep = (over: Partial<StrategistReport> & { id: string }): StrategistReport => ({
@@ -71,7 +71,7 @@ describe("Strategist sources — which card a report lands on", () => {
   });
   it("there are no economists and every source has a group", () => {
     expect(STRATEGIST_SOURCES.every((s) => s.group === "strategists" || s.group === "technicals")).toBe(true);
-    expect(STRATEGIST_SOURCES.map((s) => s.id)).toEqual(["lee", "cembalest", "timmer", "rbc-strategist", "sia-action", "rbc-fx", "newton", "sluymer"]);
+    expect(STRATEGIST_SOURCES.map((s) => s.id)).toEqual(["lee", "cembalest", "lakos-bujas", "calvasina", "mahaffy", "timmer", "sia-action", "rbc-fx", "newton", "sluymer"]);
   });
   it("Newton and Lee read from the Fundstrat view, under the note's own id", () => {
     const src = STRATEGIST_SOURCES.find((s) => s.id === "newton")!;
@@ -93,7 +93,7 @@ describe("Strategist roll-up — the Market Brief lines", () => {
   it("counts when there are more than three", () => {
     const reports = [
       rep({ id: "c1", firm: "JPM", title: "Eye on the Market", summary: withStance("Constructive") }),
-      rep({ id: "r1", firm: "RBC", kind: "strategy", summary: withStance("Bullish") }),
+      rep({ id: "r1", firm: "RBC", kind: "strategy", author: "Lori Calvasina", title: "The Pulse of the Market", summary: withStance("Bullish") }),
       rep({ id: "f1", firm: "RBC", kind: "fx", summary: withStance("Cautious on the loonie") }),
       rep({ id: "t1", firm: "Other", author: "Jurrien Timmer", summary: withStance("Watching breadth") }),
     ];
@@ -109,5 +109,31 @@ describe("Strategist roll-up — the Market Brief lines", () => {
   });
   it("says so when nothing is on file", () => {
     expect(strategistRollup(STRATEGIST_SOURCES, [], {}, {}).map((g) => g.line)).toEqual(["no data yet", "no data yet"]);
+  });
+});
+
+describe("Strategist intake — Nov 27 2026 sources and the fixed view", () => {
+  it("each sample series lands on its own card", () => {
+    const r = (o: Partial<StrategistReport>) => rep({ id: "x", ...o });
+    expect(sourceOf(r({ firm: "JPM", kind: "strategy", author: "Dubravko Lakos-Bujas", title: "2027 US Equity Outlook" }))?.id).toBe("lakos-bujas");
+    expect(sourceOf(r({ firm: "JPM", kind: "strategy", author: "Michael Cembalest", title: "The Icarus Files" }))?.id).toBe("cembalest");
+    expect(sourceOf(r({ firm: "RBC", kind: "strategy", author: "Lori Calvasina", title: "Higher Ground, Harder Climb" }))?.id).toBe("calvasina");
+    expect(sourceOf(r({ firm: "RBC", kind: "strategy", author: "Sara Mahaffy, CFA", title: "TSX Valuations Getting Close To Compelling" }))?.id).toBe("mahaffy");
+    expect(sourceOf(r({ firm: "RBC", kind: "technical", title: "Trend & Cycle Roadmap - November 25th, 2026" }))?.id).toBe("sluymer");
+    expect(sourceOf(r({ firm: "RBC", kind: "technical", title: "The Long View - November 2026" }))?.id).toBe("sluymer");
+  });
+  it("at filing, the source is read from the subject or the opening text; an unknown RBC strategy report matches none", () => {
+    expect(sourceForFiling("RBC", "strategy", "RBC strategy report", "INVESTMENT STRATEGY RESEARCH The Pulse of the Market Lori Calvasina")?.id).toBe("calvasina");
+    expect(sourceForFiling("RBC", "strategy", "Canadian Compass", "")?.id).toBe("mahaffy");
+    expect(sourceForFiling("JPM", "strategy", "JPM strategy report", "Global Markets Strategy US Equity Strategy 2027 US Equity Outlook")?.id).toBe("lakos-bujas");
+    expect(sourceForFiling("RBC", "strategy", "RBC strategy report", "Some other desk note")).toBeNull();
+    expect(sourceForFiling("RBC", "technical", "RBC technical report", "CHART CORNER")?.id).toBe("sluymer");
+  });
+  it("the fixed view set at filing decides the tag; older reports fall back to the wording", () => {
+    const withView = rep({ id: "v", summary: { ...withStance("Bleak backdrop, but the supercycle is intact"), view: "positive" } });
+    expect(stanceTextOf(withView)).toBe("positive");
+    expect(stanceBucket(stanceTextOf(withView))).toBe("Positive");
+    expect(stanceBucket(stanceTextOf(rep({ id: "n", summary: { ...withStance("whatever"), view: "not stated" } })))).toBeNull();
+    expect(stanceTextOf(rep({ id: "o", summary: withStance("Cautious near term") }))).toBe("Cautious near term");
   });
 });

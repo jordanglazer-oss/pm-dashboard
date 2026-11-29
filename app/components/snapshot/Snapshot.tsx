@@ -437,7 +437,7 @@ export default function Snapshot() {
   const fundAsOf = useMemo(() => {
     const dates = held
       .map((h) => stocks.find((s) => tickerMatch(s.ticker, h.symbol))?.fundData)
-      .map((f) => f?.holdingsLastUpdated ?? f?.lastUpdated)
+      .map((f) => (f as { holdingsAsOf?: string } | undefined)?.holdingsAsOf ?? f?.holdingsLastUpdated ?? f?.lastUpdated)
       .filter((d): d is string => Boolean(d))
       .map((d) => d.slice(0, 10))
       .sort();

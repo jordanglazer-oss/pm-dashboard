@@ -1,5 +1,6 @@
 "use client";
 
+import { keepReportData } from "@/app/lib/fund-report-shared";
 import React, { createContext, useContext, useState, useMemo, useCallback, useEffect, useRef } from "react";
 import type { Stock, MarketData, ScoredStock, MorningBrief, ScoreKey, ScoreExplanations, HealthData, TechnicalIndicators, RiskAlert, FundData } from "./types";
 import { SCORE_GROUPS, ALL_GROUPS } from "./types";
@@ -753,7 +754,7 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
                     }
                     return {
                       ...s,
-                      fundData: merged,
+                      fundData: keepReportData(existing, merged, new Date().toISOString().slice(0, 10)),
                       ...(data.name && (!s.name || s.name === s.ticker) ? { name: data.name } : {}),
                     };
                   });
@@ -1617,8 +1618,10 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
 
   const updateFundData = useCallback((ticker: string, fundData: FundData) => {
     setStocks((prev) => {
+      // A filed Morningstar report outranks the automatic feeds while it is recent (fund-report-shared.ts).
+      const today = new Date().toISOString().slice(0, 10);
       const next = prev.map((s) =>
-        s.ticker === ticker ? { ...s, fundData } : s
+        s.ticker === ticker ? { ...s, fundData: keepReportData(s.fundData, fundData, today) } : s
       );
       persistStocks(next);
       return next;
