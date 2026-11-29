@@ -19,6 +19,8 @@
 import type { ReportFirm, ReportKind, StrategistReport } from "./strategist-reports";
 
 export type SourceGroup = "strategists" | "technicals";
+/** Which market a strategist mainly writes about. Only the Strategists group is split by it on the page. */
+export type SourceRegion = "us" | "canada";
 export type Stance = "Positive" | "Neutral" | "Negative";
 
 export type StrategistSource = {
@@ -27,6 +29,7 @@ export type StrategistSource = {
   /** The firm as shown on the card. */
   firm: string;
   group: SourceGroup;
+  region: SourceRegion;
   /** Every field given must match. `author` / `title` are case-insensitive RegExp sources. */
   match: { firm?: ReportFirm; author?: string; title?: string; kind?: ReportKind };
   /** Fundstrat dailies: the latest read comes from the Fundstrat notes (Newton / Lee), not an emailed report. */
@@ -39,22 +42,25 @@ export type StrategistSource = {
 
 export const STRATEGIST_SOURCES: StrategistSource[] = [
   // ── Strategists ──
-  { id: "lee", name: "Tom Lee", firm: "Fundstrat", group: "strategists", match: { firm: "Fundstrat", author: "tom\\s+lee|\\blee\\b" }, fundstrat: "lee", subject: "Strategist Lee (the daily note, pasted in)" },
-  { id: "cembalest", name: "Michael Cembalest", firm: "J.P. Morgan · Eye on the Market", group: "strategists", match: { firm: "JPM", author: "cembalest", title: "cembalest|eye on the market" }, subject: "Strategy: JPM – Eye on the Market" },
-  { id: "lakos-bujas", name: "Dubravko Lakos-Bujas", firm: "J.P. Morgan · US Equity Strategy", group: "strategists", match: { firm: "JPM", author: "lakos", title: "us equity strategy|equity outlook|lakos" }, subject: "Strategy: JPM – US Equity Strategy" },
-  { id: "calvasina", name: "Lori Calvasina", firm: "RBC Capital Markets · The Pulse of the Market", group: "strategists", match: { firm: "RBC", author: "calvasina", title: "pulse of the market|calvasina" }, subject: "Strategy: RBC – The Pulse of the Market" },
-  { id: "mahaffy", name: "Sara Mahaffy", firm: "RBC Capital Markets · Canadian Compass", group: "strategists", match: { firm: "RBC", author: "mahaffy", title: "canadian compass|mahaffy" }, subject: "Strategy: RBC – Canadian Compass" },
-  { id: "timmer", name: "Jurrien Timmer", firm: "Fidelity", group: "strategists", match: { author: "timmer", title: "timmer" }, pending: "no feed yet", subject: "Strategy: Other – Fidelity – Timmer" },
-  { id: "sia-action", name: "SIA equity action call", firm: "SIA Charts", group: "strategists", match: { title: "SIA.*equity action" }, pending: "no report on file yet", subject: "Strategy: Other – SIA – Equity Action Call" },
-  { id: "rbc-fx", name: "RBC FX forecast", firm: "RBC · Currency Outlook", group: "strategists", match: { firm: "RBC", kind: "fx" }, subject: "FX: RBC – …" },
+  { id: "lee", name: "Tom Lee", firm: "Fundstrat", group: "strategists", region: "us", match: { firm: "Fundstrat", author: "tom\\s+lee|\\blee\\b" }, fundstrat: "lee", subject: "Strategist Lee (the daily note, pasted in)" },
+  { id: "cembalest", name: "Michael Cembalest", firm: "J.P. Morgan · Eye on the Market", group: "strategists", region: "us", match: { firm: "JPM", author: "cembalest", title: "cembalest|eye on the market" }, subject: "Strategy: JPM – Eye on the Market" },
+  { id: "lakos-bujas", name: "Dubravko Lakos-Bujas", firm: "J.P. Morgan · US Equity Strategy", group: "strategists", region: "us", match: { firm: "JPM", author: "lakos", title: "us equity strategy|equity outlook|lakos" }, subject: "Strategy: JPM – US Equity Strategy" },
+  { id: "calvasina", name: "Lori Calvasina", firm: "RBC Capital Markets · The Pulse of the Market", group: "strategists", region: "us", match: { firm: "RBC", author: "calvasina", title: "pulse of the market|calvasina" }, subject: "Strategy: RBC – The Pulse of the Market" },
+  // RBC Wealth Management's Portfolio Advisory Group: "Trend & Cycle" (Roadmap, Technical Market Update) and "The Long View".
+  // No author is printed; the notes are marked internal use only. Its own source (the team's call, 2026-11-29), whatever the subject type.
+  { id: "rbc-pag", name: "RBC PAG", firm: "RBC Wealth Management · Portfolio Advisory Group", group: "strategists", region: "us", match: { firm: "RBC", title: "portfolio advisory group|\\bPAG\\b|trend\\s*(?:&|and)\\s*cycle|the long view" }, subject: "Technical: RBC – PAG" },
+  { id: "mahaffy", name: "Sara Mahaffy", firm: "RBC Capital Markets · Canadian Compass", group: "strategists", region: "canada", match: { firm: "RBC", author: "mahaffy", title: "canadian compass|mahaffy" }, subject: "Strategy: RBC – Canadian Compass" },
+  { id: "timmer", name: "Jurrien Timmer", firm: "Fidelity", group: "strategists", region: "us", match: { author: "timmer", title: "timmer" }, pending: "no feed yet", subject: "Strategy: Other – Fidelity – Timmer" },
+  { id: "sia-action", name: "SIA equity action call", firm: "SIA Charts", group: "strategists", region: "us", match: { title: "SIA.*equity action" }, pending: "no report on file yet", subject: "Strategy: Other – SIA – Equity Action Call" },
+  { id: "rbc-fx", name: "RBC FX forecast", firm: "RBC · Currency Outlook", group: "strategists", region: "canada", match: { firm: "RBC", kind: "fx" }, subject: "FX: RBC – …" },
   // ── Technicals ──
-  { id: "newton", name: "Mark Newton", firm: "Fundstrat", group: "technicals", match: { firm: "Fundstrat", author: "newton" }, fundstrat: "newton", subject: "Strategist Newton (the daily note, pasted in)" },
-  // RBC Wealth Management's Portfolio Advisory Group publishes "Trend & Cycle" (Roadmap, Technical Market Update) and
-  // "The Long View" without naming an author; the team reads them as Robert Sluymer's work. Internal use only.
-  { id: "sluymer", name: "Robert Sluymer", firm: "RBC · Portfolio Advisory Group · Trend & Cycle", group: "technicals", match: { firm: "RBC", kind: "technical" }, subject: "Technical: RBC – Trend & Cycle" },
+  { id: "newton", name: "Mark Newton", firm: "Fundstrat", group: "technicals", region: "us", match: { firm: "Fundstrat", author: "newton" }, fundstrat: "newton", subject: "Strategist Newton (the daily note, pasted in)" },
+  // RBC technical reports that are not the Portfolio Advisory Group's (those have their own card under Strategists).
+  { id: "sluymer", name: "Robert Sluymer", firm: "RBC Capital Markets · Technical strategy", group: "technicals", region: "us", match: { firm: "RBC", kind: "technical" }, subject: "Technical: RBC – Sluymer" },
 ];
 
 export const GROUP_LABEL: Record<SourceGroup, string> = { strategists: "Strategists", technicals: "Technicals" };
+export const REGION_LABEL: Record<SourceRegion, string> = { us: "United States", canada: "Canada" };
 
 const re = (src: string) => new RegExp(src, "i");
 

@@ -53,7 +53,7 @@ import { appendStrategistNote } from "./forward-looking";
 import { fileStrategistReport, parseReportSubject } from "./strategist-reports";
 import { syncCoreListsFromLeeNote, describeCoreSync } from "./fundstrat-core-from-note";
 import { easternToday } from "./date-eastern";
-import { extractPdfText } from "./pdf-text";
+import { extractPdfPageTexts, extractPdfText } from "./pdf-text";
 import { describeFundReport, fileFundReport } from "./fund-report";
 import {
   appendStreetTakeaway,
@@ -453,6 +453,7 @@ export async function handleStrategyReport(subject: string, bodyText: string, da
   let text = "";
   let source: "pdf" | "body" = "body";
   let pdfForModel: string | undefined;
+  let pageTexts: string[] = [];
   const detail: Record<string, unknown> = { firm: parsed.firm, reportKind: parsed.kind };
 
   if (dataUrl && isPdfDataUrl(dataUrl)) {
@@ -461,14 +462,15 @@ export async function handleStrategyReport(subject: string, bodyText: string, da
       const pdf = await extractPdfText(dataUrl, 0);
       text = pdf.text;
       detail.pages = pdf.totalPages;
+      pageTexts = await extractPdfPageTexts(dataUrl).catch(() => []);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       return { ok: false, kind, status: 400, message: `Report PDF could not be parsed: ${msg}` };
     }
-    // No text layer (a scanned or image-only PDF): let the model read the PDF itself.
+    // The model reads the PDF as pages (text AND charts); the text layer is kept for the archive and as the fallback.
+    pdfForModel = dataUrl;
     if (text.length < 200) {
       text = "";
-      pdfForModel = dataUrl;
       detail.imageOnly = true;
     }
   } else {
@@ -479,13 +481,19 @@ export async function handleStrategyReport(subject: string, bodyText: string, da
     }
   }
 
-  const res = await fileStrategistReport({ parsed, subject, text, source, today: easternToday(), pdfDataUrl: pdfForModel });
+  const res = await fileStrategistReport({
+    parsed, subject, text, source, today: easternToday(), pdfDataUrl: pdfForModel,
+    ...(typeof detail.pages === "number" ? { pages: detail.pages } : {}),
+    tailText: (fromPage) => pageTexts.slice(fromPage).map((t) => t.trim()).filter(Boolean).join("\n\n"),
+  });
   if (!res.ok) return { ok: false, kind, status: 500, message: res.error };
   const r = res.report;
   const who = [r.firm === "Other" ? r.firmName || "Other" : r.firm, r.author].filter(Boolean).join(" · ");
   detail.id = r.id;
   detail.date = r.date;
   if (res.duplicate) return { ok: true, kind, message: `${who}: already on file (${r.date}, "${r.title}") — not stored twice`, detail };
+  if (r.summary?.charts?.length) detail.charts = r.summary.charts.length;
+  if (r.readPages && r.pages && r.readPages < r.pages) detail.readAsPages = `${r.readPages} of ${r.pages}`;
   const tail = r.summary ? `stance: ${r.summary.stance}` : `stored WITHOUT a summary (${r.summaryError ?? "summary unavailable"})`;
   return { ok: true, kind, message: `${who} ${r.kind} report filed for ${r.date} — "${r.title}" · ${tail}`, detail };
 }

@@ -39,6 +39,7 @@ import { parseModelJson } from "./json-repair";
 import { SONNET_MODEL, THINKING_OFF } from "./claude-model";
 import { createLogger } from "./logger";
 import { sourceForFiling, sourceOf } from "./strategist-sources";
+import { firstPages } from "./pdf-pages";
 
 const log = createLogger("Strategist-reports");
 
@@ -49,6 +50,18 @@ const TTL_SECONDS = (RETENTION_DAYS + 1) * 24 * 60 * 60;
 const INLINE_TEXT_CAP = 40_000;
 /** Text sent to the model. Bank reports end in pages of disclosures. */
 const MODEL_TEXT_CAP = 70_000;
+/**
+ * A PDF is read AS PAGES (text and charts) up to this many pages; a longer
+ * deck is read as its first PDF_PAGE_CAP pages plus the TEXT of the rest.
+ * Cost is per page (roughly 2,000 to 3,500 tokens), so the cap bounds one
+ * reading at well under a dollar.
+ */
+export const PDF_PAGE_CAP = 120;
+/** At most this many key charts are kept per report. */
+export const MAX_CHARTS = 6;
+
+/** A page of the report that carries one of its key charts — shown from the stored PDF by page number. */
+export type ReportChart = { page: number; title: string; takeaway: string };
 
 export type ReportFirm = "RBC" | "JPM" | "Fundstrat" | "Other";
 export type ReportKind = "strategy" | "technical" | "fx";
@@ -79,6 +92,8 @@ export type ReportSummary = {
   levels: ReportLevel[];
   fx: ReportFxView[];
   topics: string[];
+  /** The few charts that carry the report's main points (only when the report was read as pages). */
+  charts?: ReportChart[];
   model: string;
   at: string;
 };
@@ -101,6 +116,11 @@ export type StrategistReport = {
   textRef?: string;
   /** Full text, only when Blob is not configured (capped). */
   text?: string;
+  /** Blob pathname of the original PDF (kept so a key chart can be shown by page). */
+  pdfRef?: string;
+  /** Pages in the PDF, and how many of them the model read as pages (the rest as text). */
+  pages?: number;
+  readPages?: number;
   summary?: ReportSummary;
   /** Why there is no summary (the report is still stored). */
   summaryError?: string;
@@ -164,7 +184,8 @@ Return ONE JSON object and nothing else:
   "full": [{ "heading": "section or theme", "points": ["every substantive point in that section, one per item, with its numbers"] }],
   "levels": [{ "instrument": "S&P 500", "kind": "support | resistance | target | other", "value": "6,800", "note": "optional context" }],
   "fx": [{ "pair": "USD/CAD", "view": "what they expect, in a few words", "forecast": "1.38 by Q2 2027", "horizon": "optional" }],
-  "topics": ["up to 6 short tags, e.g. \\"US equities\\", \\"rates\\", \\"CAD\\""]
+  "topics": ["up to 6 short tags, e.g. \\"US equities\\", \\"rates\\", \\"CAD\\""],
+  "charts": [{ "page": 7, "title": "the chart's own title or a few words naming it", "takeaway": "one sentence: what the chart shows, with its figures as printed" }]
 }
 
 "full" is the complete summary: someone who reads only it should not need the document. Cover every section that
@@ -224,6 +245,17 @@ function shape(raw: Record<string, unknown>): Extracted {
         .filter((f) => f.pair && (f.view || f.forecast))
         .slice(0, 30)
     : [];
+  const seen = new Set<number>();
+  const charts: ReportChart[] = Array.isArray(raw.charts)
+    ? raw.charts
+        .map((c) => {
+          const o = (c ?? {}) as Record<string, unknown>;
+          return { page: Number(o.page), title: str(o.title, 140), takeaway: str(o.takeaway, 320) };
+        })
+        // One entry per page; a page outside the document is dropped where the page count is known (chartsWithin).
+        .filter((c) => Number.isInteger(c.page) && c.page >= 1 && c.title && !seen.has(c.page) && Boolean(seen.add(c.page)))
+        .slice(0, MAX_CHARTS)
+    : [];
   const reportDate = str(raw.reportDate, 10);
   return {
     author: str(raw.author, 120),
@@ -235,22 +267,21 @@ function shape(raw: Record<string, unknown>): Extracted {
       ...(str(raw.viewBasis, 260) ? { viewBasis: str(raw.viewBasis, 260) } : {}),
       ...(str(raw.headline, 220) ? { headline: str(raw.headline, 220) } : {}),
       ...(str(raw.changeVsPrior, 500) ? { changeVsPrior: str(raw.changeVsPrior, 500) } : {}),
-      stance: str(raw.stance, 120) || "No overall stance stated", bullets: strs(raw.bullets, 6, 300), full, levels, fx, topics: strs(raw.topics, 6, 40), model: SONNET_MODEL, at: new Date().toISOString() },
+      stance: str(raw.stance, 120) || "No overall stance stated", bullets: strs(raw.bullets, 6, 300), full, levels, fx, topics: strs(raw.topics, 6, 40), ...(charts.length ? { charts } : {}), model: SONNET_MODEL, at: new Date().toISOString() },
   };
 }
 
-/** One model call. `pdfDataUrl` is used only when the text layer was empty (an image-only PDF). */
-async function extract(text: string, pdfDataUrl?: string, prior?: PriorForPrompt | null): Promise<Extracted> {
+/** Charts whose page is inside the pages the model was actually shown. */
+export function chartsWithin(charts: ReportChart[] | undefined, readPages: number): ReportChart[] {
+  return (charts ?? []).filter((c) => c.page <= readPages);
+}
+
+type ReadAs = { mode: "pages"; readPages: number } | { mode: "text" };
+
+async function ask(content: Anthropic.ContentBlockParam[]): Promise<Extracted> {
   const client = new Anthropic();
-  const instructions = prior ? `${SCHEMA}\n\n${priorBlock(prior)}` : SCHEMA;
-  const content: Anthropic.ContentBlockParam[] =
-    !text && pdfDataUrl
-      ? [
-          { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdfDataUrl.slice(pdfDataUrl.indexOf(",") + 1) } },
-          { type: "text", text: instructions },
-        ]
-      : [{ type: "text", text: `${instructions}\n\n--- DOCUMENT ---\n${text.slice(0, MODEL_TEXT_CAP)}` }];
-  const msg = await client.messages.create({ model: SONNET_MODEL, thinking: THINKING_OFF, max_tokens: 6000, messages: [{ role: "user", content }] });
+  // Streamed: a long deck is a large request and a slow answer.
+  const msg = await client.messages.stream({ model: SONNET_MODEL, thinking: THINKING_OFF, max_tokens: 8000, messages: [{ role: "user", content }] }).finalMessage();
   const out = msg.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)
@@ -258,6 +289,37 @@ async function extract(text: string, pdfDataUrl?: string, prior?: PriorForPrompt
   const res = parseModelJson<Record<string, unknown>>(out);
   if (!res.ok) throw new Error(`unreadable summary: ${res.error}`);
   return shape(res.value);
+}
+
+/**
+ * One model call. A PDF is read AS PAGES, so the charts are read too: the
+ * whole document up to PDF_PAGE_CAP pages, and for a longer deck those pages
+ * plus the text of the rest (`tailText`). If that request fails and there is
+ * a text layer, the report is read from its text as before (no charts).
+ */
+async function extract(text: string, pdf?: { dataUrl: string; tailText?: (fromPage: number) => string } | null, prior?: PriorForPrompt | null): Promise<{ ex: Extracted; readAs: ReadAs }> {
+  const instructions = prior ? `${SCHEMA}\n\n${priorBlock(prior)}` : SCHEMA;
+  if (pdf) {
+    try {
+      const head = await firstPages(pdf.dataUrl, PDF_PAGE_CAP);
+      const tail = head.total > head.pages ? (pdf.tailText?.(head.pages) ?? "").slice(0, MODEL_TEXT_CAP) : "";
+      const note = head.total > head.pages ? `\n\nThe PDF above is pages 1-${head.pages} of ${head.total}.${tail ? ` The TEXT of pages ${head.pages + 1}-${head.total} follows (no charts).\n\n--- TEXT OF THE REMAINING PAGES ---\n${tail}` : ""}` : "";
+      const ex = await ask([
+        { type: "document", source: { type: "base64", media_type: "application/pdf", data: head.dataUrl.slice(head.dataUrl.indexOf(",") + 1) } },
+        { type: "text", text: `${instructions}${note}` },
+      ]);
+      const charts = chartsWithin(ex.summary.charts, head.pages);
+      if (charts.length) ex.summary.charts = charts;
+      else delete ex.summary.charts;
+      return { ex, readAs: { mode: "pages", readPages: head.pages } };
+    } catch (e) {
+      if (!text) throw e;
+      log.warn("reading the PDF as pages failed; reading its text instead:", e instanceof Error ? e.message : e);
+    }
+  }
+  const ex = await ask([{ type: "text", text: `${instructions}\n\n--- DOCUMENT ---\n${text.slice(0, MODEL_TEXT_CAP)}` }]);
+  delete ex.summary.charts;
+  return { ex, readAs: { mode: "text" } };
 }
 
 // ── Store ─────────────────────────────────────────────────────────
@@ -289,8 +351,12 @@ export async function fileStrategistReport(input: {
   text: string;
   source: "pdf" | "body";
   today: string;
-  /** Set when the PDF had no text layer, so the model reads the PDF itself. */
+  /** The PDF itself: the model reads it as pages (text and charts), and it is kept so a key chart can be shown. */
   pdfDataUrl?: string;
+  /** Pages in the PDF. */
+  pages?: number;
+  /** The text of the pages after `fromPage` (for a deck longer than PDF_PAGE_CAP). */
+  tailText?: (fromPage: number) => string;
 }): Promise<FileResult> {
   const { parsed, text } = input;
   const hash = createHash("sha256").update(text || input.pdfDataUrl || input.subject).digest("hex").slice(0, 10);
@@ -328,9 +394,12 @@ export async function fileStrategistReport(input: {
   }
 
   let ex: Extracted | null = null;
+  let readPages: number | undefined;
   let summaryError: string | undefined;
   try {
-    ex = await extract(text, input.pdfDataUrl, prior);
+    const got = await extract(text, input.pdfDataUrl ? { dataUrl: input.pdfDataUrl, tailText: input.tailText } : null, prior);
+    ex = got.ex;
+    if (got.readAs.mode === "pages") readPages = got.readAs.readPages;
     if (ex && prior && ex.summary.changeVsPrior) ex.summary.priorId = prior.id;
   } catch (e) {
     summaryError = e instanceof Error ? e.message : String(e);
@@ -350,6 +419,17 @@ export async function fileStrategistReport(input: {
   }
 
   const stored = text ? await saveText(id, text) : {};
+  // The original PDF is kept only when a chart points into it (and never fails the filing).
+  let pdfRef: string | undefined;
+  if (input.pdfDataUrl && ex?.summary.charts?.length && blobConfigured()) {
+    try {
+      pdfRef = `strategist-reports/${id}.pdf`;
+      await putDataUrl(pdfRef, input.pdfDataUrl);
+    } catch (e) {
+      pdfRef = undefined;
+      log.warn("could not keep the PDF; the charts are listed without a page view:", e);
+    }
+  }
   const report: StrategistReport = {
     id,
     date,
@@ -363,6 +443,9 @@ export async function fileStrategistReport(input: {
     source: input.source,
     chars: text.length,
     ...stored,
+    ...(pdfRef ? { pdfRef } : {}),
+    ...(input.pages ? { pages: input.pages } : {}),
+    ...(readPages ? { readPages } : {}),
     ...(ex ? { summary: ex.summary } : {}),
     ...(summaryError ? { summaryError } : {}),
   };
@@ -442,4 +525,17 @@ export async function getStrategistReport(id: string): Promise<(StrategistReport
     if (d) fullText = Buffer.from(d.slice(d.indexOf(",") + 1), "base64").toString("utf8");
   }
   return { ...r, text: undefined, fullText };
+}
+
+/** The original PDF of one report, as a data URL — null when none was kept. */
+export async function getStrategistReportPdf(id: string): Promise<string | null> {
+  if (!/^[A-Za-z0-9._-]{6,120}$/.test(id)) return null;
+  const raw = await (await getRedis()).get(`${REPORT_KEY_PREFIX}${id}`);
+  if (!raw) return null;
+  try {
+    const r = JSON.parse(raw) as StrategistReport;
+    return r.pdfRef ? await getDataUrl(r.pdfRef) : null;
+  } catch {
+    return null;
+  }
 }

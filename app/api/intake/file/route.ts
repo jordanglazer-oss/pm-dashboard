@@ -20,7 +20,7 @@ import { describeFundReport, fileFundReport } from "@/app/lib/fund-report";
  */
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300; // a 120-page deck read as pages can take a few minutes
 const log = createLogger("Intake-file");
 
 export async function POST(req: NextRequest) {

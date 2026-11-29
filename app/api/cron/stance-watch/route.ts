@@ -6,6 +6,7 @@ import { listFlags } from "@/app/lib/agents/flags";
 import { runPortfolioAudit } from "@/app/lib/agents/portfolio-audit";
 import { runDevilsAdvocateIfDue } from "@/app/lib/agents/devils-advocate";
 import { sendAuditEmail } from "@/app/lib/agents/flag-mail";
+import { sendFundReportReminderIfDue } from "@/app/lib/fund-report-reminder";
 
 /**
  * GET /api/cron/stance-watch — weekday after-close stance watch + hedge
@@ -47,6 +48,9 @@ export async function GET(req: NextRequest) {
     // Monthly devil's advocate: a batch each evening from the Wednesday before the first Monday (never throws).
     const advocate = await runDevilsAdvocateIfDue();
     console.log(`[cron/stance-watch] devil's advocate: ${"written" in advocate ? `${advocate.written.length} written, ${advocate.pending.length} pending` : advocate.skipped}`);
+    // Monthly reminder to send updated Morningstar fund reports (once a month, never throws).
+    const fundReminder = await sendFundReportReminderIfDue(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date()));
+    console.log(`[cron/stance-watch] fund report reminder: ${fundReminder.queued ? "queued" : fundReminder.reason}`);
     const mail = await sendAuditEmail(await listFlags());
     console.log(`[cron/stance-watch] audit email: ${mail.queued ? "queued" : mail.reason ?? "not queued"}`);
     return NextResponse.json({ ...out, manager, portfolioAudit: { ok: audit.ok, skipped: audit.skipped, error: audit.error, findings: audit.findings.length, raised: audit.raised.length }, auditEmail: { ok: mail.ok, queued: mail.queued, reason: mail.reason, newCount: mail.email?.newCount } });

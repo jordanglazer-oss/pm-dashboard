@@ -23,6 +23,7 @@ import type { ReportKind, StrategistReport } from "@/app/lib/strategist-reports"
 import type { FundstratView, StrategistView } from "@/app/api/fundstrat-view/route";
 import {
   GROUP_LABEL,
+  REGION_LABEL,
   STRATEGIST_SOURCES,
   fundstratKey,
   reportsFor,
@@ -30,6 +31,7 @@ import {
   stanceTextOf,
   unmatchedReports,
   type SourceGroup,
+  type SourceRegion,
   type Stance,
   type StanceOverrides,
   type StrategistSource,
@@ -93,6 +95,8 @@ function StanceSetter({ id, current, byHand, onSaved }: { id: string; current: S
 /** The complete summary of one emailed report, with its levels, currency views and original text on request. */
 function FullSummary({ r }: { r: StrategistReport }) {
   const [text, setText] = useState<{ id: string; body: string | null; loading: boolean } | null>(null);
+  // One chart page open at a time (each is the browser's own PDF viewer).
+  const [chart, setChart] = useState<number | null>(null);
   const s = r.summary;
   const loadText = () => {
     setText({ id: r.id, body: null, loading: true });
@@ -101,8 +105,39 @@ function FullSummary({ r }: { r: StrategistReport }) {
       .then((d) => setText({ id: r.id, body: d?.report?.fullText ?? null, loading: false }))
       .catch(() => setText({ id: r.id, body: null, loading: false }));
   };
+  const charts = s?.charts ?? [];
+  const pdf = r.pdfRef ? `/api/strategist-reports/file?id=${encodeURIComponent(r.id)}` : null;
   return (
     <div className="flex flex-col gap-4 rounded-control bg-surface-2 px-4 py-3.5">
+      {charts.length > 0 && (
+        <div>
+          <div className="mb-1 text-[14px] font-bold text-ink">Key charts</div>
+          <div className="flex flex-col gap-1.5">
+            {charts.map((c) => (
+              <div key={c.page} className="text-[14.5px] leading-snug text-ink-2">
+                <span className="font-semibold text-ink">{c.title}</span>
+                <span className="text-ink-3"> · page {c.page}</span>
+                {c.takeaway ? <span> — {c.takeaway}</span> : null}
+                {pdf && (
+                  <>
+                    {" "}
+                    <button type="button" onClick={() => setChart(chart === c.page ? null : c.page)} className="text-[13.5px] font-semibold text-accent underline">{chart === c.page ? "Hide" : "Show"}</button>
+                    {" · "}
+                    <a href={`${pdf}#page=${c.page}`} target="_blank" rel="noreferrer" className="text-[13.5px] font-semibold !text-accent underline">Open full size</a>
+                  </>
+                )}
+                {pdf && chart === c.page && (
+                  <object key={c.page} data={`${pdf}#page=${c.page}&view=FitH&toolbar=0`} type="application/pdf" className="mt-2 h-[560px] w-full rounded-control border border-line bg-surface">
+                    <a href={`${pdf}#page=${c.page}`} target="_blank" rel="noreferrer" className={LINK}>Open page {c.page} of the report</a>
+                  </object>
+                )}
+              </div>
+            ))}
+          </div>
+          {!pdf && <p className="mt-1 text-[13px] text-ink-3">The report file was not kept, so the pages cannot be shown here.</p>}
+        </div>
+      )}
+      {r.readPages && r.pages && r.readPages < r.pages ? <p className="text-[13px] text-ink-3">Charts read on pages 1 to {r.readPages} of {r.pages}; the remaining pages were read as text.</p> : null}
       {s?.full.length ? (
         s.full.map((sec, i) => (
           <div key={i}>
@@ -217,7 +252,7 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
 
       {(has || earlier.length > 0 || notes > 0) && (
         <button type="button" onClick={toggle} aria-expanded={open} className={`self-start pt-1 ${LINK}`}>
-          {open ? "Hide the full summary" : `Show the full summary${earlier.length ? ` and ${earlier.length} earlier ${earlier.length === 1 ? "report" : "reports"}` : ""}`}
+          {open ? "Hide the detail" : `Show the detail${latest?.summary?.charts?.length ? `, ${latest.summary.charts.length} key ${latest.summary.charts.length === 1 ? "chart" : "charts"}` : ""}${earlier.length ? ` and ${earlier.length} earlier ${earlier.length === 1 ? "report" : "reports"}` : ""}`}
         </button>
       )}
       {open && (
@@ -268,16 +303,30 @@ export default function StrategistsPage() {
   const pill = (id: Filter, label: string) => (
     <button key={id} type="button" onClick={() => setUiPref("strategists.filter", id)} className={`h-9 rounded-control border px-3.5 text-[14px] font-semibold ${filter === id ? "border-accent bg-accent text-white" : "border-line bg-surface text-ink-2 hover:bg-surface-hover"}`}>{label}</button>
   );
-  const group = (g: SourceGroup) => (
-    <div key={g} className="flex flex-col gap-3">
-      <h2 className="px-1 text-[20px] font-bold tracking-tight text-ink">{GROUP_LABEL[g]}</h2>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        {STRATEGIST_SOURCES.filter((s) => s.group === g).map((s) => (
-          <SourceCard key={s.id} source={s} reports={bySource.get(s.id) ?? []} view={s.fundstrat ? (fs.data?.[s.fundstrat] ?? null) : null} overrides={overrides} onSaved={setSaved} />
-        ))}
-      </div>
+  const cards = (list: StrategistSource[]) => (
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      {list.map((s) => (
+        <SourceCard key={s.id} source={s} reports={bySource.get(s.id) ?? []} view={s.fundstrat ? (fs.data?.[s.fundstrat] ?? null) : null} overrides={overrides} onSaved={setSaved} />
+      ))}
     </div>
   );
+  // Strategists are split by the market they write about; Technicals stay one list.
+  const group = (g: SourceGroup) => {
+    const inGroup = STRATEGIST_SOURCES.filter((s) => s.group === g);
+    return (
+      <div key={g} className="flex flex-col gap-3">
+        <h2 className="px-1 text-[20px] font-bold tracking-tight text-ink">{GROUP_LABEL[g]}</h2>
+        {g === "strategists"
+          ? (["us", "canada"] as SourceRegion[]).map((region) => (
+              <div key={region} className="flex flex-col gap-3">
+                <h3 className="px-1 text-[15px] font-bold uppercase tracking-wide text-ink-3">{REGION_LABEL[region]}</h3>
+                {cards(inGroup.filter((s) => s.region === region))}
+              </div>
+            ))
+          : cards(inGroup)}
+      </div>
+    );
+  };
 
   return (
     <Page title="Strategists" lede="What each strategist is saying. Their views, not ours.">
