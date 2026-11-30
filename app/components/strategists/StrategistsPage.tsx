@@ -348,7 +348,7 @@ export default function StrategistsPage() {
         </Card>
       )}
 
-      <Card title="All reports" sub={`${table.length} on file · kept one year`} pad={false}>
+      <Card title="All reports" sub={`${table.length} on file · kept 90 days`} pad={false}>
         {!reports.loading && !table.length ? (
           <div className="px-5 py-4">
             <Empty>No RBC, J.P. Morgan or other reports on file yet.</Empty>
@@ -356,7 +356,7 @@ export default function StrategistsPage() {
               items={[
                 <>Forward the report (PDF attached, or the text pasted in) to the dashboard inbox address.</>,
                 <>Start the subject with what it is and who it is from: <span className="font-semibold">Strategy: RBC – …</span>, <span className="font-semibold">Technical: JPM – …</span>, <span className="font-semibold">FX: RBC – …</span>, <span className="font-semibold">Strategy: Other – BCA Research – …</span></>,
-                <>It appears here within about five minutes, with a short summary and a full one. Reports are kept for a year.</>,
+                <>It appears here within about five minutes, with a short summary and a full one. Reports are kept for 90 days.</>,
               ]}
             />
           </div>
