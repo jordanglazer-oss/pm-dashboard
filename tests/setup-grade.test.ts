@@ -65,15 +65,16 @@ describe("Setup grade without Boosted.ai (removed 2026-11-29)", () => {
   });
 });
 
-describe("Boosted.ai is hidden, but the scoring prompt (and so the rubric hash) is unchanged", () => {
+describe("Boosted.ai is hidden and no longer named in the scoring prompt", () => {
   const keys = (groups: typeof ALL_GROUPS) => groups.flatMap((g) => g.categories.map((c) => c.key));
   it("the category is not shown anywhere a group is listed", () => {
     expect(SETUP_GROUP.categories.map((c) => c.key)).toEqual(["charting", "relativeStrength", "marketEdge"]);
     expect(keys(VISIBLE_GROUPS)).not.toContain("aiRating");
   });
-  it("the stored list still carries it, in its old place and with its old label, so the prompt text is byte-identical", () => {
-    const setup = ALL_GROUPS[ALL_GROUPS.length - 1].categories.map((c) => `${c.key} (${c.label})`);
-    expect(setup).toEqual(["charting (Charting)", "relativeStrength (SIA (relative strength))", "aiRating (BoostedAI (AI rating))", "marketEdge (MarketEdge (Power Rating))"]);
-    expect(SCORING_PROMPT).toContain("relativeStrength (SIA (relative strength)), aiRating (BoostedAI (AI rating)), marketEdge (MarketEdge (Power Rating))");
+  it("the stored list still carries it (stored scores keep the key), but the prompt does not mention it", () => {
+    expect(keys(ALL_GROUPS)).toContain("aiRating");
+    expect(SCORING_PROMPT).not.toMatch(/boosted/i);
+    expect(SCORING_PROMPT).not.toContain("aiRating");
+    expect(SCORING_PROMPT).toContain("relativeStrength (SIA (relative strength)), marketEdge (MarketEdge (Power Rating))");
   });
 });

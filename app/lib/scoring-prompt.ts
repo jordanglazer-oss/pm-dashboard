@@ -12,16 +12,16 @@
  * - The MANUAL / COMPUTED category lists are interpolated from SCORE_GROUPS
  *   at module load (audit Finding 08) — never hand-write category lists here.
  */
-import { SCORE_GROUPS, ALL_GROUPS } from "./types";
+import { SCORE_GROUPS, VISIBLE_GROUPS } from "./types";
 import { abbreviationRule } from "./prose-style";
 
-// Derived from ALL_GROUPS (composite + setup): the setup-layer technicals are
+// Derived from VISIBLE_GROUPS (composite + setup, without the retired BoostedAI category — removed from the prompt 2026-11-29 at the PM's request, which changed RUBRIC_HASH): the setup-layer technicals are
 // no longer in the composite but the model must still be told to omit them.
-const MANUAL_KEYS = ALL_GROUPS.flatMap((g) => g.categories)
+const MANUAL_KEYS = VISIBLE_GROUPS.flatMap((g) => g.categories)
   .filter((c) => c.inputType === "manual")
   .map((c) => `${c.key} (${c.label})`)
   .join(", ");
-const COMPUTED_KEYS = ALL_GROUPS.flatMap((g) => g.categories)
+const COMPUTED_KEYS = VISIBLE_GROUPS.flatMap((g) => g.categories)
   .filter((c) => c.inputType === "computed")
   .map((c) => `${c.key} (${c.label})`)
   .join(", ");
@@ -84,7 +84,7 @@ Score ONLY the following categories (AUTO and SEMI categories).
 
 DO NOT SCORE these — they are outside your remit and your output for them is ignored and overwritten:
   - MANUAL (the PM enters these by hand): ${MANUAL_KEYS}.
-  - COMPUTED (deterministic, computed server-side from structured imports — RBC/JPM/FactSet snapshot panel, research-list tallies, SIA SMAX, BoostedAI, MarketEdge Power Rating): ${COMPUTED_KEYS}.
+  - COMPUTED (deterministic, computed server-side from structured imports — RBC/JPM/FactSet snapshot panel, research-list tallies, SIA SMAX, MarketEdge Power Rating): ${COMPUTED_KEYS}.
 Omit ALL of them from the "scores" and "explanations" objects in your response. Including them is harmless but wastes tokens.
 
 SCORING DISCIPLINE (applies to every category below):

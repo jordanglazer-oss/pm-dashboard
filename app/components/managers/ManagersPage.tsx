@@ -17,6 +17,7 @@
 import React, { useMemo, useState } from "react";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { Explain } from "@/app/components/Explain";
+import { OwnedFundReports } from "./OwnedFundReports";
 import { useGet } from "@/app/components/redesign/data";
 import { BTN, BTN_PRIMARY, Bullets, Card, Empty, INPUT, Loading, Page, Table, Tag, TD, TDN, todayET } from "@/app/components/redesign/ui";
 import {
@@ -472,6 +473,8 @@ export default function ManagersPage() {
           <span className="font-semibold">Owned and behind the index {TOLERANCE_YEARS}+ years in a row:</span> {flagged.map((m) => `${m.manager || m.fundName} (${toleranceFlag(m).years} years)`).join(", ")}.
         </div>
       )}
+
+      <OwnedFundReports />
 
       {adding && (
         <Card title="Add a manager">
