@@ -29,15 +29,43 @@ import { resolveFactsetId } from "./factset-symbols";
 import { SP500, TSX60, universeTickers } from "./factor-constituents";
 import { normalizeFactsetSector } from "./factset-fundamentals";
 import { SIGNAL_CONFIG } from "./signal-config";
-import { CURRENCY_FORMULAS, ESTIMATE_CCY_UNKNOWN, ccy, currencyBasis, deriveFundamentals, isFinancial, listingCurrency, listingOf, median, usablePe, type MedianInfo, type NameFundamentals, type RawFundamentals, type SignalFundamentals } from "./signal-fundamentals-shared";
+import { CURRENCY_FORMULAS, ccy, currencyBasis, deriveFundamentals, isFinancial, listingCurrency, listingOf, median, usablePe, type MedianInfo, type NameFundamentals, type RawFundamentals, type SignalFundamentals } from "./signal-fundamentals-shared";
 import { readSignalHistory, refreshHistories, type HistoryStore, type HistoryTarget } from "./signal-history";
 import { fxHistory } from "./range-attribution-load";
 
 const log = createLogger("Signal-fundamentals");
-/** The estimates' currency: the company's own when it matches the listing's; UNKNOWN when they differ; null when FactSet reported no reporting currency. */
-function estimateCurrency(priceCcy: string | null, fundCcy: string | null): string | null {
-  if (!priceCcy || !fundCcy) return null;
-  return priceCcy === fundCcy ? fundCcy : ESTIMATE_CCY_UNKNOWN;
+/** What the overnight history job needs for one name, in a form that can be saved. */
+export type StoredHistoryTarget = { ticker: string; id: string; financial: boolean; priceCcy: string | null; estCcy: string | null; fundCcy: string | null };
+export const HISTORY_TARGETS_KEY = "pm:signal-history:targets";
+
+/** The saved list as history targets, with each month's USD/CAD for the currency factors. Empty when the grid has not been built yet. */
+export async function loadHistoryTargets(): Promise<HistoryTarget[]> {
+  const redis = await getRedis();
+  const raw = await redis.get(HISTORY_TARGETS_KEY).catch(() => null);
+  let list: StoredHistoryTarget[] = [];
+  try {
+    const v = raw ? (JSON.parse(raw) as { targets?: StoredHistoryTarget[] }) : null;
+    list = Array.isArray(v?.targets) ? v.targets.filter((t) => t && typeof t.ticker === "string" && typeof t.id === "string") : [];
+  } catch {
+    list = [];
+  }
+  if (!list.length) return [];
+  const fx = await usdCadSeries().catch(() => ({ latest: null as number | null, byMonth: {} as Record<string, number> }));
+  return list.map((t) => {
+    const at = (other: string | null, what: string) => (month: string) => currencyBasis(t.priceCcy, other, fx.byMonth[month] ?? fx.latest, what).factor;
+    return { ticker: t.ticker, id: t.id, financial: t.financial, estFactorAt: at(t.estCcy, "estimates"), fundFactorAt: at(t.fundCcy, "reported figures") };
+  });
+}
+
+/**
+ * The currency of FactSet's estimates and price targets: the currency of the SECURITY (the listing),
+ * confirmed by the PM on 2026-11-30 ("the factset street target and general info is quoted in the
+ * currency of the security itself"). FactSet itself does not report it and ignores a currency
+ * argument on FE_ESTIMATE. So Celestica's C$626.91 target and its estimates sit beside its C$ price
+ * with no conversion; only the REPORTED figures (FF_CURN_DOC) may be in another currency.
+ */
+function estimateCurrency(priceCcy: string | null): string | null {
+  return priceCcy;
 }
 
 export const SIGNAL_FUNDAMENTALS_KEY = "pm:signal-fundamentals";
@@ -170,7 +198,7 @@ export async function rebuildAndRecord(): Promise<{ ok: boolean; error?: string 
 export type FundamentalsDebug = { raws: Record<string, RawFundamentals>; notOnFactset: string[]; requested: number };
 
 /** USD/CAD: the latest close, and the last close of each month (YYYY-MM) for the 5-year histories. Empty when Yahoo does not answer. */
-async function usdCadSeries(): Promise<{ latest: number | null; byMonth: Record<string, number> }> {
+export async function usdCadSeries(): Promise<{ latest: number | null; byMonth: Record<string, number> }> {
   const since = new Date();
   since.setFullYear(since.getFullYear() - SIGNAL_CONFIG.history.years - 1);
   const fx = await fxHistory(since.toISOString().slice(0, 10));
@@ -263,6 +291,7 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
   let history: HistoryStore | null = await readSignalHistory();
 
   const targets: HistoryTarget[] = [];
+  const targetList: StoredHistoryTarget[] = [];
   const names: Record<string, NameFundamentals> = {};
   let withData = 0;
   for (const t of tickers) {
@@ -275,11 +304,8 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
       roic: n(row[F.roic]), ltg: n(row[F.ltg]), sector: normalizeFactsetSector(s(row[F.sector])),
       price: n(row[F.price]), epsNtm: n(row[F.epsNtm]), epsLtmA: n(row[F.epsLtmA]),
       priceCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t),
-      // FactSet has no item for the estimates' currency, and FE_ESTIMATE ignores a currency argument
-      // (Celestica, 2026-11-30: 'USD', 'CAD' and '' all return the same EPS and the same target).
-      // When the listing and the reporting currency are the same there is nothing to mix; when they
-      // differ the estimates' currency is UNKNOWN and nothing is compared with the price.
-      estCcy: estimateCurrency(firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t), firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals)),
+      // Estimates and targets are quoted in the security's own currency (PM-confirmed); see estimateCurrency.
+      estCcy: estimateCurrency(firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t)),
       fundCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals),
     };
     // Market benchmark by listing: the TSX 60 for a Canadian listing, the S&P 500 otherwise.
@@ -296,6 +322,7 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
       // Each month's own USD/CAD for the history; today's rate where a month is missing.
       const at = (other: string | null | undefined, what: string) => (month: string) => currencyBasis(raw.priceCcy, other, fx.byMonth[month] ?? fx.latest, what).factor;
       targets.push({ ticker: t, id, financial: isFinancial(raw.sector), estFactorAt: at(raw.estCcy, "estimates"), fundFactorAt: at(raw.fundCcy, "reported figures") });
+      targetList.push({ ticker: t, id, financial: isFinancial(raw.sector), priceCcy: raw.priceCcy ?? null, estCcy: raw.estCcy ?? null, fundCcy: raw.fundCcy ?? null });
     }
     if (d.pe != null || d.fcfMargin != null || d.roic != null) withData++;
     names[t] = d;
@@ -313,6 +340,8 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
   const out: SignalFundamentals = { at: new Date().toISOString(), source: "FactSet", market: marketAll, markets, sectors, names, notes, usdCad: fx.latest, historyCoverage: coverage() };
   // An empty build never replaces a good saved copy.
   if (withData > 0) await redis.set(SIGNAL_FUNDAMENTALS_KEY, JSON.stringify(out));
+  // The list the overnight history job works through (regenerable; safe to drop).
+  if (withData > 0) await redis.set(HISTORY_TARGETS_KEY, JSON.stringify({ at: out.at, targets: targetList })).catch(() => undefined);
   else throw new Error("FactSet returned no figures for any name; the saved copy was kept");
   log.info(`built: ${withData} names, S&P 500 P/E ${markets.us.peMedian}, TSX 60 P/E ${markets.canada.peMedian}`);
 

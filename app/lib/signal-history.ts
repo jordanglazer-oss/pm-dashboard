@@ -139,3 +139,125 @@ export async function refreshHistories(targets: HistoryTarget[], deadline: numbe
   if (note) log.info(note);
   return { store, pulled, failed, remaining, note };
 }
+
+// ── The slow overnight pull ──────────────────────────────────────────
+
+/**
+ * FactSet serves a dated history as a QUEUED batch job: on 2026-11-30 a single
+ * FG_PE request sat in the queue for 150 s, and several at once drew "API rate
+ * limit exceeded" on a connection the live site's scoring shares. So the
+ * histories are filled SLOWLY, by a job that runs at night:
+ *   - ONE request at a time, never side by side;
+ *   - the request's dates are fixed to the last month-end, so a job that was
+ *     still queued when a run ended is the SAME request at the next run and is
+ *     simply collected then (FactSet returns the finished job for an identical
+ *     request);
+ *   - the first rate-limit answer ends the run and pauses the job for
+ *     SLOW.pauseHours; a request still queued when its wait is up ends the run
+ *     too (nothing more is piled onto a slow queue);
+ *   - each name is saved the moment it arrives.
+ * State: pm:signal-history:state (regenerable; safe to drop).
+ */
+export const SLOW = { waitMs: 75_000, pauseHours: 3, refreshDays: 30, keepLog: 30 };
+export const HISTORY_STATE_KEY = "pm:signal-history:state";
+export type SlowRun = { at: string; pulled: string[]; stillQueued: string | null; refused: string[]; stopped: string; remaining: number; tier: HistoryTier };
+export type HistoryState = { pausedUntil?: string; tier?: HistoryTier; runs: SlowRun[] };
+
+/** PURE: the last day of the month before `now` (UTC) — the fixed end date of every history request this month. */
+export function lastMonthEnd(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
+}
+
+/** PURE: what a request's status means for the run. */
+export function classifyStatus(status: string): "ok" | "rate-limit" | "queued" | "failed" {
+  if (status === "SUCCESS") return "ok";
+  if (/429|rate limit/i.test(status)) return "rate-limit";
+  if (/timed out|QUEUED|EXECUTING|RUNNING/i.test(status)) return "queued";
+  return "failed";
+}
+
+export async function readHistoryState(): Promise<HistoryState> {
+  try {
+    const raw = await (await getRedis()).get(HISTORY_STATE_KEY);
+    const v = raw ? (JSON.parse(raw) as HistoryState) : null;
+    return v && Array.isArray(v.runs) ? v : { runs: [] };
+  } catch {
+    return { runs: [] };
+  }
+}
+
+/** One slow run: names that are due, oldest first, one request at a time, until `deadline` (ms epoch). Never throws. */
+export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: number, now = new Date()): Promise<SlowRun & { skipped?: string }> {
+  const redis = await getRedis();
+  const state = await readHistoryState();
+  const blank = (stopped: string, skipped?: string): SlowRun & { skipped?: string } => ({ at: now.toISOString(), pulled: [], stillQueued: null, refused: [], stopped, remaining: 0, tier: state.tier ?? "full", ...(skipped ? { skipped } : {}) });
+  if (state.pausedUntil && Date.parse(state.pausedUntil) > now.getTime()) return blank("paused", `paused until ${state.pausedUntil} after a rate-limit answer`);
+  if (!targets.length) return blank("no names", "the signal grid has not been built yet, so there is no list of names to pull");
+
+  const store: HistoryStore = (await readSignalHistory()) ?? { at: now.toISOString(), names: {} };
+  const due = dueForHistory(targets, store, now.getTime(), SLOW.refreshDays);
+  const end = lastMonthEnd(now);
+  const start = new Date(end);
+  start.setUTCFullYear(start.getUTCFullYear() - SIGNAL_CONFIG.history.years);
+  const endDay = end.toISOString().slice(0, 10);
+  let tierIdx = Math.max(0, TIERS.indexOf(state.tier ?? "full"));
+  const run: SlowRun = { at: now.toISOString(), pulled: [], stillQueued: null, refused: [], stopped: "all due names done", remaining: 0, tier: TIERS[tierIdx] };
+  let done = 0;
+
+  outer: for (const t of due) {
+    for (let i = tierIdx; i < TIERS.length; i++) {
+      if (Date.now() + SLOW.waitMs + 5_000 > deadline) {
+        run.stopped = "out of time for this run";
+        break outer;
+      }
+      const formulas = historyFormulas(TIERS[i]);
+      let status = "failed";
+      let parsed: ParsedHistory = { dates: null, series: {} };
+      try {
+        const got = await timeSeriesBatchFormulas(t.id, formulas, ymd(start), ymd(end), "M", { maxWaitMs: SLOW.waitMs, pollMs: 5_000 });
+        status = got.status;
+        parsed = parseHistoryPayload(got.result, formulas);
+      } catch (e) {
+        status = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+      }
+      const kind = classifyStatus(status);
+      if (kind === "rate-limit") {
+        state.pausedUntil = new Date(Date.now() + SLOW.pauseHours * 3_600_000).toISOString();
+        run.stopped = `FactSet answered "rate limit" on ${t.ticker}; paused for ${SLOW.pauseHours} hours`;
+        break outer;
+      }
+      if (kind === "queued") {
+        run.stillQueued = t.ticker;
+        run.stopped = `${t.ticker} was still in FactSet's queue after ${SLOW.waitMs / 1000}s; it is collected at the next run`;
+        break outer;
+      }
+      const pe = parsed.series[HISTORY_BLOCKS.pe]?.values ?? [];
+      if (kind === "ok" && pe.length > 0) {
+        const reads = computeNameHistory({ parsed, endDay, financial: t.financial, estFactorAt: t.estFactorAt, fundFactorAt: t.fundFactorAt });
+        store.names[t.ticker] = { at: new Date().toISOString(), id: t.id, tier: TIERS[i], reads };
+        store.at = new Date().toISOString();
+        store.tier = TIERS[i];
+        await redis.set(SIGNAL_HISTORY_KEY, JSON.stringify(store)).catch(() => undefined);
+        run.pulled.push(t.ticker);
+        done++;
+        // A fuller request was refused and a smaller one worked: start from the smaller one from now on.
+        if (i > tierIdx) tierIdx = i;
+        continue outer;
+      }
+      // Finished but unusable at this tier (FactSet refused a formula in it): try the next, smaller request.
+      if (i === TIERS.length - 1) {
+        run.refused.push(t.ticker);
+        store.names[t.ticker] = { at: new Date().toISOString(), id: t.id, tier: TIERS[i], reads: computeNameHistory({ parsed, endDay, financial: t.financial }) };
+        await redis.set(SIGNAL_HISTORY_KEY, JSON.stringify(store)).catch(() => undefined);
+        done++;
+      }
+    }
+  }
+  run.tier = TIERS[tierIdx];
+  run.remaining = Math.max(0, due.length - done);
+  state.tier = TIERS[tierIdx];
+  state.runs = [run, ...state.runs].slice(0, SLOW.keepLog);
+  await redis.set(HISTORY_STATE_KEY, JSON.stringify(state)).catch(() => undefined);
+  log.info(`slow run: ${run.pulled.length} pulled, ${run.remaining} to go; ${run.stopped}`);
+  return run;
+}
