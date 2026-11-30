@@ -14,7 +14,6 @@ import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { useStocks } from "@/app/lib/StockContext";
 import { useLiveTodayReturn } from "@/app/lib/useLiveTodayReturn";
 import { getTodayET } from "@/app/lib/market-hours";
-import { PimPerformance } from "./PimPerformance";
 import { apportionColumn, fmtPct2, sameAtDisplay } from "@/app/lib/display-weights";
 
 // Every category at 0 — one shared literal (types.ts) so a new category can't break this file.
@@ -570,20 +569,11 @@ export function PimModel({ groups, onOpenScenarios, onOpenStaging }: Props) {
   // the cache fan-outs the new value to every subscriber — no more
   // drift between chart Period Return and Sleeve Drift.
   //
-  // We still proactively refetch alpha + core when PimPerformance
-  // reloads its perf data, because PimPerformance's own refetch only
-  // covers the selectedProfile key. When the user is on the Balanced
-  // tab (say), refreshing the chart would refetch ("pim","balanced")
-  // but leave ("pim","alpha") and ("pim","core") stale until the
-  // next StockContext mutation. This callback closes that gap.
-  const { value: alphaLiveToday, refetch: refetchAlphaLive } = useLiveTodayReturn("pim", "alpha");
-  const { value: coreLiveToday, refetch: refetchCoreLive } = useLiveTodayReturn("pim", "core");
-
-  const handlePerfDataChanged = useCallback((data: PimPerformanceData) => {
-    setPerfData(data);
-    refetchAlphaLive();
-    refetchCoreLive();
-  }, [refetchAlphaLive, refetchCoreLive]);
+  // The performance tracker (PimPerformance) now lives on the Performance
+  // page, so nothing on this page refreshes it; the recorded series here
+  // come from this component's own load above.
+  const { value: alphaLiveToday } = useLiveTodayReturn("pim", "alpha");
+  const { value: coreLiveToday } = useLiveTodayReturn("pim", "core");
 
   const computedHoldings = useMemo<PimComputedHolding[]>(() => {
     if (!effectiveGroup || !profileWeights) return [];
@@ -1382,19 +1372,14 @@ export function PimModel({ groups, onOpenScenarios, onOpenStaging }: Props) {
         </section>
       )}
 
-      {/* Performance Tracker — only shown for the PIM group. The
-          onPerfDataChanged callback keeps THIS component's perfData in
-          sync with whatever PimPerformance just loaded (initial load,
-          auto-update, manual Refresh, or seed) so the Sleeve Drift
-          panel and Dynamic Wt column reflect the same data the chart
-          is showing without needing a remount. */}
+      {/* The performance tracker moved to the Performance page (Nov 2026).
+          Sleeve drift and the Dynamic wt column still read the recorded
+          series through this component's own load. */}
       {selectedGroup.id === "pim" && (
-        <PimPerformance
-          groupId={selectedGroup.id}
-          groupName={selectedGroup.name}
-          selectedProfile={activeProfile}
-          onPerfDataChanged={handlePerfDataChanged}
-        />
+        <p className="px-0.5 text-[12.5px] text-ink-3">
+          Performance has moved to the{" "}
+          <Link href="/aa-performance" className="font-semibold !text-accent underline">Performance page</Link>.
+        </p>
       )}
 
       {/* Holdings tables by asset class */}

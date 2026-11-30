@@ -18,6 +18,7 @@ import { HoldingHistoryPanel } from "@/app/components/HoldingHistoryPanel";
 import { RealizedGainsPanel } from "@/app/components/RealizedGainsPanel";
 import { ReturnSourcesPanel } from "@/app/components/ReturnSourcesPanel";
 import { TradeLogPanel } from "@/app/components/TradeLogPanel";
+import { PerformanceTracker } from "@/app/components/PerformanceTracker";
 
 /* ─── Types ─── */
 type AllocationRow = {
@@ -1013,6 +1014,9 @@ export default function AAPerformancePage() {
           </table>
         </div>
       </section>
+
+      {/* The PIM performance tracker (chart, daily returns, value history), moved here from the Models page. */}
+      <PerformanceTracker perf={pimData} />
 
       <SleeveTracking />
 
