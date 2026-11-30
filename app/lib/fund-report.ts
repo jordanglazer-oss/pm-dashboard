@@ -19,17 +19,18 @@
  *   pm:fund-report-preview:<hash>   a reading awaiting confirmation, 30-minute
  *                          expiry, so the confirm files exactly what was
  *                          previewed. Safe to lose.
- * Main Anthropic key, one Sonnet call per report (a re-upload of the same
+ * Watcher key (report-reader, via the gateway), one Sonnet call per report (a re-upload of the same
  * file is recognised by its hash and costs nothing). Preview mode writes
  * nothing.
  */
 
 import { createHash } from "node:crypto";
-import Anthropic from "@anthropic-ai/sdk";
 import { getRedis } from "./redis";
 import { createLogger } from "./logger";
 import { parseModelJson } from "./json-repair";
-import { SONNET_MODEL, THINKING_OFF } from "./claude-model";
+import { THINKING_OFF } from "./claude-model";
+import { agentCall } from "./agents/gateway";
+import { pdfPageCount } from "./pdf-pages";
 import type { FundData, Stock } from "./types";
 import { applyFundReport, checkFundReport, type FundReport, type FundReportHolding, type FundReportIssue } from "./fund-report-shared";
 
@@ -137,12 +138,14 @@ export function shapeFundReport(raw: Record<string, unknown>): FundReport {
   };
 }
 
+/** Read on the WATCHER key (watcher "report-reader") through the gateway; a refusal there is returned as the error, never retried on the main key. */
 async function extract(pdfDataUrl: string): Promise<FundReport> {
-  const client = new Anthropic();
-  const msg = await client.messages.create({
-    model: SONNET_MODEL,
+  const pages = await pdfPageCount(pdfDataUrl).catch(() => 15);
+  const r = await agentCall("report-reader", {
     thinking: THINKING_OFF,
     max_tokens: 5000,
+    promptTokensEstimate: pages * 3_500 + 2_000,
+    note: `Morningstar fund report, ${pages} pages`,
     messages: [
       {
         role: "user",
@@ -153,10 +156,8 @@ async function extract(pdfDataUrl: string): Promise<FundReport> {
       },
     ],
   });
-  const out = msg.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("");
+  if (r.truncated) throw new Error("the reading was cut off; try again");
+  const out = r.text;
   const res = parseModelJson<Record<string, unknown>>(out);
   if (!res.ok) throw new Error(`the report could not be read: ${res.error}`);
   return shapeFundReport(res.value);

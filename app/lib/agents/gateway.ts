@@ -64,6 +64,12 @@ export type AgentCallParams = Omit<Anthropic.MessageCreateParamsNonStreaming, "m
   tier?: AgentModelTier;
   /** Short context for the call log ("AAPL recap vs preview"). */
   note?: string;
+  /**
+   * The prompt's size in tokens when its characters are a poor guide — a PDF
+   * sent as a document is billed by PAGE, but arrives as megabytes of base64
+   * that the character estimate would price at many dollars and refuse.
+   */
+  promptTokensEstimate?: number;
 };
 
 export type AgentCallResult = {
@@ -98,11 +104,11 @@ export async function agentCall(watcher: string, params: AgentCallParams): Promi
 
   const tier = params.tier ?? modelFor(watcher, settings);
   const model = AGENT_MODEL_IDS[tier];
-  const { tier: _tier, note, ...body } = params;
+  const { tier: _tier, note, promptTokensEstimate, ...body } = params;
   void _tier;
 
   const spent = await monthSpend();
-  const worst = worstCaseCost(model, promptChars(params), body.max_tokens, maxSearches(params));
+  const worst = worstCaseCost(model, promptTokensEstimate ? Math.ceil(promptTokensEstimate * 3.5) : promptChars(params), body.max_tokens, maxSearches(params));
   if (spent + worst > STOP_USD) {
     throw new AgentGatewayError(
       "budget",

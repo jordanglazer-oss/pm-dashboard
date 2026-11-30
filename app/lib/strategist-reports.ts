@@ -32,14 +32,14 @@
  */
 
 import { createHash } from "node:crypto";
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import { getRedis } from "./redis";
 import { blobConfigured, getDataUrl, putDataUrl } from "./blob-store";
-import { parseModelJson } from "./json-repair";
 import { SONNET_MODEL, THINKING_OFF } from "./claude-model";
 import { createLogger } from "./logger";
 import { sourceForFiling, sourceOf } from "./strategist-sources";
 import { firstPages } from "./pdf-pages";
+import { AgentGatewayError, agentCall, parseAgentJson } from "./agents/gateway";
 
 const log = createLogger("Strategist-reports");
 
@@ -278,15 +278,19 @@ export function chartsWithin(charts: ReportChart[] | undefined, readPages: numbe
 
 type ReadAs = { mode: "pages"; readPages: number } | { mode: "text" };
 
-async function ask(content: Anthropic.ContentBlockParam[]): Promise<Extracted> {
-  const client = new Anthropic();
-  // Streamed: a long deck is a large request and a slow answer.
-  const msg = await client.messages.stream({ model: SONNET_MODEL, thinking: THINKING_OFF, max_tokens: 8000, messages: [{ role: "user", content }] }).finalMessage();
-  const out = msg.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("");
-  const res = parseModelJson<Record<string, unknown>>(out);
+/** Tokens a page of a PDF costs when it is read as a document (text + image), at the upper end. */
+const TOKENS_PER_PAGE = 3_500;
+
+/**
+ * The reading runs on the WATCHER key (ANTHROPIC_AGENTS_API_KEY, watcher
+ * "report-reader") through the gateway — the PM's call, 2026-11-29: it is the
+ * largest single reading cost. The gateway refuses when that key is missing,
+ * the watcher is switched off or the month's stop line would be crossed; the
+ * report is then stored without a summary (it never falls back to the main key).
+ */
+async function ask(content: Anthropic.ContentBlockParam[], promptTokens: number, note: string): Promise<Extracted> {
+  const r = await agentCall("report-reader", { thinking: THINKING_OFF, max_tokens: 8000, messages: [{ role: "user", content }], promptTokensEstimate: promptTokens, note });
+  const res = parseAgentJson<Record<string, unknown>>(r);
   if (!res.ok) throw new Error(`unreadable summary: ${res.error}`);
   return shape(res.value);
 }
@@ -304,20 +308,26 @@ async function extract(text: string, pdf?: { dataUrl: string; tailText?: (fromPa
       const head = await firstPages(pdf.dataUrl, PDF_PAGE_CAP);
       const tail = head.total > head.pages ? (pdf.tailText?.(head.pages) ?? "").slice(0, MODEL_TEXT_CAP) : "";
       const note = head.total > head.pages ? `\n\nThe PDF above is pages 1-${head.pages} of ${head.total}.${tail ? ` The TEXT of pages ${head.pages + 1}-${head.total} follows (no charts).\n\n--- TEXT OF THE REMAINING PAGES ---\n${tail}` : ""}` : "";
-      const ex = await ask([
-        { type: "document", source: { type: "base64", media_type: "application/pdf", data: head.dataUrl.slice(head.dataUrl.indexOf(",") + 1) } },
-        { type: "text", text: `${instructions}${note}` },
-      ]);
+      const ex = await ask(
+        [
+          { type: "document", source: { type: "base64", media_type: "application/pdf", data: head.dataUrl.slice(head.dataUrl.indexOf(",") + 1) } },
+          { type: "text", text: `${instructions}${note}` },
+        ],
+        head.pages * TOKENS_PER_PAGE + Math.ceil((instructions.length + note.length) / 3.5),
+        `report as ${head.pages} of ${head.total} pages`,
+      );
       const charts = chartsWithin(ex.summary.charts, head.pages);
       if (charts.length) ex.summary.charts = charts;
       else delete ex.summary.charts;
       return { ex, readAs: { mode: "pages", readPages: head.pages } };
     } catch (e) {
-      if (!text) throw e;
+      // A refusal by the gateway (no key, switched off, month's stop line) would refuse the text reading too.
+      if (!text || e instanceof AgentGatewayError) throw e;
       log.warn("reading the PDF as pages failed; reading its text instead:", e instanceof Error ? e.message : e);
     }
   }
-  const ex = await ask([{ type: "text", text: `${instructions}\n\n--- DOCUMENT ---\n${text.slice(0, MODEL_TEXT_CAP)}` }]);
+  const body = `${instructions}\n\n--- DOCUMENT ---\n${text.slice(0, MODEL_TEXT_CAP)}`;
+  const ex = await ask([{ type: "text", text: body }], Math.ceil(body.length / 3.5), "report as text");
   delete ex.summary.charts;
   return { ex, readAs: { mode: "text" } };
 }
