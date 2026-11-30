@@ -29,11 +29,17 @@ import { resolveFactsetId } from "./factset-symbols";
 import { SP500, TSX60, universeTickers } from "./factor-constituents";
 import { normalizeFactsetSector } from "./factset-fundamentals";
 import { SIGNAL_CONFIG } from "./signal-config";
-import { CURRENCY_FORMULAS, ccy, currencyBasis, deriveFundamentals, isFinancial, listingCurrency, listingOf, median, usablePe, type MedianInfo, type NameFundamentals, type RawFundamentals, type SignalFundamentals } from "./signal-fundamentals-shared";
+import { CURRENCY_FORMULAS, ESTIMATE_CCY_UNKNOWN, ccy, currencyBasis, deriveFundamentals, isFinancial, listingCurrency, listingOf, median, usablePe, type MedianInfo, type NameFundamentals, type RawFundamentals, type SignalFundamentals } from "./signal-fundamentals-shared";
 import { readSignalHistory, refreshHistories, type HistoryStore, type HistoryTarget } from "./signal-history";
 import { fxHistory } from "./range-attribution-load";
 
 const log = createLogger("Signal-fundamentals");
+/** The estimates' currency: the company's own when it matches the listing's; UNKNOWN when they differ; null when FactSet reported no reporting currency. */
+function estimateCurrency(priceCcy: string | null, fundCcy: string | null): string | null {
+  if (!priceCcy || !fundCcy) return null;
+  return priceCcy === fundCcy ? fundCcy : ESTIMATE_CCY_UNKNOWN;
+}
+
 export const SIGNAL_FUNDAMENTALS_KEY = "pm:signal-fundamentals";
 const LOCK_KEY = "pm:signal-fundamentals:lock";
 const FAILED_KEY = "pm:signal-fundamentals:failed";
@@ -269,11 +275,11 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
       roic: n(row[F.roic]), ltg: n(row[F.ltg]), sector: normalizeFactsetSector(s(row[F.sector])),
       price: n(row[F.price]), epsNtm: n(row[F.epsNtm]), epsLtmA: n(row[F.epsLtmA]),
       priceCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t),
-      // FactSet has no item for the estimates' currency on our entitlement. Its estimates and price
-      // targets come in the company's REPORTING currency unless one is asked for (checked on
-      // Celestica 2026-11-30: the default EPS estimate equals the 'USD' one, and FF_CURN_DOC is USD),
-      // so the reporting currency stands in for it.
-      estCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.estimates) ?? firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals),
+      // FactSet has no item for the estimates' currency, and FE_ESTIMATE ignores a currency argument
+      // (Celestica, 2026-11-30: 'USD', 'CAD' and '' all return the same EPS and the same target).
+      // When the listing and the reporting currency are the same there is nothing to mix; when they
+      // differ the estimates' currency is UNKNOWN and nothing is compared with the price.
+      estCcy: estimateCurrency(firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t), firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals)),
       fundCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals),
     };
     // Market benchmark by listing: the TSX 60 for a Canadian listing, the S&P 500 otherwise.

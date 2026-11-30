@@ -186,7 +186,19 @@ export type CurrencyBasis = { state: CurrencyState; /** Multiply the OTHER side 
  * are used as they came and the state says so; two known currencies that are
  * not USD / CAD give no factor at all.
  */
+/**
+ * Stands for "FactSet does not say which currency this estimate / target is in, and it matters":
+ * the listing is priced in one currency and the company reports in another. Checked on Celestica
+ * (CLS-CA, 2026-11-30): FE_ESTIMATE returns the SAME number whether asked in 'USD', 'CAD' or '' for
+ * both the EPS estimate and the price target, and no currency item exists for estimates. Such a
+ * figure is never compared with the price.
+ */
+export const ESTIMATE_CCY_UNKNOWN = "UNKNOWN";
+
 export function currencyBasis(priceCcy: string | null | undefined, otherCcy: string | null | undefined, usdCad: number | null | undefined, what = "figures"): CurrencyBasis {
+  if (otherCcy === ESTIMATE_CCY_UNKNOWN) {
+    return { state: "mismatch", factor: null, note: `source pending: the shares are priced in ${ccy(priceCcy) ?? "one currency"} and the company reports in another, and FactSet does not say which one the ${what} are in; they are not compared.` };
+  }
   const p = ccy(priceCcy), o = ccy(otherCcy);
   if (!p || !o) return { state: "unconfirmed", factor: 1, note: null };
   if (p === o) return { state: "same", factor: 1, note: null };
@@ -270,7 +282,7 @@ export function deriveFundamentals(raw: RawFundamentals, marketPe: number | null
     forwardPe: fwd.value,
     forwardPeNote: fwd.value == null ? fwd.note : null,
     factsetPrice: pos(raw.price) ? raw.price : null,
-    currency: { price: ccy(raw.priceCcy), estimates: ccy(raw.estCcy), fundamentals: ccy(raw.fundCcy) },
+    currency: { price: ccy(raw.priceCcy), estimates: raw.estCcy === ESTIMATE_CCY_UNKNOWN ? ESTIMATE_CCY_UNKNOWN : ccy(raw.estCcy), fundamentals: ccy(raw.fundCcy) },
     estBasis: est.state,
     fundBasis: fund.state,
     currencyNote: notes.length ? notes.join(" ") : null,

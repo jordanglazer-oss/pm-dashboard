@@ -279,3 +279,13 @@ describe("5-year history — which names are due a pull", () => {
     expect(dueForHistory([t("A")], null, now).map((x) => x.ticker)).toEqual(["A"]);
   });
 });
+
+describe("Estimates whose currency FactSet does not report (Celestica, 2026-11-30)", () => {
+  it("are never compared with the price when the listing and the reporting currency differ", async () => {
+    const { currencyBasis, ESTIMATE_CCY_UNKNOWN } = await import("@/app/lib/signal-fundamentals-shared");
+    const b = currencyBasis("CAD", ESTIMATE_CCY_UNKNOWN, 1.4266, "street target");
+    expect(b.state).toBe("mismatch");
+    expect(b.factor).toBeNull();
+    expect(b.note).toMatch(/^source pending: the shares are priced in CAD/);
+  });
+});
