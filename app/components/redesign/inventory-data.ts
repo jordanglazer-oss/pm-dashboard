@@ -26,7 +26,7 @@ export const SCREENS: Screen[] = [
   // ── Today ──
   { area: "Today", name: "Brief", href: "/brief", shows: "Morning note, bottom line, regime dial, cash and hedging calls, performance, action queue, calendar, market drivers, macro board, sentiment, Fundstrat view", sources: "Yahoo, FRED, FactSet, CNN, AAII, hand-entered breadth, strategist notes, Anthropic AI", refresh: "Brief on demand · morning note weekdays 6:15 am · performance live", input: "Both", kind: "Mixed", suggestion: "Simplify", note: "About 20 sections. The performance table, calendar and market data are facts; the bottom line, regime verdict, cash call, hedging call and narrative are AI opinion.", option: "/redesign/main/a" },
   { area: "Today", name: "Hedging", href: "/hedging", shows: "SPY put prices by expiry and strike, week and month comparisons", sources: "CBOE (currently blocked — shows last saved prices)", refresh: "Live when available", input: "Automatic", kind: "Fact", suggestion: "Keep", note: "No AI on this page. Needs a permitted option-price source before it is live again." },
-  { area: "Today", name: "Monitor", href: "/monitor", shows: "Open flags from the AI watchers, holdings moves, stance and hedge window, fund review, devil's advocate, Sunday memo", sources: "AI watchers (Anthropic), rule checks, Yahoo, FactSet alerts", refresh: "Weekday evenings · Sunday memo weekly", input: "Automatic", kind: "Mixed", suggestion: "Simplify", note: "Eleven sections. Rule flags (watch list target reached, portfolio audit) are facts; most others are AI-written." },
+  { area: "Today", name: "Monitor", href: "/monitor", shows: "Open flags from the AI watchers, holdings moves, stance and hedge window, fund review, devil's advocate, Sunday memo", sources: "AI watchers (Anthropic), rule checks, Yahoo, FactSet alerts", refresh: "Weekday evenings · Sunday memo weekly", input: "Automatic", kind: "Mixed", suggestion: "Simplify", note: "Eleven sections. Rule flags (watchlist target reached, portfolio audit) are facts; most others are AI-written." },
 
   // ── Portfolio ──
   { area: "Portfolio", name: "Holdings", href: "/", shows: "Ranked table of every holding with score, synthesis lean, setup grade, thesis status; sector weights vs S&P 500; funds list", sources: "AI scoring, FactSet, SIA, MarketEdge, Yahoo", refresh: "On demand", input: "Both", kind: "Mixed", suggestion: "Simplify", note: "Score and synthesis lean are AI opinion. Sector weights and prices are facts." },
@@ -66,7 +66,7 @@ export const SCREENS: Screen[] = [
 export const DUPLICATES: { what: string; why: string; proposal: string; option?: string }[] = [
   { what: "Models vs Positioning", why: "Both show the same holdings with a weight beside each. Models = the targets we enter in Client Link. Positioning = where the portfolio sits today. Rob asked why it is in two places.", proposal: "Either merge into one table (Model beside Live, with the drift), or keep two tabs that say plainly what each is.", option: "/redesign/portfolio/a" },
   { what: "Holdings vs Scoring", why: "Two tables of every name with its score.", proposal: "Keep Holdings; fold the Score all button into it." },
-  { what: "Synthesis, Pipeline and Conviction board", why: "Three screens that each rank or sort the same ideas, mostly from AI verdicts.", proposal: "Keep at most one, or cut all three in favour of the watch list with target prices." },
+  { what: "Synthesis, Pipeline and Conviction board", why: "Three screens that each rank or sort the same ideas, mostly from AI verdicts.", proposal: "Keep at most one, or cut all three in favour of the watchlist with target prices." },
   { what: "Thesis page vs the thesis on each stock page", why: "The same text appears in both.", proposal: "Keep it on the stock page only.", option: "/redesign/thesis/b" },
   { what: "Performance tables", why: "Model returns appear on the Brief, on Performance and on PM Monthly.", proposal: "One table on the main screen with a date range; the detail stays on Performance." },
   { what: "Regime label", why: "Shown in the top bar on every page, on the Brief (four places), on Holdings and on Monitor.", proposal: "Remove the label everywhere; show the inputs as facts in one place.", option: "/redesign/market/a" },
@@ -95,7 +95,7 @@ export const MANUAL_INPUTS: { what: string; where: string; note: string }[] = [
   { what: "Newton and Lee notes", where: "Brief › Daily input, or by email", note: "Usually arrive by email now" },
   { what: "Hedges we actually put on", where: "Brief › Hedging cell", note: "A log, not a daily input" },
   { what: "Monthly cash installments", where: "Brief › Cash cell", note: "A log, not a daily input" },
-  { what: "Watch list target buy prices", where: "Watchlist", note: "Set by the team" },
+  { what: "Watchlist target buy prices", where: "Watchlist", note: "Set by the team" },
 ];
 
 export const AUTO_FETCHED_NOTE = "CNN Fear & Greed and the AAII survey are fetched automatically today — they are not typed in. What went stale last week was the hand-entered breadth numbers, the oscillator and the put/call ratio.";
@@ -117,14 +117,14 @@ export const FOUND_WRONG: string[] = [
   "Hedging and the put/call ratio: the CBOE source is blocked, so option prices are the last saved ones and put/call is typed in.",
   "Methodology describes a factor screen that was retired, says AI does not monitor positions (it now does), and says backups are kept 14 days (it is 30).",
   "Health says it checks backups but does not; backup status is only in the System dot and the Monday email.",
-  "The notification bell only shows messages from this browser. Watch list alerts and watcher flags never reach it.",
-  "The watch list alert runs once a day after the close and fires once a month per name, so a name that touches its target intraday can be missed.",
+  "The notification bell only shows messages from this browser. Watchlist alerts and watcher flags never reach it.",
+  "The watchlist alert runs once a day after the close and fires once a month per name, so a name that touches its target intraday can be missed.",
   "The Manager Evaluator exists (Monitor, collapsed) but only reviews funds we already own — the wider search of Canadian funds vs the S&P 500 is not built.",
 ];
 
 export const SCHEDULE: { day: string; topic: string; bring: string; links: { label: string; href: string }[] }[] = [
   { day: "Tue Nov 24", topic: "Main screen and market facts", bring: "Pick a main-screen layout. Agree which facts are \"key\". Confirm removing the regime label.", links: [{ label: "Main screen options", href: "/redesign/main/a" }, { label: "Market facts options", href: "/redesign/market/a" }, { label: "Manual inputs", href: "/redesign/manual-inputs" }] },
-  { day: "Wed Nov 25", topic: "Watch list and the stock page", bring: "Pick a watch list layout. Start typing target prices. Decide what stays visible on a stock page.", links: [{ label: "Watch list options", href: "/redesign/watch/a" }, { label: "Stock page options", href: "/redesign/stock/a" }] },
+  { day: "Wed Nov 25", topic: "Watchlist and the stock page", bring: "Pick a watchlist layout. Start typing target prices. Decide what stays visible on a stock page.", links: [{ label: "Watchlist options", href: "/redesign/watch/a" }, { label: "Stock page options", href: "/redesign/stock/a" }] },
   { day: "Thu Nov 26", topic: "Portfolio: Models vs Positioning, and Performance", bring: "Merge or keep separate. Which performance periods matter.", links: [{ label: "Portfolio options", href: "/redesign/portfolio/a" }, { label: "Performance", href: "/redesign/performance" }] },
   { day: "Fri Nov 27", topic: "Thesis, the Ideas screens, and notifications", bring: "Thesis: rework or cut. Which of Synthesis / Pipeline / Conviction survive. Which emails to stop.", links: [{ label: "Thesis options", href: "/redesign/thesis/a" }, { label: "This inventory", href: "/redesign/inventory" }] },
   { day: "Following week", topic: "Currency impact, Manager Evaluator, PM Monthly and fund one-pagers", bring: "These exist in some form; review against what the plan asks for.", links: [] },

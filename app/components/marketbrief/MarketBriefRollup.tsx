@@ -32,6 +32,7 @@ import { useStocks } from "@/app/lib/StockContext";
 import { Explain } from "@/app/components/Explain";
 import { useFacts, useGet } from "@/app/components/redesign/data";
 import { Card, Empty, Loading, Page, Tag, fmtAsOf } from "@/app/components/redesign/ui";
+import { displayTicker } from "@/app/lib/ticker";
 
 const SENTIMENT_RULE = { fearAtOrBelow: 25, greedAtOrAbove: 75 };
 const ET = "America/New_York";
@@ -170,7 +171,7 @@ function EarningsTab({ rows, bellwethers }: { rows: BriefEarningsRow[]; bellweth
           <div className="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1.5 text-[14.5px]">
             {list.map((r) => (
               <span key={`${r.tag}-${r.ticker}`} className="inline-flex items-baseline gap-1.5" title={r.name ?? r.ticker}>
-                <span className={r.tag === "Held" ? "font-bold text-ink" : "font-semibold text-ink"}>{r.ticker}</span>
+                <span className={r.tag === "Held" ? "font-bold text-ink" : "font-semibold text-ink"}>{displayTicker(r.ticker)}</span>
                 {r.name ? <span className="text-ink-3">{r.name}</span> : null}
                 {r.tag !== "Market" ? <Tag kind={TAG_KIND[r.tag]}>{r.tag}</Tag> : null}
               </span>

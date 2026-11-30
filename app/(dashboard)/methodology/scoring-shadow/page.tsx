@@ -13,6 +13,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ScoreVerificationPanel } from "@/app/components/ScoreVerificationPanel";
 import { Explain } from "@/app/components/Explain";
+import { displayTicker } from "@/app/lib/ticker";
 
 type ShiftRow = { label: string; names: number; avgCurrent: number; avgShadow: number; avgShift: number; up: number; down: number };
 type Component = { metric: string; label: string; value: number; percentile: number; weight: number; groupMedian: number | null };
@@ -65,7 +66,7 @@ function Detail({ r }: { r: Row }) {
   return (
     <div className="rounded border border-line bg-surface p-4 text-[13px] leading-relaxed text-ink-2">
       <div className="mb-1 flex flex-wrap items-baseline gap-x-3">
-        <span className="text-[15px] font-semibold text-ink">{r.ticker}</span><span>{r.name}</span>
+        <span className="text-[15px] font-semibold text-ink">{displayTicker(r.ticker)}</span><span>{r.name}</span>
         <Link href={`/stock/${encodeURIComponent(r.ticker)}`} className="text-accent hover:underline">open stock page</Link>
       </div>
       <p>Today <b className="font-medium text-ink">{r.current.toFixed(1)}</b> of 33 · with every fix <b className="font-medium text-ink">{r.shadow.toFixed(1)}</b> (<span className={tone(r.shift)}>{signed(r.shift)}</span>). Each fix on its own: revisions {signed(r.byFix.revisions)}, missing report as no data {signed(r.byFix.noData)}, research lists {signed(r.byFix.mentions)}, peer-ranked quality {signed(r.byFix.quality)}.</p>
@@ -162,7 +163,7 @@ export default function ScoringShadowPage() {
           <tbody>
             {rows.map((r) => (
               <tr key={r.ticker} className={`cursor-pointer border-b border-line hover:bg-surface ${open === r.ticker ? "bg-surface" : ""}`} onClick={() => setOpen(open === r.ticker ? null : r.ticker)}>
-                <td className="py-1 pr-3"><span className="font-medium text-ink">{r.ticker}</span> <span className="text-ink-3">{r.bucket === "Watchlist" ? "· watchlist" : ""}</span></td>
+                <td className="py-1 pr-3"><span className="font-medium text-ink">{displayTicker(r.ticker)}</span> <span className="text-ink-3">{r.bucket === "Watchlist" ? "· watchlist" : ""}</span></td>
                 <td className="pr-3 text-ink-2">{r.country}</td><td className="pr-3 text-ink-2">{r.size}</td>
                 <td className="text-right">{r.current.toFixed(1)}</td><td className="text-right">{r.shadow.toFixed(1)}</td>
                 <td className="text-right"><span className={tone(r.shift)}>{signed(r.shift)}</span></td>

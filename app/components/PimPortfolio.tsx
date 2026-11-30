@@ -4513,7 +4513,7 @@ export function PimPortfolio({ groups }: Props) {
                           <option value="">— None — sell only —</option>
                           {watchlistStocks.map((s) => (
                             <option key={s.ticker} value={s.ticker}>
-                              {s.ticker}{s.name && s.name !== s.ticker ? ` · ${s.name}` : ""}
+                              {displayTicker(s.ticker)}{s.name && s.name !== s.ticker ? ` · ${s.name}` : ""}
                             </option>
                           ))}
                         </select>
@@ -4736,7 +4736,7 @@ export function PimPortfolio({ groups }: Props) {
                 <tbody>
                   {fillPlan.rows.map((r) => (
                     <tr key={r.symbol}>
-                      <td className="pl-3.5"><span className="font-mono">{r.symbol}</span> <span className="text-ink-3">{r.name}</span></td>
+                      <td className="pl-3.5"><span className="font-mono">{displayTicker(r.symbol)}</span> <span className="text-ink-3">{r.name}</span></td>
                       <td className="n">{fmtPct2(r.targetWeight)}</td>
                       <td className="n">{r.priceCad.toFixed(2)}</td>
                     </tr>

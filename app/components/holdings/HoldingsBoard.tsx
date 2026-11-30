@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useStocks } from "@/app/lib/StockContext";
 import { tickerMatch } from "@/app/lib/rebalance";
 import { useLiveModelWeights } from "@/app/lib/useLiveModelWeights";
-import { canonicalTicker } from "@/app/lib/ticker";
+import { canonicalTicker, displayTicker } from "@/app/lib/ticker";
 import { holdingWeight } from "@/app/lib/holdings-weight";
 import type { SignalKey } from "@/app/lib/signals";
 import { whyKey } from "@/app/lib/why-we-own";
@@ -24,7 +24,7 @@ import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { Card, Empty, Page } from "@/app/components/redesign/ui";
 import type { SignalKey as SK } from "@/app/lib/signals";
 import { SIGNAL_CONFIG } from "@/app/lib/signal-config";
-import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, gridColumns, signalRank, signalsFor, useSignalData, useSignalSplit, type GridSort } from "@/app/components/signals/SignalGrid";
+import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, GRID_COLUMNS, signalRank, signalsApply, signalsFor, useSignalData, type GridSort } from "@/app/components/signals/SignalGrid";
 import { WhyPanel, useWhyStore } from "@/app/components/holdings/WhyWeOwn";
 
 const TH = "border-b border-line px-2 py-2 text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-3";
@@ -34,10 +34,11 @@ const TD = "border-b border-line-soft px-2 py-2 align-middle text-[13.5px]";
 export default function HoldingsBoard() {
   const { stocks, pimModels, analystSnapshots, loading } = useStocks() as ReturnType<typeof useStocks> & { loading?: boolean };
   const why = useWhyStore();
-  const signal = useSignalData();
+  // The individual stocks in the book: a name with no FactSet figures today is pulled on its own.
+  const wanted = useMemo(() => stocks.filter((s) => signalsApply(s)).map((s) => s.ticker), [stocks]);
+  const signal = useSignalData(wanted);
   const fundamentals = signal.data;
-  const [split, toggleSplit] = useSignalSplit();
-  const columns = useMemo(() => gridColumns(split), [split]);
+  const columns = GRID_COLUMNS;
   const [open, setOpen] = useState<{ symbol: string; signal: SignalKey | null } | null>(null);
   const [sort, setSort] = useState<GridSort>({ key: "weight", dir: "desc" });
   const [closedOpen, toggleClosed] = usePersistedOpen("holdings.closed", false);
@@ -50,7 +51,7 @@ export default function HoldingsBoard() {
       const stock = stocks.find((s) => tickerMatch(s.ticker, h.symbol));
       const isStock = !stock?.instrumentType || stock.instrumentType === "stock";
       const w = holdingWeight(liveWeights?.get(canonicalTicker(h.symbol)), h.weightInClass * 100);
-      return { h, stock, w, isStock: Boolean(stock) && isStock, set: signalsFor(stock, analystSnapshots, fundamentals, split) };
+      return { h, stock, w, isStock: Boolean(stock) && isStock, set: signalsFor(stock, analystSnapshots, fundamentals) };
     });
     const isSignal = columns.some((c) => c.key === sort.key);
     const val = (r: (typeof list)[number]): number | string =>
@@ -61,14 +62,17 @@ export default function HoldingsBoard() {
       return (sort.dir === "asc" ? cmp : -cmp) || b.w.pct - a.w.pct;
     };
     return { stocks: list.filter((r) => r.isStock && r.h.assetClass === "equity").sort(by), funds: list.filter((r) => !(r.isStock && r.h.assetClass === "equity")).sort(by) };
-  }, [group, stocks, analystSnapshots, sort, fundamentals, split, columns, liveWeights]);
+  }, [group, stocks, analystSnapshots, sort, fundamentals, columns, liveWeights]);
+
+  // The symbol lists for SIA and MarketEdge: the individual stocks shown here.
+  const copyNames = useMemo(() => rows.stocks.map((r) => ({ ticker: r.stock?.ticker ?? r.h.symbol, currency: r.stock?.currency })), [rows.stocks]);
 
   const heldKeys = useMemo(() => new Set((group?.holdings ?? []).map((h) => whyKey(h.symbol))), [group]);
   const closed = useMemo(() => Object.entries(why.store?.entries ?? {}).filter(([k]) => !heldKeys.has(k)), [why.store, heldKeys]);
 
   const table = (list: typeof rows.stocks, withSignals: boolean) => (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse" style={{ minWidth: withSignals ? (split ? 1180 : 1040) : 520 }}>
+      <table className="w-full border-collapse" style={{ minWidth: withSignals ? 1040 : 520 }}>
         <thead>
           <tr>
             <SortTh k="name" label="Holding" sort={sort} onSort={setSort} firstDir="asc" />
@@ -86,7 +90,7 @@ export default function HoldingsBoard() {
                 <tr className={isOpen ? "bg-surface-2" : undefined}>
                   <td className={TD}>
                     <Link href={`/stock/${encodeURIComponent(h.symbol.toLowerCase())}`} className="font-semibold !text-ink hover:underline">{h.name || h.symbol}</Link>
-                    <div className="text-[12px] tabular-nums text-ink-3">{h.symbol}{stock?.sector ? ` · ${stock.sector}` : ""}</div>
+                    <div className="text-[12px] tabular-nums text-ink-3">{displayTicker(h.symbol)}{stock?.sector ? ` · ${stock.sector}` : ""}</div>
                   </td>
                   <td className={`${TD} text-right tabular-nums`} title={w.live ? `Live weight in the All-Equity book. Model weight ${w.modelPct.toFixed(1)}%.` : "No live weight available (not in the All-Equity book, or not priced). This is the model weight."}>
                     {w.pct.toFixed(1)}%
@@ -103,7 +107,7 @@ export default function HoldingsBoard() {
                   <tr>
                     <td colSpan={withSignals ? columns.length + 4 : 3} className="border-b border-line bg-surface-2 px-4 py-3">
                       {open!.signal && set ? (
-                        <SignalDetail k={open!.signal} s={set[open!.signal]} />
+                        <SignalDetail k={open!.signal} s={set[open!.signal]} set={set} />
                       ) : (
                         <div className="max-w-[760px]">
                           <div className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-ink-3">Why we own {h.name || h.symbol}</div>
@@ -124,15 +128,15 @@ export default function HoldingsBoard() {
   return (
     <Page title="Holdings" lede="Every current position: signals, targets and why we own it.">
       <Card title="Individual stocks" sub={`${rows.stocks.length} positions · click a heading to sort, a signal for its numbers`} pad={false}>
-        <SignalToolbar signal={signal} split={split} onToggleSplit={toggleSplit} />
+        <SignalToolbar signal={signal} copyNames={copyNames} />
         {fundamentals?.error && <div className="border-b border-line-soft bg-warn-soft px-5 py-2 text-[13px] text-ink">FactSet fundamentals could not be refreshed ({fundamentals.error}). {fundamentals.at ? `Showing the copy from ${fundamentals.at.slice(0, 10)}.` : "Fundamentals read from the figures stored on each stock."}</div>}
         {rows.stocks.length ? table(rows.stocks, true) : <div className="px-5 py-3"><Empty>{loading ? "Loading…" : "No individual stocks in the model."}</Empty></div>}
         <div className="px-5 py-3">
           <Explain prefKey="explain.holdings.signals" label="How the signals are read">
             <p>Separate reads, each Positive, Neutral or Negative, with the figure behind it in the cell. There is no combined score; &ldquo;Positive&rdquo; counts how many of the signals in view read positive. A signal is positive when at least two more of its checks read well than read poorly.</p>
-            <p className="mt-1">Fundamentals can be shown as one signal or as two: Valuation (P/E against its own market, its sector and its own 5-year history, EV/EBITDA against its own history, PEG) and Quality &amp; Growth (revenue and earnings growth, operating and free cash flow margins, return on capital, interest coverage, net debt to EBITDA). A comparison reads neutral within {SIGNAL_CONFIG.neutralBandPct}% either side. The market is the TSX 60 for a Canadian listing and the S&amp;P 500 otherwise; the sector median covers both indexes together and can be a broad group.</p>
+            <p className="mt-1">Fundamentals is one signal; click it to see its two parts, each with its own read: Valuation (P/E against its own market, its sector and its own 5-year history, EV/EBITDA against its own history, PEG) and Quality &amp; Growth (revenue and earnings growth, operating and free cash flow margins, return on capital, interest coverage, net debt to EBITDA). A comparison reads neutral within {SIGNAL_CONFIG.neutralBandPct}% either side. The market is the TSX 60 for a Canadian listing and the S&amp;P 500 otherwise; the sector median covers both indexes together and can be a broad group.</p>
             <p className="mt-1">Analysts: the street&apos;s average target (in bold) against the price, the 30-day trend in estimate revisions (the arrow), and the RBC and J.P. Morgan ratings, read together. Click the cell for every target. Technicals: price against its 50 and 200-day averages, RSI, distance from the 52-week high (within {SIGNAL_CONFIG.technicals.high52.positiveWithinPct}% positive, more than {SIGNAL_CONFIG.technicals.high52.negativeBeyondPct}% below negative), Market Edge. Rel. strength: the SIA ranking.</p>
-            <p className="mt-1">FactSet figures are pulled once a day, on the first open of the page, and saved; &ldquo;Refresh data&rdquo; pulls them again and changes no score. An input older than {SIGNAL_CONFIG.staleAfterDays} days is greyed and shown with its date ({SIGNAL_CONFIG.reportStaleAfterDays} days for analyst reports and 5-year averages). Analyst reports, SIA and Market Edge are uploaded by hand and show their own dates. Banks and insurers get no debt-based measures. FactSet does not supply an average analyst rating on our plan.</p>
+            <p className="mt-1">FactSet figures are pulled once a day, on the first open of the page, and saved. A name added during the day is pulled on its own; &ldquo;Refresh data&rdquo; pulls any name not yet pulled today, leaves the rest alone, and changes no score. An input older than {SIGNAL_CONFIG.staleAfterDays} days is greyed and shown with its date ({SIGNAL_CONFIG.reportStaleAfterDays} days for analyst reports and 5-year averages). Analyst reports, SIA and Market Edge are uploaded by hand and show their own dates. Banks and insurers get no debt-based measures. FactSet does not supply an average analyst rating on our plan.</p>
             <p className="mt-1">Weight is the live weight in the All-Equity book (units times the latest price, over the book&apos;s value including cash), the same figure Positioning shows, with the model weight beneath it. Where no live weight is available the model weight is shown and marked &ldquo;model&rdquo;.</p>
             <p className="mt-1">&ldquo;No data&rdquo; or &ldquo;source pending&rdquo; means the source is not on file; it is never counted as neutral and never filled in. The thresholds are starting values in one settings file and have not been confirmed by the team.</p>
           </Explain>
@@ -148,7 +152,7 @@ export default function HoldingsBoard() {
           <div className="flex flex-col gap-4">
             {closed.map(([k]) => (
               <div key={k}>
-                <div className="mb-1 text-[14px] font-semibold text-ink">{k}</div>
+                <div className="mb-1 text-[14px] font-semibold text-ink">{displayTicker(k)}</div>
                 <WhyPanel symbol={k} why={why} />
               </div>
             ))}

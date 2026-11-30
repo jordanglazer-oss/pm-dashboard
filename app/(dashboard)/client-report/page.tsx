@@ -35,6 +35,7 @@ import type { FundData, FundHolding, FundSectorWeight, Stock } from "@/app/lib/t
 import { colorForSector } from "@/app/lib/sectorColors";
 import type { ClientReportAnalysis } from "@/app/api/client-report-analysis/route";
 import type { ClientReportBullets } from "@/app/api/client-report-bullets/route";
+import { displayTicker } from "@/app/lib/ticker";
 
 // ───────── Client portfolio comparison types ─────────
 
@@ -237,7 +238,7 @@ function UnresolvedFundsPanel({
             <div key={f.symbol} className="rounded border border-amber-100 bg-white px-2.5 py-2">
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <div className="text-xs font-medium text-slate-700 truncate">
-                  <span className="font-mono font-bold">{f.symbol}</span>
+                  <span className="font-mono font-bold">{displayTicker(f.symbol)}</span>
                   {f.name && f.name !== f.symbol && <span className="text-slate-500"> · {f.name}</span>}
                 </div>
                 <span className="text-[10px] tabular-nums text-slate-500">{f.weight.toFixed(2)}% of portfolio</span>
@@ -3323,7 +3324,7 @@ function SlideHoldingRows({
           <span className="flex-1 min-w-0 truncate" style={{ color: THEME.navy }}>
             {formatCompanyName(r.name) || r.symbol}
             {r.symbol && r.symbol !== r.name && (
-              <span style={{ marginLeft: 6, fontSize: fontSize - 3.5, color: THEME.muted }}>{r.symbol}</span>
+              <span style={{ marginLeft: 6, fontSize: fontSize - 3.5, color: THEME.muted }}>{displayTicker(r.symbol)}</span>
             )}
           </span>
           <span className="block rounded-full" style={{ width: 56, height: 4, backgroundColor: "rgba(10,42,80,0.08)" }}>
@@ -3669,7 +3670,7 @@ function LookThroughSlide({
                       <span style={{ color: THEME.gold, marginRight: 10, fontSize: 11.5 }}>{i + 1}</span>
                       {formatCompanyName(r.name) || r.symbol}
                       {r.symbol && r.symbol !== r.name && (
-                        <span style={{ marginLeft: 6, fontSize: 10, color: THEME.muted }}>{r.symbol}</span>
+                        <span style={{ marginLeft: 6, fontSize: 10, color: THEME.muted }}>{displayTicker(r.symbol)}</span>
                       )}
                     </td>
                     <td className="text-right" style={{ color: THEME.muted }}>
@@ -4260,7 +4261,7 @@ function AllocationBreakdownTables({
                     className="border-t border-slate-100"
                   >
                     <td className="px-2 py-1 font-semibold text-slate-700 tabular-nums w-[72px]">
-                      {h.symbol}
+                      {displayTicker(h.symbol)}
                     </td>
                     <td className="px-2 py-1 text-slate-600 truncate">
                       {formatCompanyName(h.name)}
@@ -4403,7 +4404,7 @@ function MerContributorsTable({
                   className="border-t border-slate-100"
                 >
                   <td className="px-2 py-1 font-mono font-semibold text-slate-700 tabular-nums">
-                    {r.symbol}
+                    {displayTicker(r.symbol)}
                   </td>
                   <td className="px-2 py-1 text-slate-600 truncate max-w-[320px]">
                     {formatCompanyName(r.name)}
@@ -4591,7 +4592,7 @@ function HoldingsTable({ rows }: { rows: ReportXRayRow[] }) {
             <td className="py-0.5 text-slate-800">
               <span>{formatCompanyName(r.name) || r.symbol}</span>
               {r.symbol && r.symbol !== r.name && (
-                <span className="ml-1 text-[8px] text-slate-400">{r.symbol}</span>
+                <span className="ml-1 text-[8px] text-slate-400">{displayTicker(r.symbol)}</span>
               )}
             </td>
             <td className="text-right py-0.5 tabular-nums font-semibold">
@@ -4735,7 +4736,7 @@ function SimpleHoldingsTable({
               <span>{formatCompanyName(r.name)}</span>
               {r.ticker && r.ticker !== r.name && (
                 <span className="ml-1 text-[8px] text-slate-400">
-                  {r.ticker}
+                  {displayTicker(r.ticker)}
                 </span>
               )}
             </td>
@@ -4938,7 +4939,7 @@ function XRayTable({ rows }: { rows: ReportXRayRow[] }) {
             <td className="py-0.5 text-slate-800">
               <span>{formatCompanyName(r.name) || r.symbol}</span>
               {r.symbol && r.symbol !== r.name && (
-                <span className="ml-1 text-[8px] text-slate-400">{r.symbol}</span>
+                <span className="ml-1 text-[8px] text-slate-400">{displayTicker(r.symbol)}</span>
               )}
             </td>
             <td className="text-right py-0.5 tabular-nums text-slate-500">

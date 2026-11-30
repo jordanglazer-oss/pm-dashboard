@@ -6,6 +6,7 @@ import { Explain } from "@/app/components/Explain";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { PeriodKey, ReturnDecomposition, ContributionBreakdown } from "@/app/lib/attribution";
+import { displayTicker } from "@/app/lib/ticker";
 
 // Canonical model order, matching Positioning / Models tabs.
 const MODEL_ORDER = ["conservative", "balanced", "growth", "allEquity", "alpha", "core"];
@@ -393,7 +394,7 @@ export function Attribution() {
                       ) : (
                         rows.map((h) => (
                           <div key={h.ticker} className="flex items-center gap-2 text-[12.5px]">
-                            <span className="w-[64px] shrink-0 truncate font-mono font-medium text-ink">{h.ticker}</span>
+                            <span className="w-[64px] shrink-0 truncate font-mono font-medium text-ink">{displayTicker(h.ticker)}</span>
                             <span className="flex-1 truncate text-[11px] text-ink-3">
                               {h.sector}
                               {h.ownedSince && (

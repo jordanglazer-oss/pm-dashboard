@@ -18,6 +18,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { Explain } from "@/app/components/Explain";
+import { displayTicker } from "@/app/lib/ticker";
 
 type Card = { ticker: string; group: string; why: string; fields: { label: string; formula: string; unit: string; value: number | null }[]; arithmetic: { metric: string; used: boolean; text: string }[] };
 type Resp = {
@@ -111,7 +112,7 @@ export function ScoreVerificationPanel({ score }: { score: "growth" | "quality" 
               {cardsOpen && <div className="flex flex-col gap-2">
                 {data.spotCheck?.map((c) => (
                   <div key={c.ticker} className="rounded border border-line p-2">
-                    <div><span className="font-medium text-ink">{c.ticker}</span> · {c.group} <span className="text-ink-3">— {c.why}</span></div>
+                    <div><span className="font-medium text-ink">{displayTicker(c.ticker)}</span> · {c.group} <span className="text-ink-3">— {c.why}</span></div>
                     <div className="overflow-x-auto">
                       <table className="mt-1 w-full text-[11.5px]">
                         <thead><tr className="text-left text-ink-3"><th className="pr-2 font-normal">Field</th><th className="pr-2 font-normal">FactSet formula</th><th className="text-right font-normal">Value we stored</th></tr></thead>

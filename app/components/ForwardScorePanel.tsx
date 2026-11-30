@@ -6,6 +6,7 @@ import { CollapsibleSection } from "@/app/components/CollapsibleSection";
 import { useStocks } from "@/app/lib/StockContext";
 import { isScoreable } from "@/app/lib/scoring";
 import type { ScoredStock } from "@/app/lib/types";
+import { displayTicker } from "@/app/lib/ticker";
 
 /**
  * Forward Score panel (Phase 05) — a LENS, never a mutation. Shows each
@@ -127,7 +128,7 @@ export function ForwardScorePanel() {
                     <tr key={s.ticker}>
                       <td className="!pl-3.5">
                         <Link href={`/stock/${s.ticker.toLowerCase()}`} className="font-mono font-medium text-ink hover:underline">
-                          {s.ticker}
+                          {displayTicker(s.ticker)}
                         </Link>
                       </td>
                       <td className="n"><span className="text-ink-2">{s.adjusted.toFixed(1)}</span></td>

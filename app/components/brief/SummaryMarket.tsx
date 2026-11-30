@@ -8,6 +8,7 @@ import { useStocks } from "@/app/lib/StockContext";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { BenchmarkStrip } from "./SummaryTop";
 import { Card, CardHeader, Empty, IconButton, Pct, TickerLink, timeAgo } from "./summary-ui";
+import { displayTicker } from "@/app/lib/ticker";
 
 /* ── Market — the summary panel ───────────────────────────────────────── */
 
@@ -38,7 +39,7 @@ function driversSentence(s: DailySummary, win: "1d" | "1w"): React.ReactNode {
         <>; {worst.sector} the weakest sector (<Pct v={worstV} digits={1} />)</>
       )}
       {bottom && bottomC < 0 && (
-        <>; <span className="font-mono text-ink">{bottom.ticker}</span> dragged <span className="font-mono">{bottomC.toFixed(2)}</span></>
+        <>; <span className="font-mono text-ink">{displayTicker(bottom.ticker)}</span> dragged <span className="font-mono">{bottomC.toFixed(2)}</span></>
       )}
       {heldInTop > 0 && <>; you hold {heldInTop} of the top 10</>}.
     </>
@@ -406,7 +407,7 @@ export function SectorMapCard({ s }: { s: DailySummary }) {
               {sectors.map((r) => (
                 <tr key={r.symbol}>
                   <td className="pl-3.5">
-                    <span className="font-mono text-[11px] text-ink-faint">{r.symbol}</span>{" "}
+                    <span className="font-mono text-[11px] text-ink-faint">{displayTicker(r.symbol)}</span>{" "}
                     <span className="break-words">{r.label}</span>
                   </td>
                   <Cell v={r.ret1d} /><Cell v={r.ret1w} /><Cell v={r.ret1m} /><Cell v={r.ret3m} />
@@ -430,7 +431,7 @@ export function SectorMapCard({ s }: { s: DailySummary }) {
               {industries.map((r) => (
                 <tr key={r.symbol}>
                   <td className="pl-3.5">
-                    <span className="font-mono text-[11px] text-ink-faint">{r.symbol}</span>{" "}
+                    <span className="font-mono text-[11px] text-ink-faint">{displayTicker(r.symbol)}</span>{" "}
                     <span className="break-words">{r.label}</span>
                   </td>
                   <Cell v={r.ret1d} /><Cell v={r.ret1w} /><Cell v={r.ret1m} /><Cell v={r.ret3m} />

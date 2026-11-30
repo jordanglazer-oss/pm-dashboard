@@ -5,7 +5,7 @@
  * finish in about two minutes: each hand-entered number, where to find it,
  * what is on file, and when it was last updated and by whom.
  *
- * WRITES (the only redesign page besides the watch list that does): through
+ * WRITES (the only redesign page besides the watchlist that does): through
  * the existing `updateMarketData` → PUT /api/kv/market, which MERGES the
  * fields sent into pm:market. Only the fields typed here are sent. Breadth
  * values keep the existing `breadthOverride.editedAt` stamps; the two

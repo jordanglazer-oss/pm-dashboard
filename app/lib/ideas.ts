@@ -18,7 +18,7 @@ export type Idea = {
   ticker: string;
   name: string;
   sector: string;
-  /** Where it came from: list short names, plus "Watch list" (added by hand) / "Suggested". */
+  /** Where it came from: list short names, plus "Watchlist" (added by hand) / "Suggested". */
   sources: string[];
   /** Bullish research lists it is on now. */
   listCount: number;
@@ -36,7 +36,7 @@ const root = (t: string) => t.trim().toUpperCase().replace(/(-T|\.TO|\.U|-U\.TO)
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
 /** The source tag of a name the team added by hand (it sits on our watchlist), shown beside the automatic sources. */
-export const WATCH_LIST_SOURCE = "Watch list";
+export const WATCH_LIST_SOURCE = "Watchlist";
 
 export type AddNameCheck = { ok: true; ticker: string } | { ok: false; error: string };
 
@@ -50,7 +50,7 @@ export function checkAddName(input: string, book: { ticker: string; bucket?: str
   if (!ticker) return { ok: false, error: "Type a ticker." };
   if (!/^[A-Z0-9][A-Z0-9.\-]{0,13}$/.test(ticker)) return { ok: false, error: "That does not look like a ticker (letters, numbers, a dot or a dash)." };
   const hit = book.find((s) => root(s.ticker) === root(ticker));
-  if (hit) return { ok: false, error: hit.bucket === "Portfolio" ? `${hit.ticker} is already a holding.` : `${hit.ticker} is already on the watch list.` };
+  if (hit) return { ok: false, error: hit.bucket === "Portfolio" ? `${hit.ticker} is already a holding.` : `${hit.ticker} is already on the watchlist.` };
   return { ok: true, ticker };
 }
 

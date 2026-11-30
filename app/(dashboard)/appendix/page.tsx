@@ -6,6 +6,7 @@ import { AppIcon } from "@/app/components/AppIcon";
 import { StatStrip } from "@/app/components/StatStrip";
 import { EmptyState } from "@/app/components/EmptyState";
 import { PageHeading } from "@/app/components/PageHeading";
+import { displayTicker } from "@/app/lib/ticker";
 
 type ViewMode = "daily" | "transactions" | "sia-import";
 
@@ -834,7 +835,7 @@ export default function AppendixPage() {
                                 {t.profile ? PROFILE_LABELS[t.profile] : <span className="text-ink-faint">—</span>}
                               </td>
                               <td className="capitalize text-ink-2">{t.type}</td>
-                              <td className="font-mono font-medium">{t.symbol}</td>
+                              <td className="font-mono font-medium">{displayTicker(t.symbol)}</td>
                               <td className={`capitalize ${t.direction === "buy" ? "text-pos" : "text-neg"}`}>{t.direction}</td>
                               <td className="n">
                                 {t.price > 0 ? t.price.toFixed(4) : <span className="text-ink-faint">—</span>}

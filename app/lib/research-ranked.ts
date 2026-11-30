@@ -74,8 +74,8 @@ export const RANKED_LISTS: RankedListConfig[] = [
   { key: "rbcCadSmallCap", label: "RBC Cdn Small Cap Conviction", short: "RBC Small Cap", railKey: "research.rbcSmall", canadian: true },
   { key: "fundstratLcCoreList", label: "Fundstrat Large-Cap Core List", short: "FS LC List", railKey: "research.lcCoreList" },
   { key: "fundstratSmidCoreList", label: "Fundstrat SMID Core List", short: "FS SMID List", railKey: "research.smidCoreList" },
-  { key: "equateCad", label: "RBC Equate Canada (top decile)", short: "Equate CA", railKey: "research.equateCad", canadian: true },
-  { key: "equateUsd", label: "RBC Equate US (top decile)", short: "Equate US", railKey: "research.equateUsd" },
+  { key: "equateCad", label: "RBC Equate Canada (top decile)", short: "RBC Equate CA", railKey: "research.equateCad", canadian: true },
+  { key: "equateUsd", label: "RBC Equate US (top decile)", short: "RBC Equate US", railKey: "research.equateUsd" },
 ];
 
 export type RankedListRef = {

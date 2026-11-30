@@ -1,25 +1,28 @@
 "use client";
 
 /**
- * Signal grid cells and the detail panel (Nov 26 2026; figures, dates, the
- * Valuation / Quality & Growth switch and the daily refresh added Nov 27).
+ * Signal grid cells and the detail panel (Nov 26 2026; figures, dates and the
+ * daily refresh added Nov 27; Nov 30: the Fundamentals cell opens as its
+ * Valuation and Quality & Growth parts, replacing the old switch).
  * Shared by Holdings and Ideas. READ-ONLY: built from what is already loaded
  * in the page context (stocks + analyst snapshots) and the saved FactSet
- * figures; stores nothing but the page preference for the switch.
+ * figures; stores nothing.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Stock } from "@/app/lib/types";
 import { getSnapshotForTicker, type AnalystSnapshots } from "@/app/lib/analyst-snapshots";
-import type { NameFundamentals, SignalFundamentals } from "@/app/lib/signal-fundamentals-shared";
+import { easternDay, type NameFundamentals, type SignalFundamentals } from "@/app/lib/signal-fundamentals-shared";
 import { computeSignals, signalColumn, signalColumns, type Signal, type SignalColumn, type SignalInput, type SignalKey, type SignalSet, type SignalState } from "@/app/lib/signals";
 import { SIGNAL_CONFIG } from "@/app/lib/signal-config";
-import { usePersistedOpen } from "@/app/lib/useCollapsed";
+import { buildMarketEdgeList, buildSiaSymbolList, siaSymbol } from "@/app/lib/watchlist-export";
 import { fmtAsOf, todayET } from "@/app/components/redesign/ui";
 
 /** How often, and how many times, the page asks again while today's figures are being rebuilt. */
 const POLL_MS = 5000;
 const POLL_TRIES = 50;
+/** Most names sent in one "pull the missing names" request (the route has the same cap). */
+const MAX_FILL = 80;
 
 export type SignalData = {
   data: SignalFundamentals | null;
@@ -34,22 +37,28 @@ export type SignalData = {
  * day on the first open; while that runs it answers `refreshing: true` and
  * this hook asks again every few seconds until today's figures are saved,
  * then stops. Every other open that day is one read of the saved copy.
+ *
+ * `wanted` = the stocks the page shows. A name with no figures in today's
+ * copy (one just added to the watchlist) is pulled on its own, once, with no
+ * click; "Refresh data" does the same and never re-pulls a name already
+ * pulled today.
  */
-export function useSignalData(): SignalData {
+export function useSignalData(wanted: string[] = []): SignalData {
   const [data, setData] = useState<SignalFundamentals | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const start = useRef<(force: boolean) => void>(() => {});
+  const start = useRef<(query: string) => void>(() => {});
+  const asked = useRef("");
 
   useEffect(() => {
     let alive = true;
     let run = 0; // a newer run (a manual refresh) retires the one before it
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const loop = async (force: boolean) => {
+    const loop = async (query: string) => {
       const mine = ++run;
       for (let tries = 0; tries <= POLL_TRIES; tries++) {
         let d: SignalFundamentals | null = null;
         try {
-          const r = await fetch(`/api/signal-fundamentals${force && tries === 0 ? "?refresh=1" : ""}`, { cache: "no-store" });
+          const r = await fetch(`/api/signal-fundamentals${tries === 0 ? query : ""}`, { cache: "no-store" });
           d = r.ok ? ((await r.json()) as SignalFundamentals) : null;
         } catch {
           d = null;
@@ -65,25 +74,38 @@ export function useSignalData(): SignalData {
         if (!alive || mine !== run) return;
       }
     };
-    start.current = (force) => void loop(force);
-    void loop(false);
+    start.current = (query) => void loop(query);
+    void loop("");
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
     };
   }, []);
 
+  // Names on the page with nothing in today's copy and not yet tried today.
+  const wantedKey = wanted.map((t) => t.toUpperCase()).sort().join(",");
+  const missing = useMemo(() => {
+    if (!data?.at || easternDay(data.at) !== todayET()) return [] as string[]; // not today's copy: the daily rebuild covers it
+    const today = todayET();
+    return (wantedKey ? wantedKey.split(",") : []).filter((t) => !fundFor(data, t) && data.tried?.[t] !== today).slice(0, MAX_FILL);
+  }, [data, wantedKey]);
+  const missingKey = missing.join(",");
+  const fillQuery = missingKey ? `?refresh=1&tickers=${encodeURIComponent(missingKey)}` : "?refresh=1";
+
+  // A new name: pull its figures once, with no click.
+  useEffect(() => {
+    if (!missingKey || refreshing || asked.current === missingKey) return;
+    asked.current = missingKey;
+    setRefreshing(true);
+    start.current(`?refresh=1&tickers=${encodeURIComponent(missingKey)}`);
+  }, [missingKey, refreshing]);
+
   const refresh = useCallback(() => {
     setRefreshing(true);
-    start.current(true);
-  }, []);
+    start.current(fillQuery);
+  }, [fillQuery]);
 
   return { data, refreshing, refresh };
-}
-
-/** The team's switch: Fundamentals as one column (default), or Valuation and Quality & Growth. Saved in pm:ui-prefs. */
-export function useSignalSplit(): [boolean, () => void] {
-  return usePersistedOpen("signals.split", false);
 }
 
 const fundFor = (f: SignalFundamentals | null | undefined, ticker: string): NameFundamentals | undefined => {
@@ -159,8 +181,8 @@ export function signalInputFor(stock: Stock | undefined, snaps: AnalystSnapshots
 /** Funds and ETFs are not read by company signals. */
 export const signalsApply = (stock: Stock | undefined) => !stock?.instrumentType || stock.instrumentType === "stock";
 
-export function signalsFor(stock: Stock | undefined, snaps: AnalystSnapshots | undefined, fundamentals?: SignalFundamentals | null, split = false): SignalSet | null {
-  return stock && signalsApply(stock) ? computeSignals(signalInputFor(stock, snaps, fundamentals, todayET()), SIGNAL_CONFIG, { split }) : null;
+export function signalsFor(stock: Stock | undefined, snaps: AnalystSnapshots | undefined, fundamentals?: SignalFundamentals | null): SignalSet | null {
+  return stock && signalsApply(stock) ? computeSignals(signalInputFor(stock, snaps, fundamentals, todayET()), SIGNAL_CONFIG) : null;
 }
 
 const CELL: Record<SignalState, { text: string; cls: string }> = {
@@ -247,61 +269,98 @@ export function SignalHead({ columns, sort, onSort }: { columns: SignalColumn[];
 
 const BTN = "inline-flex h-8 items-center rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover disabled:opacity-50";
 
+export type CopyName = { ticker: string; currency?: string };
+
+/**
+ * "Copy SIA symbols" / "Copy MarketEdge symbols" for the names on a page: the
+ * same lists, the same Canadian inter-listing check and the same reply-shell
+ * email request as the old Holdings table's export menu.
+ */
+export function CopySymbols({ names }: { names: CopyName[] }) {
+  const [sia, setSia] = useState(false);
+  const [me, setMe] = useState<{ state: "idle" | "loading" | "done"; count: number }>({ state: "idle", count: 0 });
+  const request = (provider: "sia" | "marketedge", symbols: string[]) => {
+    fetch("/api/provider-request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, symbols }) }).catch(() => {});
+  };
+  const copySia = async () => {
+    try {
+      await navigator.clipboard.writeText(buildSiaSymbolList(names));
+      setSia(true);
+      setTimeout(() => setSia(false), 2000);
+    } catch {
+      /* clipboard blocked */
+    }
+    request("sia", Array.from(new Set(names.map((s) => siaSymbol(s.ticker, s.currency)).filter(Boolean))));
+  };
+  const copyMarketEdge = async () => {
+    setMe({ state: "loading", count: 0 });
+    let list = "";
+    try {
+      const res = await fetch("/api/marketedge-symbols", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tickers: names.map((s) => s.ticker) }) });
+      const d = res.ok ? await res.json() : null;
+      list = Array.isArray(d?.symbols) ? (d.symbols as string[]).join("\n") : buildMarketEdgeList(names);
+    } catch {
+      list = buildMarketEdgeList(names);
+    }
+    const symbols = list ? list.split("\n").filter(Boolean) : [];
+    try {
+      await navigator.clipboard.writeText(list);
+    } catch {
+      /* clipboard blocked */
+    }
+    setMe({ state: "done", count: symbols.length });
+    setTimeout(() => setMe({ state: "idle", count: 0 }), 2500);
+    request("marketedge", symbols);
+  };
+  return (
+    <>
+      <button type="button" className={BTN} disabled={!names.length} onClick={copySia} title="Copies these names in SIA format, to paste into a SIA matrix.">
+        {sia ? "Copied" : "Copy SIA symbols"}
+      </button>
+      <button type="button" className={BTN} disabled={!names.length || me.state === "loading"} onClick={copyMarketEdge} title="Copies the US symbols for MarketEdge, one per line. Canadian names are included only when they also trade in the US.">
+        {me.state === "loading" ? "Checking…" : me.state === "done" ? `Copied (${me.count})` : "Copy MarketEdge symbols"}
+      </button>
+    </>
+  );
+}
+
 /**
  * The controls above a grid: the date of the FactSet figures, "Refresh data"
- * (it refreshes the DATA, never a score) and the team's switch between one
- * Fundamentals column and Valuation + Quality & Growth.
+ * (it refreshes the DATA, never a score; a name already pulled today is not
+ * pulled again) and the symbol lists for SIA and MarketEdge.
  */
-export function SignalToolbar({ signal, split, onToggleSplit }: { signal: SignalData; split: boolean; onToggleSplit: () => void }) {
+export function SignalToolbar({ signal, copyNames }: { signal: SignalData; copyNames?: CopyName[] }) {
   const at = signal.data?.at ?? null;
   const hist = signal.data?.historyCoverage;
   const today = todayET();
-  const builtToday = at ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date(at)) === today : false;
+  const builtToday = at ? easternDay(at) === today : false;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-soft px-5 py-2.5 text-[13px]">
       <span className={builtToday ? "text-ink-2" : "text-ink-3"}>
         <span title="When the dashboard last pulled these figures from FactSet. They are saved, so later opens the same day do not call FactSet again.">Last pulled from FactSet:</span>{" "}
         <span className="font-semibold tabular-nums text-ink">{at ? fmtAsOf(at) : "never"}</span>
-        {signal.refreshing ? " · pulling today's figures…" : at && !builtToday ? " · not from today" : ""}
+        {signal.refreshing ? " · pulling figures…" : at && !builtToday ? " · not from today" : ""}
         {hist && hist.of > 0 && hist.done < hist.of ? ` · 5-year histories on file for ${hist.done} of ${hist.of}` : ""}
       </span>
-      <button type="button" className={BTN} disabled={signal.refreshing} onClick={signal.refresh} title="Pulls the FactSet figures again now. It refreshes the data only; nothing is scored.">
+      <button type="button" className={BTN} disabled={signal.refreshing} onClick={signal.refresh} title="Pulls FactSet figures for any name not yet pulled today. Names already pulled today are left as they are; nothing is scored.">
         {signal.refreshing ? "Refreshing…" : "Refresh data"}
       </button>
-      <span className="ml-auto inline-flex items-center gap-2">
-        <span className="text-ink-3">Fundamentals shown as</span>
-        <span className="inline-flex overflow-hidden rounded-control border border-line" role="group" aria-label="How Fundamentals is shown">
-          <button type="button" aria-pressed={!split} onClick={() => split && onToggleSplit()} className={`h-8 px-3 text-[13px] font-medium ${!split ? "bg-ink text-white" : "bg-surface text-ink-2 hover:bg-surface-hover"}`}>One signal</button>
-          <button type="button" aria-pressed={split} onClick={() => !split && onToggleSplit()} className={`h-8 border-l border-line px-3 text-[13px] font-medium ${split ? "bg-ink text-white" : "bg-surface text-ink-2 hover:bg-surface-hover"}`}>Valuation + Quality &amp; Growth</button>
+      {copyNames && (
+        <span className="ml-auto inline-flex flex-wrap items-center gap-2">
+          <CopySymbols names={copyNames} />
         </span>
-      </span>
+      )}
     </div>
   );
 }
 
 const READ_CLS: Record<SignalState, string> = { positive: "text-pos", neutral: "text-ink-2", negative: "text-neg", pending: "text-ink-3" };
 
-/** The numbers behind one signal, each with the date of its input (greyed when past its freshness limit). */
-export function SignalDetail({ k, s }: { k: SignalKey; s: Signal }) {
-  const col = signalColumn(k);
+/** One signal's checks: the figure, where it comes from, its date and its read. */
+function DetailTable({ k, s }: { k: SignalKey; s: Signal }) {
   const notes = s.rows.filter((r) => r.note);
   return (
-    <div className="rounded-control border border-line bg-surface px-4 py-3">
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <span className="text-[14px] font-semibold text-ink">{col.short}</span>
-        <span className={`text-[13.5px] font-semibold ${READ_CLS[s.state]}`}>{CELL[s.state].text}</span>
-        <span className="text-[13px] text-ink-3">{s.summary}</span>
-      </div>
-      {s.sources && s.sources.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12.5px]">
-          {s.sources.map((x) => (
-            <span key={x.label} className={x.stale ? "text-ink-3" : "text-ink-2"}>
-              {x.label}: <span className={`tabular-nums ${x.stale ? "font-semibold" : ""}`}>{x.asOf ? fmtAsOf(x.asOf) : "no date on file"}</span>
-              {x.stale ? " (out of date)" : ""}
-            </span>
-          ))}
-        </div>
-      )}
+    <>
       <table className="mt-2 w-full max-w-[980px] text-[13.5px]">
         <thead>
           <tr className="text-[11.5px] uppercase tracking-wide text-ink-3">
@@ -327,9 +386,63 @@ export function SignalDetail({ k, s }: { k: SignalKey; s: Signal }) {
       {notes.map((r) => (
         <p key={r.label} className="mt-1 text-[12.5px] text-ink-2">{r.note}</p>
       ))}
+    </>
+  );
+}
+
+function DetailSources({ s }: { s: Signal }) {
+  if (!s.sources?.length) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12.5px]">
+      {s.sources.map((x) => (
+        <span key={x.label} className={x.stale ? "text-ink-3" : "text-ink-2"}>
+          {x.label}: <span className={`tabular-nums ${x.stale ? "font-semibold" : ""}`}>{x.asOf ? fmtAsOf(x.asOf) : "no date on file"}</span>
+          {x.stale ? " (out of date)" : ""}
+        </span>
+      ))}
     </div>
   );
 }
 
-/** Columns for a page, by the team's switch. */
-export const gridColumns = (split: boolean): SignalColumn[] => signalColumns(split);
+/**
+ * The numbers behind one signal, each with the date of its input (greyed when
+ * past its freshness limit). Fundamentals opens as its two parts, Valuation
+ * and Quality & Growth, each with its own read, under the one combined read
+ * the cell shows (pass `set` for that).
+ */
+export function SignalDetail({ k, s, set }: { k: SignalKey; s: Signal; set?: SignalSet | null }) {
+  const col = signalColumn(k);
+  const parts: SignalKey[] = k === "fundamentals" && set ? ["valuation", "quality"] : [];
+  return (
+    <div className="rounded-control border border-line bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <span className="text-[14px] font-semibold text-ink">{col.short}</span>
+        <span className={`text-[13.5px] font-semibold ${READ_CLS[s.state]}`}>{CELL[s.state].text}</span>
+        <span className="text-[13px] text-ink-3">{parts.length ? `${s.summary} · both parts together` : s.summary}</span>
+      </div>
+      <DetailSources s={s} />
+      {parts.length ? (
+        <div className="mt-2 grid gap-x-8 gap-y-3 xl:grid-cols-2">
+          {parts.map((p) => {
+            const part = set![p];
+            return (
+              <div key={p} className="min-w-0 border-t border-line-soft pt-2">
+                <div className="flex flex-wrap items-baseline gap-x-3">
+                  <span className="text-[13.5px] font-semibold text-ink">{signalColumn(p).short}</span>
+                  <span className={`text-[13px] font-semibold ${READ_CLS[part.state]}`}>{CELL[part.state].text}</span>
+                  <span className="text-[12.5px] text-ink-3">{part.summary}</span>
+                </div>
+                <DetailTable k={p} s={part} />
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <DetailTable k={k} s={s} />
+      )}
+    </div>
+  );
+}
+
+/** Columns for a page: Fundamentals, Analysts, Technicals, Relative strength. */
+export const GRID_COLUMNS: SignalColumn[] = signalColumns(false);

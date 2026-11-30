@@ -1,25 +1,19 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxEvent } from "@/app/lib/inbox-log";
-import type { Stock } from "@/app/lib/types";
 import type { AnalystReports } from "@/app/lib/analyst-snapshots";
 import { useStocks } from "@/app/lib/StockContext";
 import { EmptyState } from "@/app/components/EmptyState";
 import { AppIcon } from "@/app/components/AppIcon";
 import { StatStrip } from "@/app/components/StatStrip";
 import { isScoreable, marketEdgeApplies } from "@/app/lib/scoring";
-import { canonicalTicker } from "@/app/lib/ticker";
+import { canonicalTicker, displayTicker } from "@/app/lib/ticker";
 import {
   mapSmaxToRelativeStrength,
   mapPowerRatingToMarketEdge,
   type MarketEdgeOpinion,
 } from "@/app/lib/external-scoring";
-import { applySiaEntries, applyMarketEdgeRows, type StockPatch } from "@/app/lib/stock-patches";
-import { parseMarketEdgeCsv } from "@/app/lib/marketedge-csv";
-import { parseSiaCsv } from "@/app/lib/sia-csv";
-import { tickersEqual, sameCompanyLoose } from "@/app/lib/ticker";
-import { UNIVERSE_MIN_ROWS, isNamedUniverseExport, looksLikeCompleteIndexCut } from "@/app/lib/sia-universe-shared";
 type FactsetEntry = { date: string; label: string; event: string | null };
 /** ticker → kind → newest entry of that kind. */
 type FactsetSummary = Record<string, Record<string, FactsetEntry>>;
@@ -34,6 +28,7 @@ const FACTSET_COLS: { kind: string; head: string; title: string }[] = [
 ];
 import Link from "next/link";
 import { PageHeading } from "@/app/components/PageHeading";
+import { EmailGuide } from "@/app/components/inbox/EmailGuide";
 
 type Status = {
   events: InboxEvent[];
@@ -414,7 +409,6 @@ export default function InboxPage() {
   const eventsCollapsed = uiPrefs["inbox.section.events.collapsed"] === "1";
   const coverageCollapsed = uiPrefs["inbox.section.coverage.collapsed"] === "1";
   const reportsCollapsed = uiPrefs["inbox.section.reports.collapsed"] === "1";
-  const emailHelpCollapsed = uiPrefs["inbox.section.emailHelp.collapsed"] !== "0"; // default collapsed
   const toggleEvents = () => setUiPref("inbox.section.events.collapsed", eventsCollapsed ? "0" : "1");
   const toggleCoverage = () => setUiPref("inbox.section.coverage.collapsed", coverageCollapsed ? "0" : "1");
   const toggleReports = () => setUiPref("inbox.section.reports.collapsed", reportsCollapsed ? "0" : "1");
@@ -615,294 +609,6 @@ export default function InboxPage() {
     else me.opinion = next;
     updateStockFields(ticker, { marketEdge: me });
   };
-
-  // ── SIA screenshot importer ───────────────────────────────────────
-  // Watchlist screenshots → Anthropic vision → per-stock updates.
-  // - Screenshot wins ONLY when it has a value (a row vision couldn't read
-  //   leaves the existing manual value alone).
-  // - Per-stock chip appears when stock.siaLastScreenshotAt >
-  //   stock.siaLastReadAt — i.e. an upload happened that did NOT read a
-  //   value for this name. Manual edits clear the chip by bumping
-  //   siaLastReadAt.
-  type ScreenshotImportSummary = {
-    source: "sia";
-    cached: boolean;
-    rowsParsed: number;
-    matched: number;
-    updated: number;
-    inScreenshotButUnreadable: string[]; // tickers vision saw but couldn't parse the value
-    expectedButMissing: string[];        // scoreable P+W stocks not in screenshot
-    unmatched: string[];                 // tickers in screenshot not in P+W
-    /** Non-error detail worth surfacing — e.g. how many universe rows landed. */
-    note?: string;
-    errors: string[];
-  };
-  // ── Suggested staging records (pm:stocks-suggested) ───────────────
-  // The provider exports cover the watchlist AND the Suggested list, so the
-  // importers match against both. Staging records are read-only here; patches
-  // for them are merged through the KV route (see dispatchPatches).
-  const [suggestedRecords, setSuggestedRecords] = useState<Stock[]>([]);
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/kv/stocks-suggested", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (alive && Array.isArray(d?.stocks)) setSuggestedRecords(d.stocks as Stock[]); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
-  const bookTickers = useMemo(() => new Set(stocks.map((s) => s.ticker)), [stocks]);
-  /** Book + staging, the pool every provider importer matches against. */
-  const importPool = useMemo(
-    () => [...stocks, ...suggestedRecords.filter((s) => !bookTickers.has(s.ticker))],
-    [stocks, suggestedRecords, bookTickers],
-  );
-
-  /** Dispatch a StockPatch[] through the React context. Used by SIA
-   *  + MarketEdge importers to apply the patches computed by the shared
-   *  app/lib/stock-patches helpers. */
-  const dispatchPatches = useCallback((patches: StockPatch[]) => {
-    for (const p of patches) {
-      // A patch for a name the book doesn't hold belongs to a Suggested
-      // staging record — those live in pm:stocks-suggested, not in the React
-      // context, so they're merged server-side one record at a time. Same
-      // routing rule as the email ingest: the book wins when both exist.
-      if (!bookTickers.has(p.ticker)) {
-        const scores: Record<string, number> = {};
-        for (const su of p.scoreUpdates ?? []) scores[su.key] = su.value;
-        void fetch("/api/kv/stocks-suggested", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ticker: p.ticker, fields: p.fields, scores }),
-        }).catch(() => {});
-        continue;
-      }
-      if (Object.keys(p.fields).length > 0) updateStockFields(p.ticker, p.fields);
-      for (const su of p.scoreUpdates ?? []) updateScore(p.ticker, su.key, su.value);
-    }
-  }, [updateStockFields, updateScore, bookTickers]);
-  const [screenshotImportSummary, setScreenshotImportSummary] = useState<ScreenshotImportSummary | null>(null);
-  const [siaImporting, setSiaImporting] = useState(false);
-  const siaFileRef = useRef<HTMLInputElement>(null);
-  const siaCsvFileRef = useRef<HTMLInputElement>(null);
-
-  /** Read a File as a base64 data URL — the format the scrape endpoints accept. */
-  const fileToDataUrl = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => reject(reader.error ?? new Error("read failed"));
-      reader.readAsDataURL(file);
-    });
-
-  const handleSiaScreenshots = useCallback(async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setSiaImporting(true);
-    setScreenshotImportSummary(null);
-    const errors: string[] = [];
-    try {
-      const attachments = await Promise.all(
-        Array.from(files).map(async (f) => ({
-          id: `sia-${f.name}-${f.size}-${f.lastModified}`,
-          label: f.name,
-          dataUrl: await fileToDataUrl(f),
-        })),
-      );
-      const res = await fetch("/api/sia-scrape", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ attachments }),
-      });
-      if (!res.ok) {
-        const t = await res.text();
-        throw new Error(`scrape failed (HTTP ${res.status}): ${t.slice(0, 200)}`);
-      }
-      const data = await res.json() as { entries: Array<{ ticker: string; smax?: number }>; cached?: boolean };
-      // Expected = scoreable individual stocks in Portfolio + Watchlist
-      // (ETFs and funds don't have SIA scores). The shared helper handles
-      // the priority rule, dual-listing match, and timestamp bookkeeping.
-      const expected = importPool.filter(isScoreable);
-      const now = new Date().toISOString();
-      // Pass `stocks` (full Portfolio + Watchlist) so any held ETFs/funds
-      // in the screenshot drop out of "unmatched" silently — they don't
-      // feed relativeStrength so the warning would be misleading.
-      const { patches, summary } = applySiaEntries(expected, data.entries || [], now, importPool);
-      dispatchPatches(patches);
-      setScreenshotImportSummary({
-        source: "sia",
-        cached: Boolean(data.cached),
-        ...summary,
-        errors,
-      });
-    } catch (e) {
-      errors.push(e instanceof Error ? e.message : String(e));
-      setScreenshotImportSummary({
-        source: "sia", cached: false, rowsParsed: 0, matched: 0, updated: 0,
-        inScreenshotButUnreadable: [], expectedButMissing: [], unmatched: [], errors,
-      });
-    } finally {
-      setSiaImporting(false);
-      if (siaFileRef.current) siaFileRef.current.value = "";
-    }
-  }, [importPool, dispatchPatches]);
-
-  /** Same priority rule + dual-listing match + held-ETF filter as the
-   *  screenshot path — just feeds CSV-parsed rows through the same
-   *  applySiaEntries helper. Strictly preferred over the screenshot route
-   *  when SIA's CSV export is available: 100% reliable, zero Anthropic
-   *  spend, instant. */
-  const handleSiaCsv = useCallback(async (file: File) => {
-    setSiaImporting(true);
-    setScreenshotImportSummary(null);
-    try {
-      const text = await file.text();
-      const parsed = parseSiaCsv(text);
-      if (parsed.errors.length > 0) {
-        setScreenshotImportSummary({
-          source: "sia", cached: false, rowsParsed: 0, matched: 0, updated: 0,
-          inScreenshotButUnreadable: [], expectedButMissing: [], unmatched: [],
-          errors: parsed.errors,
-        });
-        return;
-      }
-      const expected = importPool.filter(isScoreable);
-      const now = new Date().toISOString();
-      // Full-index export → also persist the universe snapshot, the only place
-      // the ~96% of rows you don't hold survive (applySiaEntries drops them by
-      // design). Held names patch exactly as before either way.
-      //
-      // Row count ALONE is not enough evidence, and using it alone silently
-      // threw away the TSX every week: that export is 62 rows, far under the
-      // 200-row gate, and an unedited SIA download is called
-      // "tableExport-12.csv" so it names no index either. The emailed path has
-      // always applied all three tests; this one only applied the first. Same
-      // three, same order, so both paths agree on what a universe file is.
-      const named = isNamedUniverseExport(file.name);
-      const completeCut = looksLikeCompleteIndexCut(parsed.ranked.map((r) => r.rank));
-      const isUniverse = parsed.rows.length >= UNIVERSE_MIN_ROWS || named || completeCut;
-      const { patches, summary } = applySiaEntries(expected, parsed.rows, now, importPool, isUniverse);
-      dispatchPatches(patches);
-      let snapshotError: string[] = [];
-      let snapshotNote = "";
-      if (isUniverse) {
-        const rows: Record<string, Record<string, unknown>> = {};
-        for (const r of parsed.ranked) {
-          const { ticker, ...rest } = r;
-          rows[ticker.toUpperCase()] = rest;
-        }
-        try {
-          const res = await fetch("/api/sia-universe", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            // Without this the route re-applies the 200-row gate server-side
-            // and refuses the TSX with "too-few-rows" even once the client
-            // has recognised it.
-            body: JSON.stringify({ rows, named: named || completeCut }),
-          }).then((r) => r.json());
-          if (!res?.written) {
-            snapshotError = [`Universe snapshot not stored (${res?.reason ?? "error"}).`];
-          } else {
-            // Report what actually landed. The count is the only way to catch
-            // one index having replaced the other instead of merging.
-            snapshotNote = `Universe snapshot ${res.date}: ${Object.keys(rows).length} rows from this file, ${res.tickers} in the snapshot${res.merged ? " (merged)" : ""}.`;
-          }
-        } catch {
-          snapshotError = ["Universe snapshot not stored (request failed)."];
-        }
-      }
-      // Log this week's reading for held names (monitoring only — no score is
-      // touched). Best-effort: a failed log must not fail an import whose
-      // score patches have already been applied.
-      let histNote = "";
-      try {
-        const readings: Record<string, Record<string, number | undefined>> = {};
-        for (const r of parsed.ranked) {
-          // SAME match rule as the score path: an index export must use exact
-          // ticker identity or it maps the S&P's Loews (L) onto Loblaw (L.TO).
-          const held = stocks.find((s) => (isUniverse ? tickersEqual : sameCompanyLoose)(s.ticker, r.ticker));
-          if (!held) continue;
-          readings[held.ticker.toUpperCase()] = {
-            smax: r.smax, percentile: r.percentile, rank: r.rank, universeSize: r.universeSize,
-          };
-        }
-        if (Object.keys(readings).length > 0) {
-          const res = await fetch("/api/kv/sia-history", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ readings }),
-          }).then((r) => r.json());
-          if (res?.appended > 0) histNote = ` Logged ${res.appended} history readings.`;
-        }
-      } catch {
-        // Monitoring log only — silence is correct here.
-      }
-      setScreenshotImportSummary({
-        source: "sia",
-        cached: false,
-        ...summary,
-        note: [snapshotNote, histNote].filter(Boolean).join(" ") || undefined,
-        errors: snapshotError,
-      });
-    } catch (e) {
-      setScreenshotImportSummary({
-        source: "sia", cached: false, rowsParsed: 0, matched: 0, updated: 0,
-        inScreenshotButUnreadable: [], expectedButMissing: [], unmatched: [],
-        errors: [`Parse failed: ${e instanceof Error ? e.message : String(e)}`],
-      });
-    } finally {
-      setSiaImporting(false);
-      if (siaCsvFileRef.current) siaCsvFileRef.current.value = "";
-    }
-  }, [importPool, stocks, dispatchPatches]);
-
-  // ── MarketEdge ("ChartScout") CSV importer ────────────────────────
-  // Weekly upload of the ChartScout Likes export. We pull just the four
-  // columns we care about by HEADER NAME (so re-ordered exports keep
-  // working): Symbol, Opinion, Score, Power Rating, Opinion Date. Each
-  // row is matched against pm:stocks by ticker — with the dual-listing
-  // fallback (sameCompanyLoose) so a US "CLS" in the CSV updates a held
-  // "CLS.TO" automatically. Each matched stock gets its marketEdge fields
-  // refreshed AND its marketEdge composite score recomputed from the new
-  // Power Rating (≥0→2, −27..−1→1, <−27→0).
-  type MarketEdgeImportSummary = {
-    rows: number;
-    matched: number;
-    updated: number;
-    unmatched: string[];
-    errors: string[];
-  };
-  const [marketEdgeImportSummary, setMarketEdgeImportSummary] = useState<MarketEdgeImportSummary | null>(null);
-  const [marketEdgeImporting, setMarketEdgeImporting] = useState(false);
-  const marketEdgeFileRef = useRef<HTMLInputElement>(null);
-
-  const handleMarketEdgeCsv = useCallback(async (file: File) => {
-    setMarketEdgeImporting(true);
-    setMarketEdgeImportSummary(null);
-    try {
-      const text = await file.text();
-      const parsed = parseMarketEdgeCsv(text);
-      if (parsed.errors.length > 0) {
-        setMarketEdgeImportSummary({ rows: 0, matched: 0, updated: 0, unmatched: [], errors: parsed.errors });
-        return;
-      }
-      const { patches, summary } = applyMarketEdgeRows(importPool, parsed.rows);
-      dispatchPatches(patches);
-      setMarketEdgeImportSummary({
-        rows: summary.rowsParsed,
-        matched: summary.matched,
-        updated: summary.updated,
-        unmatched: summary.unmatched,
-        errors: [],
-      });
-    } catch (e) {
-      setMarketEdgeImportSummary({
-        rows: 0, matched: 0, updated: 0, unmatched: [],
-        errors: [`Parse failed: ${e instanceof Error ? e.message : String(e)}`],
-      });
-    } finally {
-      setMarketEdgeImporting(false);
-      if (marketEdgeFileRef.current) marketEdgeFileRef.current.value = "";
-    }
-  }, [importPool, dispatchPatches]);
 
   const totalCovered = coverageRows.filter((r) => r.hasRbc || r.hasJpm).length;
   const portfolioCovered = coverageRows.filter((r) => r.bucket === "Portfolio" && (r.hasRbc || r.hasJpm)).length;
@@ -1254,7 +960,7 @@ export default function InboxPage() {
                   </td>
                   <td>
                     {e.ticker ? (
-                      <span className="font-mono font-semibold text-ink">{e.ticker}</span>
+                      <span className="font-mono font-semibold text-ink">{displayTicker(e.ticker)}</span>
                     ) : (
                       <span className="text-ink-faint">—</span>
                     )}
@@ -1280,156 +986,6 @@ export default function InboxPage() {
         ))}
       </section>
 
-      {/* ── SIA screenshot importer ──
-          Watchlist screenshots → Anthropic vision → per-stock updates.
-          Screenshot wins ONLY when it has a value; manual stays otherwise.
-          Hash-gated cache (pm:sia-scrape-cache)
-          so re-uploading an unchanged image costs zero Anthropic tokens. */}
-      <section className="panel">
-        <div className="panel-h">
-          <span className="t">Imports</span>
-          <span className="m">SIA · MarketEdge. CSV preferred, screenshot as the fallback</span>
-        </div>
-        <div className="grid divide-y divide-line-soft lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-          {/* SIA upload zone — CSV preferred (instant, $0, 100% reliable);
-              screenshot is the fallback when CSV isn't available. */}
-          <div className="px-3.5 py-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12.5px] font-medium text-ink">SIA watchlist</span>
-              <div className="flex items-center gap-1.5">
-                {/* CSV (preferred) */}
-                <input
-                  ref={siaCsvFileRef}
-                  type="file"
-                  accept=".csv,.tsv,text/csv,text/tab-separated-values,text/plain"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleSiaCsv(f);
-                  }}
-                  className="hidden"
-                  id="sia-csv-input"
-                />
-                <label
-                  htmlFor="sia-csv-input"
-                  className={siaImporting ? "inline-flex h-7 items-center rounded-control bg-line px-3 text-[12.5px] font-medium text-ink-3 cursor-wait" : "inline-flex h-7 cursor-pointer items-center rounded-control bg-ink px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-ink-2"}
-                  title="Preferred: upload the SIA CSV export. 100% reliable, no Anthropic spend, instant."
-                >
-                  {siaImporting ? "Working…" : "Upload CSV"}
-                </label>
-                {/* Screenshot (fallback) */}
-                <input
-                  ref={siaFileRef}
-                  type="file"
-                  accept="image/*,.pdf,application/pdf"
-                  multiple
-                  onChange={(e) => void handleSiaScreenshots(e.target.files)}
-                  className="hidden"
-                  id="sia-screenshot-input"
-                />
-                <label
-                  htmlFor="sia-screenshot-input"
-                  className={siaImporting ? "inline-flex h-7 items-center rounded-control border border-line bg-surface-2 px-2.5 text-[12.5px] text-ink-3 cursor-wait" : "inline-flex h-7 cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 text-[12.5px] text-ink-2 transition-colors hover:bg-surface-hover"}
-                  title="Fallback when CSV export isn't available. Vision-parsed; ~95% reliable; one Anthropic call per upload."
-                >
-                  Screenshot
-                </label>
-              </div>
-            </div>
-            <p className="text-[11px] leading-4 text-ink-3">
-              Reads <span className="font-mono">SYM · SMAX</span> per row (CSV) or via vision (screenshot). Updates <code>sia</code> and recomputes the relativeStrength score.
-            </p>
-          </div>
-          {/* ── MarketEdge ("ChartScout") weekly CSV ──
-              Matches each row's Symbol against pm:stocks (with dual-listing
-              fallback), refreshes the marketEdge fields and recomputes the
-              composite from Power Rating. Writes go through
-              updateStockFields / updateScore, so they persist via the usual
-              debounced pm:stocks PUT (no new key). */}
-          <div className="px-3.5 py-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12.5px] font-medium text-ink">MarketEdge weekly</span>
-              <div className="flex items-center gap-1.5">
-                <input
-                  ref={marketEdgeFileRef}
-                  type="file"
-                  accept=".csv,.tsv,text/csv,text/tab-separated-values,text/plain"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleMarketEdgeCsv(f);
-                  }}
-                  className="hidden"
-                  id="marketedge-csv-input"
-                />
-                <label
-                  htmlFor="marketedge-csv-input"
-                  className={marketEdgeImporting ? "inline-flex h-7 items-center rounded-control bg-line px-3 text-[12.5px] font-medium text-ink-3 cursor-wait" : "inline-flex h-7 cursor-pointer items-center rounded-control bg-ink px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-ink-2"}
-                  title="The weekly ChartScout Likes export. Parsed locally — no Anthropic spend."
-                >
-                  {marketEdgeImporting ? "Importing…" : "Upload CSV"}
-                </label>
-              </div>
-            </div>
-            <p className="text-[11px] leading-4 text-ink-3">
-              ChartScout Likes export. Reads <span className="font-mono">Symbol · Opinion · Score · Power Rating · Opinion Date</span> by header. Matches by ticker, dual-listed names included. Power Rating drives the MarketEdge score; Opinion drives the warning flag only.
-            </p>
-          </div>
-        </div>
-        {screenshotImportSummary && (
-          <div className="space-y-1 border-t border-line-soft px-3.5 py-2.5 text-[11.5px]">
-            <div className="text-ink">
-              <span className="font-semibold capitalize">{screenshotImportSummary.source}:</span>{" "}
-              <span className="font-semibold">{screenshotImportSummary.matched}</span> matched / {screenshotImportSummary.rowsParsed} rows ·{" "}
-              <span className="font-semibold text-pos">{screenshotImportSummary.updated}</span> updated
-              {screenshotImportSummary.cached && <span className="ml-1 text-ink-3">(cached, no AI spend)</span>}
-            </div>
-            {screenshotImportSummary.inScreenshotButUnreadable.length > 0 && (
-              <div className="text-warn">
-                In screenshot but value unreadable: <span className="font-mono">{screenshotImportSummary.inScreenshotButUnreadable.join(", ")}</span>
-              </div>
-            )}
-            {screenshotImportSummary.expectedButMissing.length > 0 && (
-              <div className="text-warn">
-                Expected scoreable names not in the screenshot: <span className="font-mono">{screenshotImportSummary.expectedButMissing.join(", ")}</span>
-              </div>
-            )}
-            {screenshotImportSummary.note && (
-              <div className="text-ink-2">{screenshotImportSummary.note}</div>
-            )}
-            {screenshotImportSummary.unmatched.length > 0 && (
-              <div className="text-ink-3">
-                Tickers in screenshot but not in Portfolio/Watchlist: <span className="font-mono">{screenshotImportSummary.unmatched.join(", ")}</span>
-              </div>
-            )}
-            {screenshotImportSummary.errors.length > 0 && (
-              <div className="text-neg">
-                {screenshotImportSummary.errors.map((err, i) => <div key={i}>{err}</div>)}
-              </div>
-            )}
-          </div>
-        )}
-        {marketEdgeImportSummary && (
-          <div className="space-y-1 border-t border-line-soft px-3.5 py-2.5 text-[11.5px]">
-            <div className="text-ink">
-              <span className="font-medium">MarketEdge:</span>{" "}
-              <span className="font-mono">{marketEdgeImportSummary.matched}</span> matched / <span className="font-mono">{marketEdgeImportSummary.rows}</span> rows ·{" "}
-              <span className="font-mono text-pos">{marketEdgeImportSummary.updated}</span> updated
-            </div>
-            {marketEdgeImportSummary.unmatched.length > 0 && (
-              <div className="text-warn">
-                Unmatched (no Portfolio/Watchlist stock): <span className="font-mono">{marketEdgeImportSummary.unmatched.join(", ")}</span>
-              </div>
-            )}
-            {marketEdgeImportSummary.errors.length > 0 && (
-              <div className="text-neg">
-                {marketEdgeImportSummary.errors.map((err, i) => (
-                  <div key={i}>{err}</div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
       {/* ── All Ingested Reports ──
           Permanent per-(ticker, source) view read directly from
           pm:analyst-reports — not capped at 100 like the events log.
@@ -1453,7 +1009,7 @@ export default function InboxPage() {
           <EmptyState
             glyph={<AppIcon name="doc" size={18} />}
             title="No reports stored yet"
-            body="Once a PDF is fully ingested — via the inbox webhook or a manual upload — it appears here permanently."
+            body="Once a PDF is fully ingested — by email, it appears here permanently."
           />
         ) : (
           <div className="overflow-x-auto">
@@ -1473,7 +1029,7 @@ export default function InboxPage() {
                 <tr key={`${r.ticker}-${r.source}`}>
                   <td>
                     <Link href={`/stock/${r.ticker.toLowerCase()}`} className="font-mono font-semibold text-ink hover:underline">
-                      {r.ticker}
+                      {displayTicker(r.ticker)}
                     </Link>
                   </td>
                   <td className="text-ink-3">{r.source}</td>
@@ -1501,185 +1057,8 @@ export default function InboxPage() {
         ))}
       </section>
 
-      {/* ── How to send by email ──
-          Single reference table covering every email-routed input the
-          Apps Script forwards. Subject prefix → handler is set in
-          app/lib/inbox-dispatch.ts (classifySubject); table rows must
-          stay in sync if those prefixes change. */}
-      <section className="panel">
-        <div className={`panel-h ${emailHelpCollapsed ? "!border-b-0" : ""}`}>
-          <button
-            onClick={() => setUiPref("inbox.section.emailHelp.collapsed", emailHelpCollapsed ? "0" : "1")}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-            aria-expanded={!emailHelpCollapsed}
-          >
-            <span className={`shrink-0 text-ink-3 transition-transform ${emailHelpCollapsed ? "-rotate-90" : ""}`}>
-              <AppIcon name="chevD" size={14} strokeWidth={2} />
-            </span>
-            <span className="t">How to send by email</span>
-            <span className="m">subject-prefix routing</span>
-          </button>
-        </div>
-        {!emailHelpCollapsed && (
-        <div className="px-3.5 py-3">
-        <p className="mb-3 text-[12.5px] leading-5 text-ink-2">
-          From any email account, send <span className="font-mono">dfwreports123@gmail.com</span> a message — the subject prefix tells the dashboard what to do with it. Case-insensitive. The Apps Script polls every 5 minutes, so entries appear in the activity log above within ~5 min.
-        </p>
-        <div className="overflow-x-auto">
-          <table className="data-table min-w-[720px]">
-            <thead>
-              <tr>
-                <th>Subject starts with…</th>
-                <th>Attach</th>
-                <th>What it does</th>
-                <th>Example</th>
-              </tr>
-            </thead>
-            <tbody className="align-top">
-              <tr>
-                <td className="font-mono">Analyst Report: &lt;TICKER&gt;</td>
-                <td>PDF</td>
-                <td>Subject is just <span className="font-mono">Analyst Report: &lt;TICKER&gt;</span> (no firm). The firm comes from the <span className="font-semibold">PDF filename</span>: name it <span className="font-mono">&lt;TICKER&gt;_RBC.pdf</span> or <span className="font-mono">&lt;TICKER&gt;_JPM.pdf</span> to route to the right slot. You can attach <span className="font-semibold">several PDFs in one email</span> (e.g. <span className="font-mono">AVGO_JPM.pdf</span> + <span className="font-mono">AVGO_RBC.pdf</span>) and each routes on its own. Max ~15 MB each.</td>
-                <td className="font-mono">Analyst Report: AVGO</td>
-              </tr>
-              <tr>
-                <td className="font-mono">SIA</td>
-                <td>
-                  <span className="text-pos font-semibold">CSV (preferred)</span>
-                  <br />or screenshot (PNG/JPG/PDF)
-                </td>
-                <td>Reads <span className="font-mono">SYM</span> + <span className="font-mono">SMAX</span> per row. Updates each matched stock&apos;s SMAX and recomputes the SIA score. CSV is auto-detected; held ETFs/funds are skipped silently.</td>
-                <td className="font-mono">SIA — Mar 5</td>
-              </tr>
-              <tr>
-                <td className="font-mono">MarketEdge <span className="text-ink-3">or</span> ChartScout</td>
-                <td>CSV</td>
-                <td>Parses the ChartScout Likes export by header (Symbol / Opinion / Score / Power Rating / Opinion Date). Updates the MarketEdge fields and the MarketEdge composite score.</td>
-                <td className="font-mono">MarketEdge weekly</td>
-              </tr>
-              <tr>
-                <td className="font-mono">Strategist</td>
-                <td>PDF or image</td>
-                <td>Lands in the Brief&apos;s &ldquo;Analyst / Strategist Reports&rdquo; dropbox — picked up automatically on the next Brief refresh.</td>
-                <td className="font-mono">Strategist note from Newton</td>
-              </tr>
-              <tr>
-                <td className="font-mono">Strategy: / Technical: / FX:</td>
-                <td>PDF, or the text pasted in the body</td>
-                <td>A strategy, technical or currency report from RBC, J.P. Morgan or anyone else. Follow the prefix with the firm: <span className="font-mono">RBC</span>, <span className="font-mono">JPM</span> or <span className="font-mono">Other</span>. Summarised and filed on Strategists (and Monitors › Currency outlook); kept one year.</td>
-                <td className="font-mono">FX: RBC – monthly forecasts</td>
-              </tr>
-              {/* ── Research lists (Fundstrat / RBC / Seeking Alpha / FEW) ── */}
-              <tr>
-                <td className="font-mono">Fundstrat Top</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the Fundstrat Large-Cap Top Ideas list on the Research tab.</td>
-                <td className="font-mono">Fundstrat Top</td>
-              </tr>
-              <tr>
-                <td className="font-mono">Fundstrat Bottom</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the Fundstrat Large-Cap Bottom Ideas list.</td>
-                <td className="font-mono">Fundstrat Bottom</td>
-              </tr>
-              <tr>
-                <td className="font-mono">Fundstrat SMID Top</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the Fundstrat SMID-Cap Top Ideas list.</td>
-                <td className="font-mono">Fundstrat SMID Top</td>
-              </tr>
-              <tr>
-                <td className="font-mono">Fundstrat SMID Bottom</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the Fundstrat SMID-Cap Bottom Ideas list.</td>
-                <td className="font-mono">Fundstrat SMID Bottom</td>
-              </tr>
-              <tr>
-                <td className="font-mono">Fundstrat Large-Cap Core</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Fundstrat Large-Cap Core List — manual fallback only; the list normally updates itself from Tom Lee&rsquo;s daily note.</td>
-                <td className="font-mono">Fundstrat Large-Cap Core</td>
-              </tr>
-              <tr>
-                <td className="font-mono">Fundstrat SMID Core</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Fundstrat SMID Core List — manual fallback only; the list normally updates itself from Tom Lee&rsquo;s daily note.</td>
-                <td className="font-mono">Fundstrat SMID Core</td>
-              </tr>
-              <tr>
-                <td className="font-mono">RBC Canadian</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the RBC Canadian Focus List. Tickers auto-canonicalize to <span className="font-mono">.TO</span>.</td>
-                <td className="font-mono">RBC Canadian</td>
-              </tr>
-              <tr>
-                <td className="font-mono">RBC US</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the RBC US Focus List.</td>
-                <td className="font-mono">RBC US</td>
-              </tr>
-              <tr>
-                <td className="font-mono">JPM Focus</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the JPM US Equity Analyst Focus List. Contributes to each name&rsquo;s research-mention score.</td>
-                <td className="font-mono">JPM Focus</td>
-              </tr>
-              <tr>
-                <td className="font-mono text-ink-faint line-through">Equate CAD / USD</td>
-                <td className="text-ink-faint">RBC Equate PDF</td>
-                <td className="text-ink-3"><span className="font-semibold">Retired.</span> The two Equate research lists are no longer vision-parsed out of the PDF&rsquo;s CORE 40 model portfolios — they are built from the xlsx rank sheets below. Sending the PDF under these subjects is refused so it cannot overwrite the spreadsheet-built list.</td>
-                <td className="font-mono text-ink-faint">—</td>
-              </tr>
-              <tr>
-                <td className="font-mono">
-                  RBC EQUATE …Ranks
-                  <div className="mt-0.5 font-sans text-[11px] text-ink-3">or just forward the email</div>
-                </td>
-                <td>XLSX rank sheets</td>
-                <td>
-                  The weekly <span className="font-semibold">Model Ranks</span> spreadsheets — the full quant ranking (~1,360 US names, ~300 Canadian). Now the ONLY Equate source; they replaced the CORE 40 PDF parse.
-                  {" "}<span className="font-semibold">Forward the vendor email unedited</span>: the attachment filenames identify region and cut on their own, and the subject is matched on the words &quot;equate&quot; + &quot;ranks&quot;, at any date.
-                  {" "}The <span className="font-semibold">top decile</span> populates the Research tab&rsquo;s two Equate lists (+1 research mention per name) and the <span className="font-semibold">Suggested Watchlist</span>; every decile-1 name also carries an <span className="font-semibold">Equate rank</span> signal on the Conviction board. Parsed locally — no AI cost.
-                  {" "}<span className="opacity-70">US All Cap and Canada All Cap are used; US Large Cap is a subset of All Cap at identical ranks and is stored but not scored.</span>
-                </td>
-                <td className="font-mono">
-                  FW: RBC EQUATE
-                  <br />Quantitative Ranks
-                </td>
-              </tr>
-              <tr>
-                <td className="font-mono">RBCCM FEW</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the RBCCM Canadian FEW Portfolio list.</td>
-                <td className="font-mono">RBCCM FEW</td>
-              </tr>
-              <tr>
-                <td className="font-mono">V-List</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the Veritas V-List. Canadian (TSX) names only — US-only listings are skipped; tickers auto-suffixed .TO.</td>
-                <td className="font-mono">V-List</td>
-              </tr>
-              <tr>
-                <td className="font-mono">RBC Canadian Small Cap <span className="text-ink-3">or</span> RBC Small Cap</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the RBC Canadian Small Cap Conviction List (.TO tickers).</td>
-                <td className="font-mono">RBC Canadian Small Cap</td>
-              </tr>
-              <tr>
-                <td className="font-mono">Seeking Alpha <span className="text-ink-3">or</span> Alpha Picks</td>
-                <td>Screenshot (PNG/JPG/PDF)</td>
-                <td>Merges into the Seeking Alpha — Alpha Picks list. Composite ticker+date key so a name can appear on multiple dates.</td>
-                <td className="font-mono">Alpha Picks weekly</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-3 text-[11.5px] text-ink-3">
-          Screenshots from iPhone, Mac, or Windows all work. Legacy: <span className="font-mono">Analyst Report: &lt;TICKER&gt; &lt;RBC|JPM&gt;</span> with any filename is still supported.
-        </p>
-        </div>
-        )}
-      </section>
+      {/* ── How to send by email ── the one way anything reaches the dashboard. */}
+      <EmailGuide />
     </div>
   );
 }

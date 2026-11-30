@@ -5,10 +5,10 @@
  * research list — with source tags, the number of lists a name is on and the
  * same signal grid as Holdings. No sector filter; no limit on names.
  *
- * READ-ONLY apart from the pins (pm:ui-prefs `ideas.pinned`) and the "Add
- * name" box, which puts ONE new name on our watchlist through the context's
+ * READ-ONLY apart from the pins (pm:ui-prefs `ideas.pinned`) and the Search
+ * box's "Add", which puts ONE new name on our watchlist through the context's
  * existing `addStock` (the same path as Quick-Add) and shows it here tagged
- * "Watch list". Names off every list for 90+ days move to the archive view
+ * "Watchlist". Names off every list for 90+ days move to the archive view
  * below; nothing is deleted.
  */
 
@@ -21,31 +21,35 @@ import type { RankedHistory } from "@/app/lib/ranked-source-history";
 import type { ResearchState } from "@/app/lib/defaults";
 import { WATCH_LIST_SOURCE, buildIdeas, checkAddName } from "@/app/lib/ideas";
 import { SIGNAL_CONFIG } from "@/app/lib/signal-config";
+import { canonicalTicker, displayTicker } from "@/app/lib/ticker";
 import type { SignalKey } from "@/app/lib/signals";
 import { Explain } from "@/app/components/Explain";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { useGet } from "@/app/components/redesign/data";
 import { Card, Empty, Page, todayET } from "@/app/components/redesign/ui";
-import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, gridColumns, signalRank, signalsFor, useSignalData, useSignalSplit, type GridSort } from "@/app/components/signals/SignalGrid";
+import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, GRID_COLUMNS, signalRank, signalsApply, signalsFor, useSignalData, type GridSort } from "@/app/components/signals/SignalGrid";
 
 const TH = "border-b border-line px-2 py-2 text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-3";
 const TD = "border-b border-line-soft px-2 py-2 align-middle text-[13.5px]";
 const rootOf = (t: string) => t.trim().toUpperCase().replace(/(-T|\.TO|\.U|-U\.TO)$/i, "");
 
 /**
- * "Add name": one ticker, added to our watchlist exactly as Quick-Add does
- * (name, sector and type looked up; scores at zero) and tagged "Watch list"
- * in the list. A name already in the book is refused, never overwritten.
+ * Search the list by name or ticker. When the ticker typed is not on the list
+ * it can be added: ONE name, put on our watchlist exactly as Quick-Add does
+ * (name, sector and type looked up; scores at zero) and tagged "Watchlist".
+ * A name already in the book is refused, never overwritten. A Canadian ticker
+ * typed as SHOP-T is saved as SHOP.TO.
  */
-function AddName() {
+function FindOrAdd({ query, onQuery, matches, exact }: { query: string; onQuery: (q: string) => void; matches: number; exact: boolean }) {
   const { stocks, addStock } = useStocks();
-  const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const check = checkAddName(value, stocks);
-    if (!check.ok) return setMsg({ ok: false, text: check.error });
+  const q = query.trim();
+  const check = q ? checkAddName(canonicalTicker(q), stocks) : null;
+  // Offered when nothing matches, or when what was typed reads as a ticker that is not on the list (a company name that matched is not offered as a ticker).
+  const canAdd = Boolean(q) && !exact && (matches === 0 || /^[A-Za-z]{1,5}([.\-][A-Za-z]{1,3})?$/.test(q));
+  const add = async () => {
+    if (!check?.ok || !canAdd) return;
     setBusy(true);
     setMsg(null);
     const ticker = check.ticker;
@@ -77,8 +81,8 @@ function AddName() {
     };
     try {
       addStock(stock);
-      setMsg({ ok: true, text: `${name === ticker ? ticker : `${name} (${ticker})`} added, tagged "${WATCH_LIST_SOURCE}".` });
-      setValue("");
+      setMsg({ ok: true, text: `${name === ticker ? ticker : `${name} (${ticker})`} added, tagged "${WATCH_LIST_SOURCE}". Its FactSet figures load on their own.` });
+      onQuery(ticker);
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Could not add it." });
     } finally {
@@ -86,11 +90,15 @@ function AddName() {
     }
   };
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 border-b border-line-soft px-5 py-2.5 text-[13px]">
-      <label htmlFor="ideas-add-name" className="font-semibold text-ink">Add name</label>
-      <input id="ideas-add-name" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Ticker, e.g. AVGO or SHOP-T" autoComplete="off" spellCheck={false} className="h-8 w-[220px] rounded-control border border-line bg-surface px-2.5 text-[13.5px] uppercase text-ink placeholder:normal-case" />
-      <button type="submit" disabled={busy || !value.trim()} className="inline-flex h-8 items-center rounded-control border border-accent bg-accent px-3 text-[13px] font-semibold !text-white hover:opacity-90 disabled:opacity-50">{busy ? "Adding…" : "Add"}</button>
-      <span className="text-ink-3">Goes on our watchlist, tagged &ldquo;{WATCH_LIST_SOURCE}&rdquo;.</span>
+    <form onSubmit={(e) => { e.preventDefault(); void add(); }} className="flex flex-wrap items-center gap-2 border-b border-line-soft px-5 py-2.5 text-[13px]">
+      <label htmlFor="ideas-search" className="font-semibold text-ink">Search</label>
+      <input id="ideas-search" type="search" value={query} onChange={(e) => { onQuery(e.target.value); setMsg(null); }} placeholder="Name or ticker, e.g. Broadcom, AVGO or SHOP.TO" autoComplete="off" spellCheck={false} className="h-8 w-[300px] rounded-control border border-line bg-surface px-2.5 text-[13.5px] text-ink" />
+      {q && <button type="button" onClick={() => { onQuery(""); setMsg(null); }} className="h-8 rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink-2 hover:bg-surface-hover">Clear</button>}
+      {q && <span className="text-ink-2">{matches === 0 ? "Not on the list." : `${matches} on the list`}</span>}
+      {canAdd && check?.ok && (
+        <button type="submit" disabled={busy} className={`inline-flex h-8 items-center rounded-control border px-3 text-[13px] font-semibold disabled:opacity-50 ${matches === 0 ? "border-accent bg-accent !text-white hover:opacity-90" : "border-line bg-surface text-ink-2 hover:bg-surface-hover"}`}>{busy ? "Adding…" : `Add ${check.ticker} to the watchlist`}</button>
+      )}
+      {q && !exact && check && !check.ok && matches === 0 && <span className="text-ink-3">{check.error}</span>}
       {msg && <span className={msg.ok ? "text-ink" : "text-neg"}>{msg.text}</span>}
     </form>
   );
@@ -101,10 +109,12 @@ export default function IdeasBoard() {
   const research = useGet<Partial<ResearchState>>("/api/kv/research", (raw) => (raw as { research?: Partial<ResearchState> })?.research ?? null);
   const suggested = useGet<Stock[]>("/api/kv/stocks-suggested", (raw) => (raw as { stocks?: Stock[] })?.stocks ?? null);
   const history = useGet<RankedHistory>("/api/ranked-source-history", (raw) => ((raw as { history?: RankedHistory })?.history ?? (raw as RankedHistory)) || null);
-  const signal = useSignalData();
+  // The individual stocks on file: a name with no FactSet figures today (one just added) is pulled on its own.
+  const wanted = useMemo(() => [...stocks, ...(suggested.data ?? [])].filter((s) => signalsApply(s)).map((s) => s.ticker), [stocks, suggested.data]);
+  const signal = useSignalData(wanted);
   const fundamentals = signal.data;
-  const [split, toggleSplit] = useSignalSplit();
-  const columns = useMemo(() => gridColumns(split), [split]);
+  const columns = GRID_COLUMNS;
+  const [query, setQuery] = useState("");
   const movers = useGet<{ date: string | null; movers: { ticker: string; wChg?: number; smax?: number | null; sector?: string | null }[] }>("/api/sia-universe");
   const [sort, setSort] = useState<GridSort>({ key: "positives", dir: "desc" });
   const [open, setOpen] = useState<{ key: string; signal: SignalKey } | null>(null);
@@ -122,7 +132,7 @@ export default function IdeasBoard() {
     const pool = [...stocks, ...(suggested.data ?? [])];
     const withSignals = ideas.map((i) => {
       const stock = pool.find((s) => rootOf(s.ticker) === i.key);
-      return { i, stock, set: signalsFor(stock, analystSnapshots, fundamentals, split) };
+      return { i, stock, set: signalsFor(stock, analystSnapshots, fundamentals) };
     });
     const isSignal = columns.some((c) => c.key === sort.key);
     const val = (r: (typeof withSignals)[number]): number | string =>
@@ -132,12 +142,24 @@ export default function IdeasBoard() {
       const cmp = typeof x === "string" && typeof y === "string" ? x.localeCompare(y) : (x as number) - (y as number);
       return (sort.dir === "asc" ? cmp : -cmp) || b.i.listCount - a.i.listCount || a.i.name.localeCompare(b.i.name);
     };
-    return { active: withSignals.filter((r) => !r.i.stale).sort(by), archived: withSignals.filter((r) => r.i.stale).sort(by) };
-  }, [ideas, stocks, suggested.data, analystSnapshots, sort, fundamentals, split, columns]);
+    // Search: the name or the ticker contains what was typed (a Canadian ticker matches in either spelling).
+    const q = query.trim().toLowerCase();
+    const qRoot = rootOf(query);
+    const hit = (r: (typeof withSignals)[number]) => !q || r.i.name.toLowerCase().includes(q) || r.i.ticker.toLowerCase().includes(q) || displayTicker(r.i.ticker).toLowerCase().includes(q) || (qRoot.length > 0 && r.i.key.includes(qRoot));
+    const found = withSignals.filter(hit);
+    return { active: found.filter((r) => !r.i.stale).sort(by), archived: found.filter((r) => r.i.stale).sort(by), total: withSignals.filter((r) => !r.i.stale).length, exact: Boolean(q) && withSignals.some((r) => r.i.key === qRoot) };
+  }, [ideas, stocks, suggested.data, analystSnapshots, sort, fundamentals, columns, query]);
+
+  // The symbol lists for SIA and MarketEdge: the active ideas (all of them, whatever is typed in Search).
+  const copyNames = useMemo(() => {
+    const pool = [...stocks, ...(suggested.data ?? [])];
+    return ideas.filter((i) => !i.stale).map((i) => ({ ticker: i.ticker, currency: pool.find((s) => rootOf(s.ticker) === i.key)?.currency }));
+  }, [ideas, stocks, suggested.data]);
+  const searching = query.trim().length > 0;
 
   const table = (list: typeof rows.active) => (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse" style={{ minWidth: split ? 1240 : 1100 }}>
+      <table className="w-full border-collapse" style={{ minWidth: 1100 }}>
         <thead>
           <tr>
             <SortTh k="name" label="Name" sort={sort} onSort={setSort} firstDir="asc" />
@@ -155,7 +177,7 @@ export default function IdeasBoard() {
                 <tr className={isOpen ? "bg-surface-2" : undefined}>
                   <td className={TD}>
                     {stock ? <Link href={`/stock/${encodeURIComponent(stock.ticker.toLowerCase())}`} className="font-semibold !text-ink hover:underline">{i.name}</Link> : <span className="font-semibold text-ink">{i.name}</span>}
-                    <div className="text-[12px] tabular-nums text-ink-3">{i.ticker}{i.sector ? ` · ${i.sector}` : ""}</div>
+                    <div className="text-[12px] tabular-nums text-ink-3">{displayTicker(i.ticker)}{i.sector ? ` · ${i.sector}` : ""}</div>
                   </td>
                   <td className={TD}>
                     <div className="flex max-w-[330px] flex-wrap gap-1">
@@ -171,7 +193,7 @@ export default function IdeasBoard() {
                 </tr>
                 {isOpen && set && (
                   <tr>
-                    <td colSpan={columns.length + 5} className="border-b border-line bg-surface-2 px-4 py-3"><SignalDetail k={open!.signal} s={set[open!.signal]} /></td>
+                    <td colSpan={columns.length + 5} className="border-b border-line bg-surface-2 px-4 py-3"><SignalDetail k={open!.signal} s={set[open!.signal]} set={set} /></td>
                   </tr>
                 )}
               </React.Fragment>
@@ -186,14 +208,14 @@ export default function IdeasBoard() {
 
   return (
     <Page title="Ideas" lede="One list: every name we don't own, from every source.">
-      <Card title="Active ideas" sub={`${rows.active.length} names · no sector filter · click a heading to sort`} pad={false}>
-        <AddName />
-        <SignalToolbar signal={signal} split={split} onToggleSplit={toggleSplit} />
-        {rows.active.length ? table(rows.active) : <div className="px-5 py-3"><Empty>{loading ? "Loading…" : "No ideas on file yet."}</Empty></div>}
+      <Card title="Active ideas" sub={`${searching ? `${rows.active.length} of ${rows.total}` : rows.active.length} names · no sector filter · click a heading to sort`} pad={false}>
+        <FindOrAdd query={query} onQuery={setQuery} matches={rows.active.length + rows.archived.length} exact={rows.exact} />
+        <SignalToolbar signal={signal} copyNames={copyNames} />
+        {rows.active.length ? table(rows.active) : <div className="px-5 py-3"><Empty>{loading ? "Loading…" : searching ? (rows.archived.length ? "No active idea matches. See the archive below." : "No idea matches. Use the button above to add it.") : "No ideas on file yet."}</Empty></div>}
         <div className="flex flex-col gap-1.5 px-5 py-3">
           <div className="text-[13px] text-ink-2">Target buy price and notes for a name added by hand are on the <Link href="/watchlist" className="font-semibold !text-accent underline">watchlist page</Link>.</div>
           <Explain prefKey="explain.ideas.rules" label="How this list is built">
-            <p>Sources: names added by hand (tagged &ldquo;{WATCH_LIST_SOURCE}&rdquo;, kept on our watchlist), the Suggested names, and every research list on file (Fundstrat, RBC, J.P. Morgan, Seeking Alpha, Veritas, Equate). &ldquo;Lists&rdquo; counts the bullish lists a name is on now; a red tag marks a bearish list and is never counted.</p>
+            <p>Search finds a name already on the list by name or ticker; a ticker that is not on it can be added from the same box. Sources: names added by hand (tagged &ldquo;{WATCH_LIST_SOURCE}&rdquo;, kept on our watchlist), the Suggested names, and every research list on file (Fundstrat, RBC, J.P. Morgan, Seeking Alpha, Veritas, RBC Equate). &ldquo;Lists&rdquo; counts the bullish lists a name is on now; a red tag marks a bearish list and is never counted.</p>
             <p className="mt-1">&ldquo;SIA mover&rdquo; = gaining relative strength in the latest SIA export{movers.data?.date ? ` (${movers.data.date})` : ""}. The SIA ranking itself is the Rel. strength signal, and the Market Edge opinion is inside Technicals. Ophir Gottlieb is not a source for now.</p>
             <p className="mt-1">A name off every list for more than {SIGNAL_CONFIG.ideas.dropAfterDays} days moves to the archive below unless it is pinned. Signals without a stock record on file read &ldquo;n/a&rdquo;.</p>
           </Explain>
@@ -201,7 +223,7 @@ export default function IdeasBoard() {
       </Card>
 
       <Card title="Archive" sub={`${rows.archived.length} names off every list for over ${SIGNAL_CONFIG.ideas.dropAfterDays} days`} right={<button type="button" onClick={toggleArchive} aria-expanded={archiveOpen} className="h-8 rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover">{archiveOpen ? "Hide" : "Show"}</button>} pad={false}>
-        {archiveOpen && (rows.archived.length ? table(rows.archived) : <div className="px-5 py-3"><Empty>Nothing archived.</Empty></div>)}
+        {(archiveOpen || (searching && rows.archived.length > 0)) && (rows.archived.length ? table(rows.archived) : <div className="px-5 py-3"><Empty>Nothing archived.</Empty></div>)}
       </Card>
     </Page>
   );

@@ -31,6 +31,7 @@ import { yahooClassShare } from "@/app/lib/yahoo-symbol";
 import { tickerMatch } from "@/app/lib/rebalance";
 import { Explain } from "@/app/components/Explain";
 import { WhyPopup, useWhyStore } from "@/app/components/holdings/WhyWeOwn";
+import { displayTicker } from "@/app/lib/ticker";
 
 const serif = Playfair_Display({ subsets: ["latin"], style: ["normal", "italic"], weight: ["500", "600", "700"], display: "swap" });
 const SERIF = serif.style.fontFamily;
@@ -524,7 +525,7 @@ export default function Snapshot() {
                   <button type="button" onClick={() => setWhyFor({ symbol: h.symbol, name: h.name || h.symbol })} title="Why we own it" aria-label={`Why we own ${h.name || h.symbol}`} className="shrink-0 rounded-full border px-2 py-0.5 text-[11.5px] font-semibold" style={{ borderColor: T.rule, color: T.navy }}>Why</button>
                 </div>
               </td>
-              <td className={`${TDc} whitespace-nowrap text-[13px] tabular-nums`} style={{ borderColor: T.rule, color: T.muted }}>{h.symbol}</td>
+              <td className={`${TDc} whitespace-nowrap text-[13px] tabular-nums`} style={{ borderColor: T.rule, color: T.muted }}>{displayTicker(h.symbol)}</td>
               <td className={`${TDc} text-right text-[15px] font-semibold tabular-nums`} style={{ borderColor: T.rule, color: T.navy }}>{pct(h.weight)}</td>
               <td className={`${TDc} text-right text-[15px] tabular-nums`} style={{ borderColor: T.rule, color: tone(r) }}>
                 {signed(r)}
@@ -664,7 +665,7 @@ export default function Snapshot() {
                             {r.date ? fmtDay(r.date) : r.lastOnFile ? `no date on file (last ${fmtDay(r.lastOnFile)})` : "no date on file"}
                           </td>
                           <td className={`${TDc} text-[15px]`} style={{ borderColor: T.rule, color: T.ink }}>
-                            <span className="font-semibold">{r.name}</span> <span style={{ color: T.muted }}>{r.symbol}</span>
+                            <span className="font-semibold">{r.name}</span> <span style={{ color: T.muted }}>{displayTicker(r.symbol)}</span>
                           </td>
                           <td className={`${TDc} text-right text-[15px] tabular-nums`} style={{ borderColor: T.rule, color: r.daysAway == null ? T.muted : T.ink }}>
                             {r.daysAway == null ? "" : r.daysAway === 0 ? "today" : r.daysAway}
@@ -774,7 +775,7 @@ export default function Snapshot() {
                               {/* The pill never breaks across lines: it wraps as ONE piece under a long name. */}
                               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                 <span className="text-[15px] font-medium">{r.name || r.symbol}</span>
-                                <span className="text-[13px] tabular-nums" style={{ color: T.muted }}>{r.symbol}</span>
+                                <span className="text-[13px] tabular-nums" style={{ color: T.muted }}>{displayTicker(r.symbol)}</span>
                                 {own && <span className="inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-semibold leading-tight" style={{ backgroundColor: T.gold, color: "#fff" }}>Owned directly</span>}
                               </div>
                             </td>

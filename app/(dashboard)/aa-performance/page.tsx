@@ -19,6 +19,7 @@ import { RealizedGainsPanel } from "@/app/components/RealizedGainsPanel";
 import { ReturnSourcesPanel } from "@/app/components/ReturnSourcesPanel";
 import { TradeLogPanel } from "@/app/components/TradeLogPanel";
 import { PerformanceTracker } from "@/app/components/PerformanceTracker";
+import { displayTicker } from "@/app/lib/ticker";
 
 /* ─── Types ─── */
 type AllocationRow = {
@@ -449,7 +450,7 @@ function AutoFundsTable({
                       {h.name || h.ticker}
                     </Link>
                   </td>
-                  <td className="font-mono text-ink-2">{h.ticker}</td>
+                  <td className="font-mono text-ink-2">{displayTicker(h.ticker)}</td>
                   {([perf?.ytd, perf?.oneYear, perf?.threeYear, perf?.fiveYear, perf?.tenYear] as (number | undefined)[]).map((v, i) => (
                     <td key={i} className={`n ${perfColor(v ?? null)}`}>
                       {formatPerf(v ?? null)}{v != null && <span className="ml-0.5 text-ink-3">%</span>}

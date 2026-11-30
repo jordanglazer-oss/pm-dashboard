@@ -96,9 +96,9 @@ function pushCaseSignals(i: EntryInputs, todayIso: string, push: (key: EntrySign
     push("risk", "No critical alert", lvl === "CRITICAL" ? "unmet" : "met", i.riskLevel ? `alert ${i.riskLevel}` : "clear");
   }
 
-  if (i.equateRank === undefined) push("equate", "Equate top decile", "unknown", "no Equate sheet");
-  else if (i.equateRank === null) push("equate", "Equate top decile", "unmet", "not in the top-decile list");
-  else push("equate", "Equate top decile", "met", `Equate rank ${i.equateRank}`);
+  if (i.equateRank === undefined) push("equate", "RBC Equate top decile", "unknown", "no RBC Equate sheet");
+  else if (i.equateRank === null) push("equate", "RBC Equate top decile", "unmet", "not in the top-decile list");
+  else push("equate", "RBC Equate top decile", "met", `RBC Equate rank ${i.equateRank}`);
 
   if (i.netRevisions != null) push("revisions", "Revisions positive", i.netRevisions > 0 ? "met" : "unmet", `net ${i.netRevisions >= 0 ? "+" : ""}${i.netRevisions}`);
   else push("revisions", "Revisions positive", "unknown", "no estimate snapshot");

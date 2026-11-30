@@ -18,6 +18,7 @@ import Link from "next/link";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { ScoreVerificationPanel } from "@/app/components/ScoreVerificationPanel";
 import { Explain } from "@/app/components/Explain";
+import { displayTicker } from "@/app/lib/ticker";
 
 type MetricKey = "fwdSales" | "fwdEps" | "ltg" | "delivered";
 type Metric = { value: number; percentile: number; weight: number; groupMedian: number | null };
@@ -72,7 +73,7 @@ function WorkedExample({ row, data }: { row: Row; data: Resp }) {
   return (
     <div className="rounded border border-line bg-surface p-4 text-[13px] leading-relaxed text-ink-2">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
-        <span className="text-[15px] font-semibold text-ink">{row.ticker}</span>
+        <span className="text-[15px] font-semibold text-ink">{displayTicker(row.ticker)}</span>
         <span>{row.industry ?? "—"} · {row.sector ?? "—"}</span>
         <Link href={`/stock/${encodeURIComponent(row.ticker)}`} className="text-accent hover:underline">open stock page</Link>
       </div>
@@ -100,7 +101,7 @@ function WorkedExample({ row, data }: { row: Row; data: Resp }) {
           <p className="mt-1 tabular-nums">Blended percentile = {used.map((k) => (row.metrics[k]!.percentile * row.metrics[k]!.weight).toFixed(1)).join(" + ")} = <b className="font-medium text-ink">{row.blended}</b>{used.length < 4 ? " (weights re-scaled over the measures that apply)" : ""}</p>
           <h4 className="mt-3 text-[11px] font-bold uppercase tracking-wide text-accent">4 · Base score</h4>
           <p>Below {m.cuts.one} scores 0, below {m.cuts.two} scores 1, below {m.cuts.three} scores 2. At {m.cuts.three} or above a 3 also needs: no measure below its group median ({row.topMark?.noMetricBelowMedian ? "passes" : "fails"}) and forward growth of at least {m.topMarkFloorPct}% ({row.topMark?.clearsFloor ? "passes" : "fails"}, at {pct(row.topMark?.primaryForwardGrowth)}). Negative forward growth scores 0.</p>
-          <p className="mt-1">Base score for {row.ticker}: <b className="text-[15px] font-semibold text-ink">{row.baseScore} / 3</b>. At rescore time one more step applies: next year&apos;s consensus moving more than ±{m.revisionTriggerPct}% in three months moves this by one point. That figure is read live for each rescore and shown on the stock page, not here.</p>
+          <p className="mt-1">Base score for {displayTicker(row.ticker)}: <b className="text-[15px] font-semibold text-ink">{row.baseScore} / 3</b>. At rescore time one more step applies: next year&apos;s consensus moving more than ±{m.revisionTriggerPct}% in three months moves this by one point. That figure is read live for each rescore and shown on the stock page, not here.</p>
         </>
       )}
     </div>
@@ -224,7 +225,7 @@ export default function GrowthDataPage() {
           <tbody>
             {rows.map((r) => (
               <tr key={r.ticker} onClick={() => setPicked(picked === r.ticker ? null : r.ticker)} className={`cursor-pointer border-b border-line hover:bg-surface-hover ${picked === r.ticker ? "bg-accent-soft" : ""}`}>
-                <td className="px-3 py-1.5 font-medium">{r.ticker}</td>
+                <td className="px-3 py-1.5 font-medium">{displayTicker(r.ticker)}</td>
                 <td className="px-2 text-ink-2">{r.group}{r.foldedFrom ? <span className="text-ink-3"> → ranked in {r.rankedIn}</span> : null}</td>
                 {METRICS.map((k) => { const x = r.metrics[k]; return <td key={k} className="px-2 text-right tabular-nums">{x ? <>{pct(x.value)} <span className="text-ink-3">· {x.percentile.toFixed(0)}</span></> : <span className="text-ink-3" title={r.excluded.find((e) => e.metric === k)?.reason}>not used</span>}</td>; })}
                 <td className="px-2 text-right tabular-nums">{r.blended ?? "—"}</td>

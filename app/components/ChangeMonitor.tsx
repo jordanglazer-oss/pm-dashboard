@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AppIcon } from "./AppIcon";
 import type { ChangeEvent, ChangeType, Severity } from "@/app/lib/change-monitor";
 import { useCollapsed } from "@/app/lib/useCollapsed";
+import { displayTicker } from "@/app/lib/ticker";
 
 /**
  * Dashboard "change monitor" — surfaces what materially changed (ratings,
@@ -156,7 +157,7 @@ export function ChangeMonitor() {
                   <div key={e.id} className={`flex min-h-[34px] items-center gap-2.5 px-3.5 py-1 text-[12.5px] ${isReviewed ? "opacity-45" : ""}`}>
                     <span className={`dot ${SEV_DOT[e.severity]}`} aria-hidden />
                     <Link href={`/stock/${e.ticker.toLowerCase()}`} className="w-[60px] shrink-0 font-mono font-medium text-ink hover:underline">
-                      {e.ticker}
+                      {displayTicker(e.ticker)}
                     </Link>
                     <span className="w-[128px] shrink-0 truncate text-ink-2" title={TYPE_LABELS[e.type]}>{TYPE_LABELS[e.type]}</span>
                     <div className="min-w-0 flex-1 truncate" title={`${e.headline} — ${e.detail}`}>

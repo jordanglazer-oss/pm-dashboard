@@ -31,3 +31,23 @@ describe("Signal grid fundamentals from FactSet", () => {
     expect(median([1, 9, 5])).toBe(5);
   });
 });
+
+describe("missingNames (which names a same-day refresh pulls)", () => {
+  const saved = { names: { AAPL: {} as never, "CLS-T": {} as never }, tried: { ZZZZ: "2026-11-30", OLD: "2026-11-29" } };
+  it("pulls only names with no figures, and never a name already pulled today", async () => {
+    const { missingNames } = await import("@/app/lib/signal-fundamentals");
+    expect(missingNames(saved, ["AAPL", "CLS-T", "AVGO"], [], "2026-11-30")).toEqual(["AVGO"]);
+  });
+  it("treats -T and .TO as the same name", async () => {
+    const { missingNames } = await import("@/app/lib/signal-fundamentals");
+    expect(missingNames(saved, ["CLS.TO"], [], "2026-11-30")).toEqual([]);
+  });
+  it("does not ask again today for a name FactSet returned nothing for, but does the next day", async () => {
+    const { missingNames } = await import("@/app/lib/signal-fundamentals");
+    expect(missingNames(saved, ["ZZZZ", "OLD"], [], "2026-11-30")).toEqual(["OLD"]);
+  });
+  it("adds the names the page asked for (one added a moment ago) and drops anything that is not a ticker", async () => {
+    const { missingNames } = await import("@/app/lib/signal-fundamentals");
+    expect(missingNames(saved, [], ["shop.to", "AAPL", "not a ticker!", ""], "2026-11-30")).toEqual(["SHOP.TO"]);
+  });
+});

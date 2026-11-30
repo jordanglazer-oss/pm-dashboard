@@ -9,7 +9,7 @@ describe("Ideas — one list", () => {
   it("merges list names, the watchlist and suggested names, with source tags", () => {
     const ideas = buildIdeas({ ...base, ranked: [row("AAA", ["FS Top", "JPM Focus"])], watchlist: [{ ticker: "AAA", name: "Alpha" }, { ticker: "BBB" }], suggested: [{ ticker: "CCC" }] });
     const a = ideas.find((i) => i.key === "AAA")!;
-    expect(a.sources).toEqual(["Watch list", "FS Top", "JPM Focus"]);
+    expect(a.sources).toEqual(["Watchlist", "FS Top", "JPM Focus"]);
     expect(a.listCount).toBe(2);
     expect(ideas.map((i) => i.key).sort()).toEqual(["AAA", "BBB", "CCC"]);
   });
@@ -25,7 +25,7 @@ describe("Ideas — one list", () => {
   });
   it("SIA movers are a source of their own; one we already own is left out", () => {
     const ideas = buildIdeas({ ...base, ranked: [], watchlist: [{ ticker: "AAA" }], suggested: [], movers: [{ ticker: "AAA" }, { ticker: "MOV" }, { ticker: "OWN" }], held: ["OWN"] });
-    expect(ideas.find((i) => i.key === "AAA")!.sources).toEqual(["Watch list", "SIA mover"]);
+    expect(ideas.find((i) => i.key === "AAA")!.sources).toEqual(["Watchlist", "SIA mover"]);
     expect(ideas.find((i) => i.key === "MOV")!.stale).toBe(false);
     expect(ideas.some((i) => i.key === "OWN")).toBe(false);
   });
@@ -37,7 +37,7 @@ describe("Ideas — one list", () => {
     expect(checkAddName("  avgo ", book)).toEqual({ ok: true, ticker: "AVGO" });
     expect(checkAddName("BRK.B", book)).toEqual({ ok: true, ticker: "BRK.B" });
     expect(checkAddName("shop.to", book)).toEqual({ ok: false, error: "SHOP-T is already a holding." });
-    expect(checkAddName("nvda", book)).toEqual({ ok: false, error: "NVDA is already on the watch list." });
+    expect(checkAddName("nvda", book)).toEqual({ ok: false, error: "NVDA is already on the watchlist." });
     expect(checkAddName("", book).ok).toBe(false);
     expect(checkAddName("not a ticker!", book).ok).toBe(false);
   });

@@ -29,7 +29,7 @@ import { resolveFactsetId } from "./factset-symbols";
 import { SP500, TSX60, universeTickers } from "./factor-constituents";
 import { normalizeFactsetSector } from "./factset-fundamentals";
 import { SIGNAL_CONFIG } from "./signal-config";
-import { CURRENCY_FORMULAS, ccy, currencyBasis, deriveFundamentals, isFinancial, listingCurrency, listingOf, median, usablePe, type MedianInfo, type NameFundamentals, type RawFundamentals, type SignalFundamentals } from "./signal-fundamentals-shared";
+import { CURRENCY_FORMULAS, ccy, currencyBasis, deriveFundamentals, easternDay, isFinancial, listingCurrency, listingOf, median, usablePe, type MedianInfo, type NameFundamentals, type RawFundamentals, type SignalFundamentals } from "./signal-fundamentals-shared";
 import { readSignalHistory, refreshHistories, type HistoryStore, type HistoryTarget } from "./signal-history";
 import { fxHistory } from "./range-attribution-load";
 
@@ -195,6 +195,55 @@ export async function rebuildAndRecord(): Promise<{ ok: boolean; error?: string 
   }
 }
 
+type Medians = { markets: { us: MedianInfo; canada: MedianInfo }; sectors: SignalFundamentals["sectors"] };
+
+/** One name's figures from its FactSet rows, read against its market and sector medians. Shared by the daily build and the fill of new names. */
+function deriveName(t: string, row: Record<string, unknown>, ccyRow: Record<string, unknown> | undefined, med: Medians, usdCad: number | null): { d: NameFundamentals; raw: RawFundamentals } {
+  const firstCode = (list: readonly string[]) => {
+    for (const f of list) {
+      const c = ccy(ccyRow?.[f]);
+      if (c) return c;
+    }
+    return null;
+  };
+  const priceCcy = firstCode(CURRENCY_FORMULAS.price) ?? listingCurrency(t);
+  const raw: RawFundamentals = {
+    pe: n(row[F.pe]), mktVal: n(row[F.mktVal]), debt: n(row[F.debt]), cash: n(row[F.cash]), ebitdaLtm: n(row[F.ebitdaLtm]), ebitdaAnn: n(row[F.ebitdaAnn]),
+    operIncLtm: n(row[F.operIncLtm]), intExp: n(row[F.intExp]), fcfLtm: n(row[F.fcfLtm]), salesLtm: n(row[F.salesLtm]), salesLtm4: n(row[F.salesLtm4]),
+    roic: n(row[F.roic]), ltg: n(row[F.ltg]), sector: normalizeFactsetSector(s(row[F.sector])),
+    price: n(row[F.price]), epsNtm: n(row[F.epsNtm]), epsLtmA: n(row[F.epsLtmA]),
+    priceCcy,
+    // Estimates and targets are quoted in the security's own currency (PM-confirmed); see estimateCurrency.
+    estCcy: estimateCurrency(priceCcy),
+    fundCcy: firstCode(CURRENCY_FORMULAS.fundamentals),
+  };
+  // Market benchmark by listing: the TSX 60 for a Canadian listing, the S&P 500 otherwise.
+  const listing = listingOf(t);
+  const mkt = listing === "canada" ? med.markets.canada : med.markets.us;
+  const sec = raw.sector ? med.sectors[raw.sector] : undefined;
+  const d = deriveFundamentals(raw, mkt.peMedian, sec?.peMedian ?? null, usdCad);
+  d.marketLabel = listing === "canada" ? "TSX 60" : "S&P 500";
+  d.marketNames = mkt.names;
+  d.sectorNames = sec?.names ?? null;
+  return { d, raw };
+}
+
+/** The individual stocks we hold, watch or have staged as Suggested (upper-cased tickers). Read-only. */
+async function ourTickers(): Promise<string[]> {
+  const redis = await getRedis();
+  const [stocksRaw, suggestedRaw] = await Promise.all([redis.get("pm:stocks"), redis.get("pm:stocks-suggested")]);
+  const parse = <T,>(raw: string | null, d: T): T => {
+    try {
+      return raw ? (JSON.parse(raw) as T) : d;
+    } catch {
+      return d;
+    }
+  };
+  type S = { ticker: string; instrumentType?: string };
+  const all = [...parse<S[]>(stocksRaw, []), ...parse<S[]>(suggestedRaw, [])].filter((x) => x?.ticker && (!x.instrumentType || x.instrumentType === "stock"));
+  return Array.from(new Set(all.map((x) => x.ticker.toUpperCase())));
+}
+
 export type FundamentalsDebug = { raws: Record<string, RawFundamentals>; notOnFactset: string[]; requested: number };
 
 /** USD/CAD: the latest close, and the last close of each month (YYYY-MM) for the 5-year histories. Empty when Yahoo does not answer. */
@@ -215,17 +264,7 @@ export type BuildOptions = {
 export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: BuildOptions = {}): Promise<SignalFundamentals> {
   if (!factsetConfigured()) throw new Error("FactSet is not configured for this deployment");
   const redis = await getRedis();
-  const [stocksRaw, suggestedRaw] = await Promise.all([redis.get("pm:stocks"), redis.get("pm:stocks-suggested")]);
-  const parse = <T,>(raw: string | null, d: T): T => {
-    try {
-      return raw ? (JSON.parse(raw) as T) : d;
-    } catch {
-      return d;
-    }
-  };
-  type S = { ticker: string; instrumentType?: string };
-  const all = [...parse<S[]>(stocksRaw, []), ...parse<S[]>(suggestedRaw, [])].filter((x) => x?.ticker && (!x.instrumentType || x.instrumentType === "stock"));
-  const tickers = Array.from(new Set(all.map((x) => x.ticker.toUpperCase())));
+  const tickers = await ourTickers();
   const idOf = new Map<string, string>();
   for (const t of tickers) {
     const r = resolveFactsetId(t);
@@ -277,13 +316,6 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
   //    The price's currency also follows from the listing; estimates and reported figures are only known if FactSet says.
   const ccyFormulas = [...CURRENCY_FORMULAS.price, ...CURRENCY_FORMULAS.estimates, ...CURRENCY_FORMULAS.fundamentals];
   const ccyPull = await pull(ids, ccyFormulas).catch(() => ({ data: {} as Raw, failedChunks: 1 }));
-  const firstCode = (row: Record<string, unknown> | undefined, list: readonly string[]) => {
-    for (const f of list) {
-      const c = ccy(row?.[f]);
-      if (c) return c;
-    }
-    return null;
-  };
   const fx = await usdCadSeries().catch(() => ({ latest: null as number | null, byMonth: {} as Record<string, number> }));
   if (fx.latest == null) notes.push("USD/CAD was not available: figures in two currencies are not converted in this build.");
 
@@ -298,24 +330,7 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
     const id = idOf.get(t);
     const row = id ? mine.data[id] : undefined;
     if (!row) continue;
-    const raw: RawFundamentals = {
-      pe: n(row[F.pe]), mktVal: n(row[F.mktVal]), debt: n(row[F.debt]), cash: n(row[F.cash]), ebitdaLtm: n(row[F.ebitdaLtm]), ebitdaAnn: n(row[F.ebitdaAnn]),
-      operIncLtm: n(row[F.operIncLtm]), intExp: n(row[F.intExp]), fcfLtm: n(row[F.fcfLtm]), salesLtm: n(row[F.salesLtm]), salesLtm4: n(row[F.salesLtm4]),
-      roic: n(row[F.roic]), ltg: n(row[F.ltg]), sector: normalizeFactsetSector(s(row[F.sector])),
-      price: n(row[F.price]), epsNtm: n(row[F.epsNtm]), epsLtmA: n(row[F.epsLtmA]),
-      priceCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t),
-      // Estimates and targets are quoted in the security's own currency (PM-confirmed); see estimateCurrency.
-      estCcy: estimateCurrency(firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t)),
-      fundCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals),
-    };
-    // Market benchmark by listing: the TSX 60 for a Canadian listing, the S&P 500 otherwise.
-    const listing = listingOf(t);
-    const mkt = listing === "canada" ? markets.canada : markets.us;
-    const sec = raw.sector ? sectors[raw.sector] : undefined;
-    const d = deriveFundamentals(raw, mkt.peMedian, sec?.peMedian ?? null, fx.latest);
-    d.marketLabel = listing === "canada" ? "TSX 60" : "S&P 500";
-    d.marketNames = mkt.names;
-    d.sectorNames = sec?.names ?? null;
+    const { d, raw } = deriveName(t, row, id ? ccyPull.data[id] : undefined, { markets, sectors }, fx.latest);
     const h = history?.names?.[t];
     d.history = h ? { at: h.at, reads: h.reads } : null;
     if (id) {
@@ -337,7 +352,11 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
   const confirmed = Object.values(names).filter((x) => x.currency?.estimates && x.currency?.fundamentals).length;
   notes.push(confirmed ? `FactSet reported the currency of the estimates and the reported figures for ${confirmed} of ${Object.keys(names).length} names.` : "FactSet did not report the currency of the estimates or the reported figures (the currency formulas returned nothing): figures that put a price against them are marked \"currency not confirmed\".");
   const coverage = () => ({ done: Object.values(names).filter((x) => x.history?.reads?.trailingPe?.stat).length, of: targets.length });
-  const out: SignalFundamentals = { at: new Date().toISOString(), source: "FactSet", market: marketAll, markets, sectors, names, notes, usdCad: fx.latest, historyCoverage: coverage() };
+  // Names that returned nothing today are not asked again until tomorrow (the page would otherwise ask for them on every open).
+  const now = new Date();
+  const tried: Record<string, string> = {};
+  for (const t of tickers) if (!names[t]) tried[t] = easternDay(now);
+  const out: SignalFundamentals = { at: now.toISOString(), source: "FactSet", market: marketAll, markets, sectors, names, notes, usdCad: fx.latest, historyCoverage: coverage(), tried };
   // An empty build never replaces a good saved copy.
   if (withData > 0) await redis.set(SIGNAL_FUNDAMENTALS_KEY, JSON.stringify(out));
   // The list the overnight history job works through (regenerable; safe to drop).
@@ -362,4 +381,85 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
     }
   }
   return out;
+}
+
+// ── new names: pull only what today's copy is missing ─────────────
+
+/** Most names pulled in one fill (two FactSet batches). */
+export const MAX_FILL = 80;
+const TICKER_RE = /^[A-Z0-9][A-Z0-9.\-]{0,13}$/;
+
+/** The names a fill would pull: ours plus the ones the page asked for, minus those with figures and those already tried today. Pure. */
+export function missingNames(saved: Pick<SignalFundamentals, "names" | "tried">, ours: string[], asked: string[], today: string): string[] {
+  const has = (t: string) => Boolean(saved.names[t] ?? saved.names[t.replace(/\.TO$/, "-T")] ?? saved.names[t.replace(/-T$/, ".TO")]);
+  const want = Array.from(new Set([...ours, ...asked].map((t) => t.trim().toUpperCase()).filter((t) => TICKER_RE.test(t))));
+  return want.filter((t) => !has(t) && saved.tried?.[t] !== today).slice(0, MAX_FILL);
+}
+
+/** The names today's copy lacks (ours, plus any the page asked for). Read-only. */
+export async function namesToFill(saved: SignalFundamentals, asked: string[]): Promise<string[]> {
+  const ours = await ourTickers().catch(() => [] as string[]);
+  return missingNames(saved, ours, asked, easternDay(new Date()));
+}
+
+/**
+ * Pull FactSet figures for the given names ONLY and add them to today's saved
+ * copy, read against the medians already in it. A name pulled today is never
+ * pulled again here; a name FactSet returns nothing for is marked tried for
+ * the day. The copy is re-read right before the write and only gains names.
+ * Runs under the rebuild lock the caller holds, and hands it back. Never throws.
+ */
+export async function fillAndRecord(list: string[]): Promise<{ ok: boolean; added: number; error?: string }> {
+  try {
+    if (!factsetConfigured()) throw new Error("FactSet is not configured for this deployment");
+    const today = easternDay(new Date());
+    const wanted = list.slice(0, MAX_FILL);
+    const idOf = new Map<string, string>();
+    for (const t of wanted) {
+      const r = resolveFactsetId(t);
+      if (r.source === "factset") idOf.set(t, r.id);
+    }
+    const ids = Array.from(new Set(idOf.values()));
+    const none = { data: {} as Raw, failedChunks: 0 };
+    const mine = ids.length ? await pull(ids, Object.values(F)) : none;
+    const ccyPull = ids.length ? await pull(ids, [...CURRENCY_FORMULAS.price, ...CURRENCY_FORMULAS.estimates, ...CURRENCY_FORMULAS.fundamentals]).catch(() => none) : none;
+
+    const redis = await getRedis();
+    const saved = await readSignalFundamentals();
+    // Only today's copy is added to: an older one is replaced whole by the daily rebuild.
+    if (!saved || easternDay(saved.at) !== today) return { ok: true, added: 0 };
+    const med: Medians = { markets: saved.markets ?? { us: saved.market, canada: saved.market }, sectors: saved.sectors ?? {} };
+    const history = await readSignalHistory().catch(() => null);
+    const names = { ...saved.names };
+    const tried = { ...(saved.tried ?? {}) };
+    let added = 0;
+    for (const t of wanted) {
+      if (names[t]) continue;
+      const id = idOf.get(t);
+      const row = id ? mine.data[id] : undefined;
+      if (!row) {
+        // A failed request is not "nothing on FactSet": leave the name to be asked again.
+        if (!id || !mine.failedChunks) tried[t] = today;
+        continue;
+      }
+      const { d } = deriveName(t, row, ccyPull.data[id!], med, saved.usdCad ?? null);
+      const h = history?.names?.[t];
+      d.history = h ? { at: h.at, reads: h.reads } : null;
+      names[t] = d;
+      added++;
+    }
+    await redis.set(SIGNAL_FUNDAMENTALS_KEY, JSON.stringify({ ...saved, names, tried }));
+    log.info(`filled ${added} of ${wanted.length} new names`);
+    return { ok: true, added };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : "failed";
+    log.warn("fill failed:", error);
+    return { ok: false, added: 0, error };
+  } finally {
+    try {
+      await (await getRedis()).expire(LOCK_KEY, 1);
+    } catch {
+      /* it expires on its own within 4 minutes */
+    }
+  }
 }

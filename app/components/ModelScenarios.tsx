@@ -1544,7 +1544,7 @@ export function ModelScenarios({ groups, alwaysOpen = false }: Props) {
                     .filter((h) => !residualTargets.includes(h.symbol))
                     .map((h) => (
                       <option key={h.symbol} value={h.symbol}>
-                        {h.symbol} — {h.name}
+                        {displayTicker(h.symbol)} — {h.name}
                       </option>
                     ))}
                 </select>
@@ -1625,7 +1625,7 @@ export function ModelScenarios({ groups, alwaysOpen = false }: Props) {
                 <option value="">Choose a holding…</option>
                 {baseHoldings.map((h) => (
                   <option key={h.symbol} value={h.symbol}>
-                    {h.symbol} — {h.name}
+                    {displayTicker(h.symbol)} — {h.name}
                   </option>
                 ))}
               </select>

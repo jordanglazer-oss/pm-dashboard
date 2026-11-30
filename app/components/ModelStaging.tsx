@@ -30,6 +30,7 @@ import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { parseFillCsv } from "@/app/lib/fill-csv";
 import type { BookPlan } from "@/app/lib/staged-rebalance";
 import { ZERO_SCORES, type InstrumentType, type Stock } from "@/app/lib/types";
+import { displayTicker } from "@/app/lib/ticker";
 
 /**
  * Model staging — upload the target model as a screenshot, review what it
@@ -472,7 +473,7 @@ export function ModelStaging() {
               <tbody>
                 {draft.parsed.map((r, i) => (
                   <tr key={`${r.symbol}-${i}`}>
-                    <td className="pl-3.5">{r.name}</td><td className="font-mono">{r.symbol}</td><td>{r.currency}</td>
+                    <td className="pl-3.5">{r.name}</td><td className="font-mono">{displayTicker(r.symbol)}</td><td>{r.currency}</td>
                     <td>{CLASS_LABELS[r.assetClass]}</td><td>{r.kind}</td>
                     <td className="text-right tabular-nums">{r.classPct ?? "—"}</td><td className="text-right tabular-nums">{r.portfolioPct ?? "—"}</td>
                   </tr>
@@ -811,7 +812,7 @@ function ModelDiffPanel({
                           <span className={r.kind === "remove" ? "line-through" : ""}>{r.name}</span>
                           {r.kind !== "same" && <span className={`ml-1.5 rounded px-1 text-[10.5px] ${chip}`}>{r.kind === "add" ? "new" : r.kind === "remove" ? "removed" : "changed"}</span>}
                         </td>
-                        <td className="font-mono">{r.symbol}</td>
+                        <td className="font-mono">{displayTicker(r.symbol)}</td>
                         <td>{r.currency}</td>
                         {buckets && (
                           <td>
@@ -1162,7 +1163,7 @@ function StagedRebalancePanel({
                 {plan.symbols.filter((s) => s.traded).sort((a, b) => Number(a.isMF) - Number(b.isMF) || a.symbol.localeCompare(b.symbol)).map((s) => (
                   <tr key={s.symbol}>
                     <td className="pl-3.5">{s.name}</td>
-                    <td className="font-mono">{s.symbol}</td>
+                    <td className="font-mono">{displayTicker(s.symbol)}</td>
                     <td className="text-right tabular-nums">{fmt(s.sizingClose?.price ?? null, 4)}</td>
                     <td className="text-right tabular-nums">{fmt(s.asOfClose, 4)}</td>
                     <td className={`text-right tabular-nums ${s.netUnits > 0 ? "text-pos" : s.netUnits < 0 ? "text-neg" : "text-ink-3"}`}>{s.netUnits > 0 ? "+" : ""}{fmt(s.netUnits, 4)}</td>
@@ -1207,7 +1208,7 @@ function StagedRebalancePanel({
                     <tbody>
                       {b.rows.map((r) => (
                         <tr key={r.symbol}>
-                          <td className="pl-3 font-mono">{r.symbol}{r.exit && <span className="ml-1 text-[10.5px] text-neg">exit</span>}</td>
+                          <td className="pl-3 font-mono">{displayTicker(r.symbol)}{r.exit && <span className="ml-1 text-[10.5px] text-neg">exit</span>}</td>
                           <td className="text-right tabular-nums">{(r.modelPct * 100).toFixed(2)}%</td>
                           <td className="text-right tabular-nums">{fmt(r.unitsBefore, 4)}</td>
                           <td className="text-right tabular-nums">{fmt(r.unitsAfter, 4)}</td>

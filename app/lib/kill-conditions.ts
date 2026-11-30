@@ -424,7 +424,7 @@ export const KILL_TEMPLATES: {
 }[] = [
   { kind: "metric", label: "Reported metric", describe: () => "A reported figure vs a threshold (set via Draft with AI)" },
   { kind: "sia_floor", label: "SIA percentile floor", defaultThreshold: 50, describe: (t) => `SIA relative-strength percentile stays ≥ ${t ?? 50}` },
-  { kind: "equate_rank", label: "Equate rank", defaultThreshold: 60, describe: (t) => `RBC Equate rank stays ≤ ${t ?? 60} (top decile list)` },
+  { kind: "equate_rank", label: "RBC Equate rank", defaultThreshold: 60, describe: (t) => `RBC Equate rank stays ≤ ${t ?? 60} (top decile list)` },
   { kind: "marketedge", label: "MarketEdge", describe: () => "MarketEdge opinion does not flip to Avoid" },
   { kind: "score_floor", label: "Score floor", defaultThreshold: 22, describe: (t) => `Composite stays ≥ ${t ?? 22}` },
   { kind: "score_decay", label: "Score decay", defaultThreshold: 5, describe: (t) => `Composite does not drop ≥ ${t ?? 5} pts over ~45d` },
@@ -560,12 +560,12 @@ export function checkCondition(c: KillCondition, s: KillSignals): KillCheck {
     }
     case "equate_rank": {
       const th = c.threshold ?? 60;
-      if (s.equateRank === undefined) return { condition: c, status: "unknown", reading: "no Equate sheet on file" };
-      if (s.equateRank === null) return { condition: c, status: "tripped", reading: "dropped out of the Equate top-decile list" };
+      if (s.equateRank === undefined) return { condition: c, status: "unknown", reading: "no RBC Equate sheet on file" };
+      if (s.equateRank === null) return { condition: c, status: "tripped", reading: "dropped out of the RBC Equate top-decile list" };
       return {
         condition: c,
         status: s.equateRank <= th ? "ok" : "tripped",
-        reading: `Equate rank ${s.equateRank}`,
+        reading: `RBC Equate rank ${s.equateRank}`,
       };
     }
     case "marketedge": {

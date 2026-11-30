@@ -240,7 +240,7 @@ function LeadershipTable({ title, rows }: { title: string; rows: LeadershipRow[]
           {sorted.map((r) => (
             <tr key={r.symbol}>
               <td className="min-w-0 break-words pl-3.5 text-ink-2">
-                {r.label} <span className="font-mono text-[11px] text-ink-3">{r.symbol}</span>
+                {r.label} <span className="font-mono text-[11px] text-ink-3">{displayTicker(r.symbol)}</span>
               </td>
               {cell(r, "r1w")}
               {cell(r, "r1m")}

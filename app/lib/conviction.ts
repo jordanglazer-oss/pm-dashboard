@@ -260,7 +260,7 @@ export function computeConviction(input: ComputeConvictionInput): ConvictionEntr
     const qr = rankByKey.get(entry.key);
     if (qr && qr.decile <= 1) {
       signals.push({
-        label: qr.rank <= 25 ? `Equate rank #${qr.rank}` : `Equate top decile (#${qr.rank})`,
+        label: qr.rank <= 25 ? `RBC Equate rank #${qr.rank}` : `RBC Equate top decile (#${qr.rank})`,
         points: qr.rank <= 25 ? 2 : 1,
         kind: "quant",
       });

@@ -17,6 +17,7 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import { useStocks } from "@/app/lib/StockContext";
+import { displayTicker } from "@/app/lib/ticker";
 
 type Config = { id: string; label: string; anchor: "on" | "off"; thinking: "on" | "off" };
 const CONFIGS: Config[] = [
@@ -189,7 +190,7 @@ export default function ScoreTestPage() {
                 <tbody>
                   {runs.map((r, i) => (
                     <tr key={i} className="border-b border-line">
-                      <td className="py-1 pr-2">{r.config}</td><td className="px-2">{r.ticker}</td><td className="px-2">{r.run}</td>
+                      <td className="py-1 pr-2">{r.config}</td><td className="px-2">{displayTicker(r.ticker)}</td><td className="px-2">{r.run}</td>
                       <td className="px-2 tabular-nums">{r.scores ? total(r.scores) : "—"}</td>
                       {AI_KEYS.map((k) => <td key={k} className="px-1 tabular-nums">{r.scores?.[k] ?? "—"}</td>)}
                       <td className="px-2 text-neg">{r.error ?? ""}</td>

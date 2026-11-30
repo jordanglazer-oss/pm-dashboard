@@ -36,7 +36,7 @@ export const SECTIONS: Section[] = [
   { id: "main", label: "Main screen", options: MAIN_OPTIONS, what: "The one page with what matters: performance, buy-zone alerts, key market facts, this week." },
   { id: "market", label: "Market facts", options: MARKET_OPTIONS, what: "Replaces the risk-on / risk-off call with the facts behind it, each with a date and a source." },
   { id: "manual-inputs", label: "Manual inputs", options: [], what: "One two-minute screen for the numbers typed in by hand, with who updated each and when.", writes: "Saves the numbers you type" },
-  { id: "watch", label: "Watch list", options: WATCH_OPTIONS, what: "Target buy prices typed straight into the table; yellow and green zones.", writes: "Saves the target price you type" },
+  { id: "watch", label: "Watchlist", options: WATCH_OPTIONS, what: "Target buy prices typed straight into the table; yellow and green zones.", writes: "Saves the target price you type" },
   { id: "stock", label: "Stock page", options: STOCK_OPTIONS, what: "The essentials first; the other fifteen-odd tiles open on request." },
   { id: "portfolio", label: "Portfolio", options: PORTFOLIO_OPTIONS, what: "Models vs Positioning: merged into one table, or two clearly labelled tabs." },
   { id: "performance", label: "Performance", options: PERF_OPTIONS, what: "Models and indices over any period; medium versions add every period side by side and where returns came from." },
@@ -81,7 +81,7 @@ function Index() {
             "Same data as today, shown more simply: the most important things visible, the rest behind a \"Show …\" line.",
             "Facts only on these pages: no risk-on / risk-off label, no AI calls. Every number shows its date and source.",
             "Nothing has been removed. Every current screen is still in the menu, exactly as it was.",
-            <>Two pages save what you type (watch list target prices, manual inputs). <Tag kind="yellow">These save for real</Tag> Everything else is view-only.</>,
+            <>Two pages save what you type (watchlist target prices, manual inputs). <Tag kind="yellow">These save for real</Tag> Everything else is view-only.</>,
           ]}
         />
       </Card>

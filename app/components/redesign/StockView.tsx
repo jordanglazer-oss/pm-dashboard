@@ -110,7 +110,7 @@ function ThesisBlock({ stock }: { stock: ScoredStock }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {t?.aiDrafted ? <Tag kind="yellow" title="This thesis started from an AI draft">Started as an AI draft</Tag> : t?.why ? <Tag kind="green">Written by the team</Tag> : <Tag>Watch list note</Tag>}
+        {t?.aiDrafted ? <Tag kind="yellow" title="This thesis started from an AI draft">Started as an AI draft</Tag> : t?.why ? <Tag kind="green">Written by the team</Tag> : <Tag>Watchlist note</Tag>}
         {t?.updatedAt && <AsOf at={t.updatedAt} source="thesis on file" />}
       </div>
       <p className="max-w-[80ch] whitespace-pre-line text-[15.5px] leading-relaxed">{t?.why || watchWhy}</p>
@@ -230,7 +230,7 @@ function Picker({ opt, current }: { opt: string; current?: string }) {
             key={s.ticker}
             href={`/redesign/stock/${opt}/${encodeURIComponent(s.ticker.toLowerCase())}`}
             className={`inline-flex h-9 items-center rounded-control border px-3 text-[14px] font-semibold ${current && s.ticker.toLowerCase() === current.toLowerCase() ? "border-accent bg-accent !text-white" : held ? "border-line bg-surface !text-ink hover:bg-surface-hover" : "border-line-soft bg-surface-2 !text-ink-2 hover:bg-surface-hover"}`}
-            title={`${s.name}${held ? "" : " · watch list"}`}
+            title={`${s.name}${held ? "" : " · watchlist"}`}
           >
             {displayTicker(s.ticker)}
           </Link>
@@ -252,7 +252,7 @@ function Header({ stock, dayChange, showScore = false }: { stock: ScoredStock; d
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-[30px] font-bold leading-none tracking-tight">{displayTicker(stock.ticker)}</span>
-            <Tag kind={stock.bucket === "Portfolio" ? "blue" : "neutral"}>{stock.bucket === "Portfolio" ? "We own it" : "Watch list"}</Tag>
+            <Tag kind={stock.bucket === "Portfolio" ? "blue" : "neutral"}>{stock.bucket === "Portfolio" ? "We own it" : "Watchlist"}</Tag>
             {z && z !== "unset" && <ZoneTag z={z} />}
           </div>
           <div className="mt-1 text-[16px] text-ink-2">{stock.name}{stock.sector ? ` · ${stock.sector}` : ""}</div>
@@ -300,7 +300,7 @@ export default function StockView({ opt, ticker }: { opt: string; ticker?: strin
         <Card><Empty>Loading…</Empty></Card>
       ) : !stock ? (
         <>
-          <Card><Empty>{decodeURIComponent(ticker).toUpperCase()} is not in the portfolio or on the watch list.</Empty></Card>
+          <Card><Empty>{decodeURIComponent(ticker).toUpperCase()} is not in the portfolio or on the watchlist.</Empty></Card>
           <Picker opt={opt} />
         </>
       ) : (

@@ -166,8 +166,8 @@ export function SuggestedWatchlist({ onCountChange }: { onCountChange?: (n: numb
       </div>
 
       <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft px-3.5 py-1.5 text-[11.5px] text-ink-3">
-        <span>Equate rank + SIA relative-strength improvers, weighted by confluence. The research-list funnel is the Suggested tab.</span>
-        {!store.generatedAt && <span className="text-ink-2">Run a refresh to assemble candidates from the Equate + SIA exports.</span>}
+        <span>RBC Equate rank + SIA relative-strength improvers, weighted by confluence. The research-list funnel is the Suggested tab.</span>
+        {!store.generatedAt && <span className="text-ink-2">Run a refresh to assemble candidates from the RBC Equate + SIA exports.</span>}
       </div>
 
       {loading ? (
@@ -176,7 +176,7 @@ export function SuggestedWatchlist({ onCountChange }: { onCountChange?: (n: numb
         <EmptyState
           glyph={<AppIcon name="trend" size={16} />}
           title={showFallen ? "Nothing has fallen off yet" : "No candidates yet"}
-          body={showFallen ? undefined : "Forward the Equate and SIA files, then hit Refresh."}
+          body={showFallen ? undefined : "Forward the RBC Equate and SIA files, then hit Refresh."}
         />
       ) : (
         <div className="overflow-x-auto">

@@ -6,6 +6,7 @@ import type { RangeAttributionResponse } from "@/app/lib/range-attribution-load"
 import type { HoldingContribution, Sleeve } from "@/app/lib/range-attribution";
 import { SiaLogControls } from "@/app/components/SiaLogControls";
 import { Explain } from "@/app/components/Explain";
+import { displayTicker } from "@/app/lib/ticker";
 
 /**
  * Contribution by holding (Nov 2026) — what added and what detracted over ANY
@@ -62,7 +63,7 @@ function MoverList({ title, rows, empty }: { title: string; rows: HoldingContrib
           {rows.map((r) => (
             <li key={r.symbol} className="flex items-baseline justify-between gap-3 text-[13px]">
               <span className="min-w-0 truncate">
-                <span className="font-medium">{r.symbol}</span>
+                <span className="font-medium">{displayTicker(r.symbol)}</span>
                 <span className="text-ink-3"> · {SLEEVE_LABEL[r.sleeve]}{r.status === "closed" ? " · sold" : ""}</span>
               </span>
               <span className="shrink-0 tabular-nums">
@@ -261,7 +262,7 @@ export function ContributionView({ data, loading, onSourceChanged }: { data: Ran
                   {view.rows.map((r) => (
                     <tr key={r.symbol}>
                       <td className="pl-3.5">
-                        <span className="font-medium">{r.symbol}</span>
+                        <span className="font-medium">{displayTicker(r.symbol)}</span>
                         {r.name ? <span className="text-[11.5px] text-ink-3"> · {r.name}</span> : null}
                         {r.notes.length > 0 && <div className="text-[11px] text-warn">Assumption: {r.notes.join("; ")}</div>}
                       </td>

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { CollapsibleSection } from "@/app/components/CollapsibleSection";
 import type { ModelVersionMeta } from "@/app/lib/model-versions";
+import { displayTicker } from "@/app/lib/ticker";
 
 /* Versions of the models — every commit and restore snapshots the models first,
  * so any of them can be put back. Restore shows what would change, needs the
@@ -77,7 +78,7 @@ export function ModelVersions({ onRestored }: { onRestored?: () => Promise<void>
                           <div className="text-ink-2">{diff.length === 0 ? "Identical to today's models." : `Restoring this version changes ${diff.length} weight${diff.length === 1 ? "" : "s"}:`}</div>
                           {diff.length > 0 && (
                             <div className="grid gap-x-6 gap-y-0.5 font-mono tabular-nums text-ink-2 md:grid-cols-3">
-                              {diff.slice(0, 60).map((d) => <div key={`${d.groupId}-${d.symbol}`}>{d.groupId} · {d.symbol} {pct(d.before)} → {pct(d.after)}</div>)}
+                              {diff.slice(0, 60).map((d) => <div key={`${d.groupId}-${d.symbol}`}>{d.groupId} · {displayTicker(d.symbol)} {pct(d.before)} → {pct(d.after)}</div>)}
                               {diff.length > 60 && <div className="text-ink-3">…and {diff.length - 60} more</div>}
                             </div>
                           )}

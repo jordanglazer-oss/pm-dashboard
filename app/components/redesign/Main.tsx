@@ -2,7 +2,7 @@
 
 /**
  * Redesign › Main screen — the one page with what matters:
- *   performance (models + indices, any period) · watch list names in a
+ *   performance (models + indices, any period) · watchlist names in a
  *   yellow / green zone · key market facts with dates · what is on the
  *   calendar this week · a warning when a hand-entered number is stale.
  *
@@ -42,7 +42,7 @@ export const MAIN_OPTIONS: OptionDef[] = [
 
 function ZoneAlerts({ rows, at }: { rows: WatchRow[]; at: string | null }) {
   const hit = rows.filter((r) => zoneOf(r) === "green" || zoneOf(r) === "yellow");
-  if (!hit.length) return <Empty>No watch list names are in a buy zone.</Empty>;
+  if (!hit.length) return <Empty>No watchlist names are in a buy zone.</Empty>;
   return (
     <div className="flex flex-col">
       {hit.map((r) => (
@@ -133,7 +133,7 @@ const factsLink = (
 );
 const watchLink = (
   <Link href="/redesign/watch/a" className="font-semibold !text-accent underline">
-    Watch list
+    Watchlist
   </Link>
 );
 

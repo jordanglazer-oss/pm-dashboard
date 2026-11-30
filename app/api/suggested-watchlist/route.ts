@@ -124,7 +124,7 @@ async function improvingFn(): Promise<(row: RankedRow) => string[]> {
     if (drift && drift.delta >= SIA_IMPROVE_PTS) out.push(`SIA percentile ${drift.from}→${drift.to}`);
     const m = moversByRoot.get(row.key);
     if (m && !m.fallenOffAt && m.previousScore != null && m.score > m.previousScore) {
-      const srcs = Object.keys(m.sources).map((s) => s.replace("rbc-equate-", "Equate ").toUpperCase()).join("/");
+      const srcs = Object.keys(m.sources).map((s) => s.replace("rbc-equate-", "RBC Equate ").toUpperCase()).join("/");
       out.push(`Movers ${m.previousScore}→${m.score} (${srcs})`);
     }
     return out;

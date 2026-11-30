@@ -8,7 +8,7 @@
  * saves nothing until confirmed; a new report replaces the one on file (the
  * earlier ones are kept as history in pm:fund-reports).
  *
- * READ-ONLY apart from that upload. Funds on the manager watch list that we
+ * READ-ONLY apart from that upload. Funds on the manager watchlist that we
  * do not hold are not listed here: a report can only be filed onto a fund the
  * dashboard tracks.
  */

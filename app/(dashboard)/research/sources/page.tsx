@@ -597,8 +597,8 @@ const RAIL_GROUPS: { label: string; items: { key: string; label: string }[] }[] 
     { key: "research.rbcSmall", label: "RBC Cdn Small Cap" },
   ] },
   { label: "Reference", items: [
-    { key: "research.equateCad", label: "Equate CAD" },
-    { key: "research.equateUsd", label: "Equate USD" },
+    { key: "research.equateCad", label: "RBC Equate CAD" },
+    { key: "research.equateUsd", label: "RBC Equate USD" },
     { key: "research.quickRef", label: "Quick reference" },
   ] },
 ];
@@ -628,8 +628,8 @@ const TICKER_LISTS: { key: keyof ResearchState; label: string; railKey: string; 
   { key: "rbccmFew", label: "RBC CM FEW", railKey: "research.few", canadian: true },
   { key: "veritasVList", label: "Veritas V-List", railKey: "research.veritas", canadian: true },
   { key: "rbcCadSmallCap", label: "RBC Cdn Small Cap", railKey: "research.rbcSmall", canadian: true },
-  { key: "equateCad", label: "Equate CAD", railKey: "research.equateCad", canadian: true },
-  { key: "equateUsd", label: "Equate USD", railKey: "research.equateUsd" },
+  { key: "equateCad", label: "RBC Equate CAD", railKey: "research.equateCad", canadian: true },
+  { key: "equateUsd", label: "RBC Equate USD", railKey: "research.equateUsd" },
 ];
 
 type SuspectTicker = {

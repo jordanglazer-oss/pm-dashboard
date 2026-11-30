@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Redesign › Watch list. "I'd buy this at $X", set in advance, so the alert
+ * Redesign › Watchlist. "I'd buy this at $X", set in advance, so the alert
  * does the remembering.
  *
  *  - Target buy price is edited INLINE in the table by anyone.
@@ -23,7 +23,7 @@ import { usePrices } from "./data";
 import { AsOf, BTN, Bullets, Card, Empty, fmtNum, fmtSigned, Figure, More, Page, Table, Tag, TD, TDN, tone, type OptionDef } from "./ui";
 
 export const WATCH_OPTIONS: OptionDef[] = [
-  { id: "a", label: "One table", blurb: "Every watch list name in one table, closest to its target first. Type a target price straight into the row." },
+  { id: "a", label: "One table", blurb: "Every watchlist name in one table, closest to its target first. Type a target price straight into the row." },
   { id: "b", label: "Zone boards", blurb: "Three boards: in the green zone, in the yellow zone, and everything else. The names that need a decision are impossible to miss." },
   { id: "c", label: "Table with the plan", level: "Medium", blurb: "The table, plus how each name has done since it was added, who added it and when, and why we would own it. The in / out of favour monitor sits underneath." },
   { id: "d", label: "One card per name", level: "Medium", blurb: "Each name gets a card: price, target, zone, why we would own it and what would make us drop it. Names in a zone come first." },
@@ -46,7 +46,7 @@ export function ZoneTag({ z }: { z: Zone }) {
   return <span className="text-[13px] text-ink-3">Above zone</span>;
 }
 
-/** Watch list rows with live prices, closest to target first; names with no target last. */
+/** Watchlist rows with live prices, closest to target first; names with no target last. */
 export function useWatch() {
   const { stocks, updateStockFields } = useStocks();
   const tickers = useMemo(() => stocks.filter((s) => s.bucket === "Watchlist").map((s) => s.ticker), [stocks]);
@@ -238,21 +238,21 @@ export default function WatchList({ opt }: { opt: string }) {
   );
 
   return (
-    <Page title="Watch list" lede="What we would buy, and the price we set in advance." right={<Link href="/watchlist" className={BTN}>Current watchlist page</Link>}>
+    <Page title="Watchlist" lede="What we would buy, and the price we set in advance." right={<Link href="/watchlist" className={BTN}>Current watchlist page</Link>}>
       <Card>
         <div className="grid grid-cols-2 gap-5 md:grid-cols-4">
           <Figure label="Green zone" value={green.length} valueClass={green.length ? "text-pos" : ""} sub="at or below target" />
           <Figure label="Yellow zone" value={yellow.length} valueClass={yellow.length ? "text-warn" : ""} sub={`within ${YELLOW_PCT}% of target`} />
-          <Figure label="On the watch list" value={rows.length} sub={`${rows.length - unset} with a target`} />
+          <Figure label="On the watchlist" value={rows.length} sub={`${rows.length - unset} with a target`} />
           <Figure label="No target yet" value={unset} sub="type one in the table" />
         </div>
       </Card>
 
       {rows.length === 0 ? (
-        <Card><Empty>Nothing on the watch list.</Empty></Card>
+        <Card><Empty>Nothing on the watchlist.</Empty></Card>
       ) : opt === "c" ? (
         <>
-          <Card title="Watch list" sub={<AsOf at={at} source="Yahoo Finance prices, each stock's own currency" />} pad={false}>
+          <Card title="Watchlist" sub={<AsOf at={at} source="Yahoo Finance prices, each stock's own currency" />} pad={false}>
             <Table head={HEAD_PLAN} minWidth={1080}>
               {rows.map((r) => <PlanRow key={r.ticker} r={r} onSave={(v) => setTarget(r, v)} />)}
             </Table>
@@ -272,13 +272,13 @@ export default function WatchList({ opt }: { opt: string }) {
             {yellow.length ? table(yellow) : <div className="px-5"><Empty>No names close to target.</Empty></div>}
           </Card>
           <Card title="Everything else" sub={`${rest.length} names`} pad={false}>
-            <More prefKey="redesign.watch.rest" label="the rest of the watch list" count={rest.length} defaultOpen>
+            <More prefKey="redesign.watch.rest" label="the rest of the watchlist" count={rest.length} defaultOpen>
               <div className="-mx-5">{table(rest)}</div>
             </More>
           </Card>
         </>
       ) : (
-        <Card title="Watch list" sub={<AsOf at={at} source="Yahoo Finance prices, each stock's own currency" />} pad={false}>
+        <Card title="Watchlist" sub={<AsOf at={at} source="Yahoo Finance prices, each stock's own currency" />} pad={false}>
           {table(rows)}
         </Card>
       )}

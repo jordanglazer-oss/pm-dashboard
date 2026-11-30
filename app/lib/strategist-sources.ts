@@ -42,7 +42,7 @@ export type StrategistSource = {
 
 export const STRATEGIST_SOURCES: StrategistSource[] = [
   // ── Strategists ──
-  { id: "lee", name: "Tom Lee", firm: "Fundstrat", group: "strategists", region: "us", match: { firm: "Fundstrat", author: "tom\\s+lee|\\blee\\b" }, fundstrat: "lee", subject: "Strategist Lee (the daily note, pasted in)" },
+  { id: "lee", name: "Tom Lee", firm: "Fundstrat", group: "strategists", region: "us", match: { firm: "Fundstrat", author: "tom\\s+lee|\\blee\\b" }, fundstrat: "lee", subject: "Lee (forward the daily note)" },
   { id: "cembalest", name: "Michael Cembalest", firm: "J.P. Morgan · Eye on the Market", group: "strategists", region: "us", match: { firm: "JPM", author: "cembalest", title: "cembalest|eye on the market" }, subject: "Strategy: JPM – Eye on the Market" },
   { id: "lakos-bujas", name: "Dubravko Lakos-Bujas", firm: "J.P. Morgan · US Equity Strategy", group: "strategists", region: "us", match: { firm: "JPM", author: "lakos", title: "us equity strategy|equity outlook|lakos" }, subject: "Strategy: JPM – US Equity Strategy" },
   { id: "calvasina", name: "Lori Calvasina", firm: "RBC Capital Markets · The Pulse of the Market", group: "strategists", region: "us", match: { firm: "RBC", author: "calvasina", title: "pulse of the market|calvasina" }, subject: "Strategy: RBC – The Pulse of the Market" },
@@ -54,7 +54,7 @@ export const STRATEGIST_SOURCES: StrategistSource[] = [
   { id: "sia-action", name: "SIA equity action call", firm: "SIA Charts", group: "strategists", region: "us", match: { title: "SIA.*equity action" }, pending: "no report on file yet", subject: "Strategy: Other – SIA – Equity Action Call" },
   { id: "rbc-fx", name: "RBC FX forecast", firm: "RBC · Currency Outlook", group: "strategists", region: "canada", match: { firm: "RBC", kind: "fx" }, subject: "FX: RBC – …" },
   // ── Technicals ──
-  { id: "newton", name: "Mark Newton", firm: "Fundstrat", group: "technicals", region: "us", match: { firm: "Fundstrat", author: "newton" }, fundstrat: "newton", subject: "Strategist Newton (the daily note, pasted in)" },
+  { id: "newton", name: "Mark Newton", firm: "Fundstrat", group: "technicals", region: "us", match: { firm: "Fundstrat", author: "newton" }, fundstrat: "newton", subject: "Newton (forward the daily note)" },
   // RBC technical reports that are not the Portfolio Advisory Group's (those have their own card under Strategists).
   { id: "sluymer", name: "Robert Sluymer", firm: "RBC Capital Markets · Technical strategy", group: "technicals", region: "us", match: { firm: "RBC", kind: "technical" }, subject: "Technical: RBC – Sluymer" },
 ];

@@ -275,7 +275,7 @@ export default function ReviewPage() {
       {((recon && (recon.capBreaches.length > 0 || recon.coreDecided.length > 0)) || commitMsg) && (
         <div className="rounded-card border border-warn-border bg-warn-soft px-3 py-2 text-[12px] text-warn">
           {recon && recon.coreDecided.length > 0 && <div>Core holdings carry a decision — Core is never decided (it absorbs the residual). Undo: {recon.coreDecided.join(", ")}</div>}
-          {recon?.capBreaches.map((c) => <div key={c.symbol}>{c.symbol} target {pct(c.targetInClass * eqAlloc)} breaches the {pct(MAX_STOCK_PORTFOLIO_WEIGHT, 0)}-of-portfolio stock cap ({pct(c.capInClass * eqAlloc)} in this profile).</div>)}
+          {recon?.capBreaches.map((c) => <div key={c.symbol}>{displayTicker(c.symbol)} target {pct(c.targetInClass * eqAlloc)} breaches the {pct(MAX_STOCK_PORTFOLIO_WEIGHT, 0)}-of-portfolio stock cap ({pct(c.capInClass * eqAlloc)} in this profile).</div>)}
           {commitMsg && <div>{commitMsg}</div>}
         </div>
       )}
@@ -396,7 +396,7 @@ export default function ReviewPage() {
             {diff.map((g) => (
               <div key={g.id} className="text-[11.5px]">
                 <div className="font-medium text-ink">{g.name} <span className="font-normal text-ink-3">· {g.changes.length} change{g.changes.length === 1 ? "" : "s"}</span></div>
-                {g.changes.map((c) => <div key={c.symbol} className="font-mono tabular-nums text-ink-2">{c.symbol} {pct(c.before)} → {pct(c.after)}</div>)}
+                {g.changes.map((c) => <div key={c.symbol} className="font-mono tabular-nums text-ink-2">{displayTicker(c.symbol)} {pct(c.before)} → {pct(c.after)}</div>)}
                 {g.changes.length === 0 && <div className="text-ink-faint">no change</div>}
               </div>
             ))}

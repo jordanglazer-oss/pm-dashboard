@@ -116,6 +116,8 @@ export type SignalFundamentals = {
   usdCad?: number | null;
   /** How many names have a 5-year history on file, of how many. */
   historyCoverage?: { done: number; of: number };
+  /** Names asked of FactSet that returned nothing, with the Eastern day they were last tried (not asked again that day). */
+  tried?: Record<string, string>;
   error?: string;
   /** Set by the route: a rebuild for today is running; ask again shortly. */
   refreshing?: boolean;

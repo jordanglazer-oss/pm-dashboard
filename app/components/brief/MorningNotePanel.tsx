@@ -7,6 +7,7 @@ import { noteToText, snapshotText, talkingPointsText, type EarningsDate, type Mo
 import { AppIcon } from "../AppIcon";
 import { Skeleton } from "../Skeleton";
 import { timeAgo } from "./summary-ui";
+import { displayTicker } from "@/app/lib/ticker";
 
 /**
  * Morning note — the pre-open read at the top of the Brief (Nov 2026).
@@ -49,7 +50,7 @@ function Earn({ rows }: { rows: EarningsDate[] }) {
     <div className="flex flex-wrap gap-1.5">
       {rows.map((e) => (
         <span key={`${e.ticker}-${e.date}`} title={e.name} className={`inline-flex items-center gap-1.5 rounded-pill border px-2.5 py-0.5 text-[11.5px] ${e.held ? "border-accent-border bg-accent-soft" : "border-line bg-surface-2"}`}>
-          <span className={`font-mono font-semibold ${e.held ? "text-accent" : "text-ink-2"}`}>{e.ticker}</span>
+          <span className={`font-mono font-semibold ${e.held ? "text-accent" : "text-ink-2"}`}>{displayTicker(e.ticker)}</span>
           <span className="text-ink-3">{e.held ? "held" : "watchlist"} · {longDate(e.date)}</span>
         </span>
       ))}
@@ -103,7 +104,7 @@ function Body({ n }: { n: MorningNote }) {
           <ul className="m-0 mb-2 flex list-none flex-col gap-1.5 p-0">
             {n.earningsReported.map((e) => (
               <li key={e.ticker} className="text-[13px] leading-[1.5] text-ink-2">
-                <span className="font-mono font-semibold text-ink">{e.ticker}</span>
+                <span className="font-mono font-semibold text-ink">{displayTicker(e.ticker)}</span>
                 {e.held && <span className="ml-1.5 text-[11px] font-semibold text-accent">held</span>} <span>{e.summary}</span>
                 {e.reaction && <span className="text-ink-3"> Reaction: {e.reaction}</span>}
                 {e.sources.map((s) => (
