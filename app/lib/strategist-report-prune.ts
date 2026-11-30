@@ -1,0 +1,101 @@
+/**
+ * Keep emailed strategist / technical / currency reports for RETENTION_DAYS
+ * (90, the PM's call 2026-11-29) and no longer — so neither the database nor
+ * file storage grows without limit.
+ *
+ * Run once a night from the backup job, AFTER the backup is written:
+ *   1. FILES (Vercel Blob, `strategist-reports/…`): the report text (.txt) and
+ *      the kept PDF (.pdf) older than the window are deleted.
+ *   2. RECORDS (Redis `pm:strategist-report:<id>`): new reports already expire
+ *      at filing; a record filed under the earlier one-year rule has its
+ *      expiry SHORTENED to the window (EXPIRE only — never DEL, never a write
+ *      to the record itself).
+ *
+ * The Fundstrat daily notes (Newton / Lee, ids ending -fundstrat-newton|lee)
+ * are NOT touched: tiny text, kept for a year as before.
+ * Best-effort: never throws, never fails the backup.
+ */
+
+import { list, del } from "@vercel/blob";
+import { blobConfigured } from "./blob-store";
+import { getRedis } from "./redis";
+import { REPORT_KEY_PREFIX, RETENTION_DAYS } from "./strategist-reports";
+import { createLogger } from "./logger";
+
+const log = createLogger("Strategist-report-prune");
+const DAY = 86_400_000;
+const PREFIX = "strategist-reports/";
+
+/** A Fundstrat daily note's file or id — kept on its own, longer schedule. */
+export const isFundstratNote = (pathnameOrId: string) => /-fundstrat-(newton|lee)(\.txt)?$/.test(pathnameOrId);
+
+/** PURE: should this stored file go? Only files under the reports folder, past the window, and not a Fundstrat note. */
+export function fileIsStale(pathname: string, uploadedAtMs: number, nowMs: number, days = RETENTION_DAYS): boolean {
+  if (!pathname.startsWith(PREFIX) || isFundstratNote(pathname)) return false;
+  return Number.isFinite(uploadedAtMs) && nowMs - uploadedAtMs > days * DAY;
+}
+
+/** PURE: seconds an emailed report's record should still live, from when it was received. Null = leave it alone. */
+export function remainingSeconds(report: { source?: string; receivedAt?: string }, nowMs: number, days = RETENTION_DAYS): number | null {
+  if (report.source === "note") return null;
+  const at = Date.parse(report.receivedAt ?? "");
+  if (!Number.isFinite(at)) return null;
+  return Math.max(60, Math.ceil((at + (days + 1) * DAY - nowMs) / 1000));
+}
+
+export async function pruneStrategistReports(now = Date.now()): Promise<{ filesDeleted: number; recordsShortened: number }> {
+  let filesDeleted = 0;
+  let recordsShortened = 0;
+  try {
+    if (blobConfigured()) {
+      const token = process.env.BLOB_READ_WRITE_TOKEN;
+      let cursor: string | undefined;
+      do {
+        const res = await list({ prefix: PREFIX, cursor, token });
+        for (const b of res.blobs) {
+          const at = b.uploadedAt instanceof Date ? b.uploadedAt.getTime() : Date.parse(String(b.uploadedAt));
+          if (!fileIsStale(b.pathname, at, now)) continue;
+          try {
+            await del(b.url, { token });
+            filesDeleted++;
+          } catch {
+            /* best-effort */
+          }
+        }
+        cursor = res.hasMore ? res.cursor : undefined;
+      } while (cursor);
+    }
+  } catch (e) {
+    log.warn("file prune failed:", e);
+  }
+  try {
+    const redis = await getRedis();
+    const keys: string[] = [];
+    for await (const k of redis.scanIterator({ MATCH: `${REPORT_KEY_PREFIX}*`, COUNT: 200 })) {
+      if (Array.isArray(k)) keys.push(...k);
+      else keys.push(k);
+    }
+    for (const key of keys) {
+      if (isFundstratNote(key)) continue;
+      const raw = await redis.get(key);
+      if (!raw) continue;
+      let want: number | null = null;
+      try {
+        want = remainingSeconds(JSON.parse(raw) as { source?: string; receivedAt?: string }, now);
+      } catch {
+        continue; // an unreadable record is left alone
+      }
+      if (want == null) continue;
+      const ttl = await redis.ttl(key);
+      // Only ever SHORTEN an expiry (or set one where there is none).
+      if (ttl === -1 || ttl > want + 3600) {
+        await redis.expire(key, want);
+        recordsShortened++;
+      }
+    }
+  } catch (e) {
+    log.warn("record expiry failed:", e);
+  }
+  if (filesDeleted || recordsShortened) log.info(`${filesDeleted} files deleted, ${recordsShortened} records set to expire`);
+  return { filesDeleted, recordsShortened };
+}

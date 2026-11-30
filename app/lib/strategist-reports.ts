@@ -19,7 +19,7 @@
  *                               Blob is not configured the text is kept on the
  *                               record itself, capped.
  *
- * RETENTION: one year, by Redis key expiry (RETENTION_DAYS). Nothing here
+ * RETENTION: 90 days for emailed reports (RETENTION_DAYS), one year for the Fundstrat daily notes, by Redis key expiry. Nothing here
  * deletes a key. A report is written ONCE (SET NX on a content-derived id), so
  * a re-forward of the same document is recognised and skipped.
  *
@@ -44,8 +44,12 @@ import { AgentGatewayError, agentCall, parseAgentJson } from "./agents/gateway";
 const log = createLogger("Strategist-reports");
 
 export const REPORT_KEY_PREFIX = "pm:strategist-report:";
-export const RETENTION_DAYS = 365;
+/** Emailed / uploaded reports are kept this long (the PM's call, 2026-11-29; one year before). Files are pruned nightly (strategist-report-prune.ts). */
+export const RETENTION_DAYS = 90;
 const TTL_SECONDS = (RETENTION_DAYS + 1) * 24 * 60 * 60;
+/** The Fundstrat daily notes (Newton / Lee): tiny text, kept a year as before. */
+export const NOTE_RETENTION_DAYS = 365;
+const NOTE_TTL_SECONDS = (NOTE_RETENTION_DAYS + 1) * 24 * 60 * 60;
 /** Text kept on the record when Blob is unavailable (local dev). */
 const INLINE_TEXT_CAP = 40_000;
 /** Text sent to the model. Bank reports end in pages of disclosures. */
@@ -487,7 +491,7 @@ export async function archiveFundstratNote(strategist: "newton" | "lee", date: s
       chars: t.length,
       ...stored,
     };
-    await (await getRedis()).set(`${REPORT_KEY_PREFIX}${id}`, JSON.stringify(report), { EX: TTL_SECONDS });
+    await (await getRedis()).set(`${REPORT_KEY_PREFIX}${id}`, JSON.stringify(report), { EX: NOTE_TTL_SECONDS });
   } catch (e) {
     log.warn("Fundstrat archive failed:", e);
   }

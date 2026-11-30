@@ -4,6 +4,7 @@ import { checkInvariants, persistInvariantResult } from "@/app/lib/redis-invaria
 import { blobConfigured } from "@/app/lib/blob-store";
 import { writeBackupBlob, pruneBackupBlobs } from "@/app/lib/backup-store";
 import { pruneStashes } from "@/app/lib/stash-prune";
+import { pruneStrategistReports } from "@/app/lib/strategist-report-prune";
 import { captureLiveHedgingSnapshot } from "@/app/lib/hedging";
 import { refreshFactsetEstimates } from "@/app/lib/estimates-refresh";
 import { refreshMarketRegime } from "@/app/lib/market-regime-refresh";
@@ -256,6 +257,11 @@ export async function GET(req: NextRequest) {
     } catch (e) {
       console.error("[backup-redis] stash prune failed (backup still ok):", e);
     }
+
+    // ── 4b2. Strategist reports older than 90 days: files deleted, records
+    //         set to expire. Best-effort; never throws. ───────────────────
+    const reportPrune = await pruneStrategistReports();
+    if (reportPrune.filesDeleted || reportPrune.recordsShortened) console.log(`[backup-redis] strategist reports: ${reportPrune.filesDeleted} files deleted, ${reportPrune.recordsShortened} records set to expire`);
 
     // ── 4c. Capture today's SPY hedging snapshot ─────────────────────
     //        Piggybacks on the one daily cron slot (Hobby tier allows only
