@@ -1,32 +1,47 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { createLogger } from "@/app/lib/logger";
-import { STALE_HOURS, buildSignalFundamentals, readSignalFundamentals } from "@/app/lib/signal-fundamentals";
+import { readSignalFundamentals, rebuildAndRecord, recentFailure, refreshRunning, takeRefreshLock } from "@/app/lib/signal-fundamentals";
+import { needsDailyRefresh } from "@/app/lib/signal-fundamentals-shared";
 
 /**
  * GET /api/signal-fundamentals[?refresh=1] — the FactSet fundamentals behind
- * the signal grid. Returns the saved copy at once; when it is older than 20
- * hours a rebuild runs after the response. `?refresh=1` rebuilds first. With
- * nothing saved it builds once. On failure the saved copy is served with
- * `error` set. Writes only the cache pm:signal-fundamentals.
+ * the signal grid.
+ *
+ * ONE BUILD A DAY. The saved copy is always returned at once. When it was not
+ * built on today's Eastern day, the FIRST request starts one rebuild after the
+ * response (a short Redis lock stops a second tab starting another) and the
+ * answer carries `refreshing: true`, so the page asks again a few seconds
+ * later and picks up today's figures without a reload. Every later request
+ * that day reads the saved copy: no FactSet call.
+ *
+ * `?refresh=1` (the "Refresh data" button) starts a rebuild now, whatever the
+ * day, and ignores the 30-minute pause that follows a failed rebuild.
+ * A failed or empty rebuild never replaces the saved copy; it is reported in
+ * `error`. Writes only the cache pm:signal-fundamentals and its two
+ * self-expiring guard keys.
  */
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
-const log = createLogger("Signal-fundamentals");
+export const maxDuration = 300;
+
+const EMPTY = { at: null, source: "FactSet", names: {}, sectors: {}, market: { peMedian: null, names: 0 }, notes: [] as string[] };
 
 export async function GET(req: NextRequest) {
-  const refresh = new URL(req.url).searchParams.get("refresh");
+  const force = Boolean(new URL(req.url).searchParams.get("refresh"));
   const saved = await readSignalFundamentals();
-  const ageH = saved ? (Date.now() - Date.parse(saved.at)) / 3_600_000 : Infinity;
-  if (saved && !refresh) {
-    if (ageH > STALE_HOURS) after(() => buildSignalFundamentals().catch((e) => log.warn("background rebuild failed:", e instanceof Error ? e.message : e)));
-    return NextResponse.json(saved);
+  const due = force || needsDailyRefresh(saved?.at, new Date());
+  if (!due) return NextResponse.json({ ...saved, refreshing: false });
+
+  // A rebuild failed in the last 30 minutes: do not hit FactSet again on every page open.
+  const failed = force ? null : await recentFailure();
+  if (failed) return NextResponse.json({ ...(saved ?? EMPTY), refreshing: false, error: failed });
+
+  if (await takeRefreshLock()) {
+    after(async () => {
+      await rebuildAndRecord();
+    });
+    return NextResponse.json({ ...(saved ?? EMPTY), refreshing: true });
   }
-  try {
-    return NextResponse.json(await buildSignalFundamentals());
-  } catch (e) {
-    const error = e instanceof Error ? e.message : "failed";
-    log.warn("build failed:", error);
-    return NextResponse.json(saved ? { ...saved, error } : { at: null, names: {}, sectors: {}, market: { peMedian: null, names: 0 }, notes: [], error });
-  }
+  // Someone else holds the lock: their rebuild is running (or the lock is about to expire).
+  const running = await refreshRunning();
+  return NextResponse.json({ ...(saved ?? EMPTY), refreshing: running });
 }

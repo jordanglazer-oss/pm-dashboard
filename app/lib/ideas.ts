@@ -18,7 +18,7 @@ export type Idea = {
   ticker: string;
   name: string;
   sector: string;
-  /** Where it came from: list short names, plus "Watchlist" / "Suggested". */
+  /** Where it came from: list short names, plus "Watch list" (added by hand) / "Suggested". */
   sources: string[];
   /** Bullish research lists it is on now. */
   listCount: number;
@@ -34,6 +34,25 @@ export type Idea = {
 
 const root = (t: string) => t.trim().toUpperCase().replace(/(-T|\.TO|\.U|-U\.TO)$/i, "");
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+
+/** The source tag of a name the team added by hand (it sits on our watchlist), shown beside the automatic sources. */
+export const WATCH_LIST_SOURCE = "Watch list";
+
+export type AddNameCheck = { ok: true; ticker: string } | { ok: false; error: string };
+
+/**
+ * Check a ticker typed into the Ideas "Add name" box before anything is
+ * saved. Pure. A name already in the book is refused with the reason (it is
+ * never overwritten); the symbol must look like a ticker.
+ */
+export function checkAddName(input: string, book: { ticker: string; bucket?: string }[]): AddNameCheck {
+  const ticker = input.trim().toUpperCase();
+  if (!ticker) return { ok: false, error: "Type a ticker." };
+  if (!/^[A-Z0-9][A-Z0-9.\-]{0,13}$/.test(ticker)) return { ok: false, error: "That does not look like a ticker (letters, numbers, a dot or a dash)." };
+  const hit = book.find((s) => root(s.ticker) === root(ticker));
+  if (hit) return { ok: false, error: hit.bucket === "Portfolio" ? `${hit.ticker} is already a holding.` : `${hit.ticker} is already on the watch list.` };
+  return { ok: true, ticker };
+}
 
 export type IdeaMover = { ticker: string; wChg?: number; smax?: number | null; sector?: string | null };
 
@@ -67,7 +86,7 @@ export function buildIdeas(opts: { ranked: RankedRow[]; watchlist: IdeaStockLike
     i.ticker = s.ticker;
     if (s.name) i.name = s.name;
     i.onWatchlist = true;
-    if (!i.sources.includes("Watchlist")) i.sources.unshift("Watchlist");
+    if (!i.sources.includes(WATCH_LIST_SOURCE)) i.sources.unshift(WATCH_LIST_SOURCE);
     const added = s.watch?.addedOn;
     if (added && (!i.lastSeen || added > i.lastSeen)) i.lastSeen = added;
   }

@@ -4,6 +4,8 @@
  * that cannot be formed is null and reads "no data", never a guess.
  */
 
+import { SIGNAL_CONFIG } from "./signal-config";
+
 export type RawFundamentals = {
   pe?: number | null;
   mktVal?: number | null;
@@ -19,15 +21,27 @@ export type RawFundamentals = {
   roic?: number | null;
   ltg?: number | null;
   sector?: string | null;
+  /** Latest price, and consensus EPS for the next / last 12 months (estimates basis). */
+  price?: number | null;
+  epsNtm?: number | null;
+  epsLtmA?: number | null;
 };
+
+export type Listing = "us" | "canada";
 
 export type NameFundamentals = {
   sector: string | null;
+  /** Trailing 12-month P/E (FactSet FG_PE). */
   pe: number | null;
-  /** % above (+) or below (−) the median P/E of the S&P 500 + TSX 60. */
+  /** % above (+) or below (−) the median P/E of ITS OWN market: the TSX 60 for a Canadian listing, the S&P 500 otherwise. */
   peVsMarketPct: number | null;
-  /** % above or below the median P/E of its GICS sector in that universe. */
+  /** Which market that was, and how many companies formed its median. */
+  marketLabel?: string | null;
+  marketNames?: number | null;
+  /** % above or below the median P/E of its GICS sector (S&P 500 + TSX 60 together). */
   peVsSectorPct: number | null;
+  /** How many companies formed the sector median (a large number = a broad comparison). */
+  sectorNames?: number | null;
   evEbitda: number | null;
   /** (Total debt − cash) ÷ EBITDA. Negative = net cash. */
   netDebtEbitda: number | null;
@@ -39,6 +53,18 @@ export type NameFundamentals = {
   roic: number | null;
   revenueGrowth: number | null;
   peg: number | null;
+  /** Operating income ÷ sales, last 12 months, %. */
+  operMargin?: number | null;
+  /** Consensus EPS next 12 months vs last 12 months, %. */
+  epsGrowth?: number | null;
+  /** Price ÷ consensus EPS for the next 12 months. Null when it cannot be formed or fails the currency check (`forwardPeNote` says why). */
+  forwardPe?: number | null;
+  forwardPeNote?: string | null;
+  /** The company's own 5-year median trailing P/E (monthly FG_PE history), with the day it was pulled and how many months it covers. */
+  trailingPe5yMedian?: number | null;
+  trailingPe5yAsOf?: string | null;
+  trailingPe5yMonths?: number | null;
+  /** From the latest FactSet analyst round-up email on file: FactSet's own forward multiple and its 5-year average. */
   forwardPE5yAvg?: number | null;
   ntmPe?: number | null;
   evEbitda5yAvg?: number | null;
@@ -46,14 +72,21 @@ export type NameFundamentals = {
   valuationAsOf?: string | null;
 };
 
+export type MedianInfo = { peMedian: number | null; names: number };
+
 export type SignalFundamentals = {
   at: string;
   source: "FactSet";
-  market: { peMedian: number | null; names: number };
+  /** Every constituent together (kept for older readers). */
+  market: MedianInfo;
+  /** By listing: the S&P 500 and the TSX 60 on their own. */
+  markets?: { us: MedianInfo; canada: MedianInfo };
   sectors: Record<string, { peMedian: number; names: number }>;
   names: Record<string, NameFundamentals>;
   notes: string[];
   error?: string;
+  /** Set by the route: a rebuild for today is running; ask again shortly. */
+  refreshing?: boolean;
 };
 
 const pos = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
@@ -73,6 +106,41 @@ export const usablePe = (v: number | null | undefined): v is number => pos(v) &&
 /** Banks, insurers and the like: debt, EBITDA, interest cover and free cash flow do not describe them (checked 2026-11-26: Goldman read a 102% cash-flow margin). */
 export const isFinancial = (sector: string | null | undefined) => /financ/i.test(sector ?? "");
 
+/** A Canadian listing by its ticker (`-T`, `.TO`, `-U.TO`, `.NE`, `.V`). Everything else is read against the S&P 500. */
+export function listingOf(ticker: string): Listing {
+  return /(-T|\.TO|\.NE|\.V|-NE|-V)$/i.test(ticker.trim()) ? "canada" : "us";
+}
+
+/** The Eastern calendar day (YYYY-MM-DD) of a moment. */
+export function easternDay(at: Date | string): string {
+  const d = typeof at === "string" ? new Date(at) : at;
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(d);
+}
+
+/** The saved figures are due a refresh when they were not built on today's Eastern day. */
+export function needsDailyRefresh(savedAt: string | null | undefined, now: Date): boolean {
+  if (!savedAt) return true;
+  const built = easternDay(savedAt);
+  return !built || built !== easternDay(now);
+}
+
+/**
+ * Forward P/E from price and next-12-month consensus EPS. Left out (with the
+ * reason) when it cannot be formed, or when it sits outside the configured
+ * range of the trailing P/E — a price in one currency over estimates in
+ * another gives exactly that.
+ */
+export function forwardPeOf(price: number | null | undefined, epsNtm: number | null | undefined, trailingPe: number | null, sanity: { minOfTrailing: number; maxOfTrailing: number } = SIGNAL_CONFIG.forwardPeSanity): { value: number | null; note: string | null } {
+  if (!pos(price) || !pos(epsNtm)) return { value: null, note: null };
+  const f = price / epsNtm;
+  if (!usablePe(f)) return { value: null, note: "Forward P/E left out: not a usable multiple." };
+  if (trailingPe != null && (f < trailingPe * sanity.minOfTrailing || f > trailingPe * sanity.maxOfTrailing)) {
+    return { value: null, note: `Forward P/E left out: ${round(f, 1)}x against a trailing ${round(trailingPe, 1)}x, which usually means the price and the estimates are in different currencies.` };
+  }
+  return { value: round(f, 1), note: null };
+}
+
 export function deriveFundamentals(raw: RawFundamentals, marketPe: number | null, sectorPe: number | null): NameFundamentals {
   const fincl = isFinancial(raw.sector);
   const ebitda = pos(raw.ebitdaLtm) ? raw.ebitdaLtm : pos(raw.ebitdaAnn) ? raw.ebitdaAnn : null;
@@ -80,6 +148,7 @@ export function deriveFundamentals(raw: RawFundamentals, marketPe: number | null
   const netDebt = fin(raw.debt) && fin(raw.cash) ? raw.debt - raw.cash : null;
   const ev = pos(raw.mktVal) && netDebt != null ? raw.mktVal + netDebt : null;
   const noDebt = fin(raw.debt) && raw.debt <= 0;
+  const fwd = forwardPeOf(raw.price, raw.epsNtm, pe);
   return {
     sector: raw.sector ?? null,
     pe: pe != null ? round(pe, 1) : null,
@@ -93,5 +162,9 @@ export function deriveFundamentals(raw: RawFundamentals, marketPe: number | null
     roic: fin(raw.roic) ? round(raw.roic, 1) : null,
     revenueGrowth: pos(raw.salesLtm) && pos(raw.salesLtm4) ? round((raw.salesLtm / raw.salesLtm4 - 1) * 100, 1) : null,
     peg: pe != null && pos(raw.ltg) ? round(pe / raw.ltg, 2) : null,
+    operMargin: !fincl && fin(raw.operIncLtm) && pos(raw.salesLtm) ? round((raw.operIncLtm / raw.salesLtm) * 100, 1) : null,
+    epsGrowth: pos(raw.epsNtm) && pos(raw.epsLtmA) ? round((raw.epsNtm / raw.epsLtmA - 1) * 100, 1) : null,
+    forwardPe: fwd.value,
+    forwardPeNote: fwd.note,
   };
 }

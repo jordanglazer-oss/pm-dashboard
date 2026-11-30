@@ -3,6 +3,9 @@
  * tunes. Every threshold and metric list used by the Holdings and Ideas
  * signal grid is here; nothing is hard-coded in the calculation or the page.
  *
+ * Nov 27 2026: figures shown in every cell, a neutral band on comparisons,
+ * freshness limits, the Valuation / Quality & Growth split and 52-week bands.
+ *
  * All values are PLACEHOLDERS until the team confirms them (see
  * docs/background-systems-record.md). Changing a number here changes the
  * Positive / Neutral / Negative shown, nothing else: the grid is read-only,
@@ -23,29 +26,70 @@ export const SIGNAL_CONFIG = {
   relStrength: { positiveAtOrAbove: 7, negativeAtOrBelow: 3 },
 
   /**
+   * Comparisons (a multiple against the market, the sector or the company's
+   * own average): within this band either side reads NEUTRAL; cheaper than
+   * the band reads positive, dearer reads negative.
+   */
+  neutralBandPct: 10,
+
+  /**
+   * Freshness: an input older than this many days is greyed and labelled with
+   * its date. Analyst reports (RBC, J.P. Morgan) are issued about quarterly,
+   * so they use their own, longer limit.
+   */
+  staleAfterDays: 7,
+  reportStaleAfterDays: 120,
+
+  /**
+   * Forward P/E = price ÷ consensus EPS for the next 12 months. It is left out
+   * when it is outside this range of the trailing P/E, which usually means the
+   * price and the estimates are in different currencies.
+   */
+  forwardPeSanity: { minOfTrailing: 0.4, maxOfTrailing: 1.6 },
+
+  /**
    * Fundamentals: each metric reads positive / negative / neutral on its own;
    * the signal is positive when (positives − negatives) ≥ `netForPositive`,
-   * negative when ≤ `netForNegative`, and "source pending" when fewer than
+   * negative when ≤ `netForNegative`, and "No data" when fewer than
    * `minMetrics` have data. `better` says which direction is good.
+   * `group` is where the metric sits when Fundamentals is SPLIT in two
+   * (Valuation / Quality & Growth). `band: true` = a comparison judged by
+   * `neutralBandPct` above instead of its own thresholds.
    */
   fundamentals: {
     minMetrics: 4,
     netForPositive: 2,
     netForNegative: -2,
+    /** The two signals shown when the split is switched on. */
+    split: {
+      valuation: { minMetrics: 2, netForPositive: 2, netForNegative: -2 },
+      quality: { minMetrics: 3, netForPositive: 2, netForNegative: -2 },
+    },
     metrics: [
-      { id: "peVsOwn5y", label: "Forward P/E vs own 5-year average", better: "lower", positive: -10, negative: 10, unit: "% vs avg" },
-      { id: "evEbitdaVsOwn5y", label: "EV/EBITDA vs own 5-year average", better: "lower", positive: -10, negative: 10, unit: "% vs avg" },
-      { id: "peg", label: "PEG ratio", better: "lower", positive: 1.5, negative: 3, unit: "x" },
-      { id: "fcfMargin", label: "Free cash flow margin", better: "higher", positive: 10, negative: 0, unit: "%" },
-      { id: "roic", label: "Return on invested capital", better: "higher", positive: 12, negative: 6, unit: "%" },
-      { id: "revenueGrowth", label: "Revenue growth", better: "higher", positive: 8, negative: 0, unit: "%" },
-      // From the nightly FactSet pull (app/lib/signal-fundamentals.ts).
-      { id: "peVsMarket", label: "P/E vs the market (S&P 500 + TSX 60 median)", better: "lower", positive: -10, negative: 25, unit: "% vs market" },
-      { id: "peVsIndustry", label: "P/E vs its sector median", better: "lower", positive: -10, negative: 25, unit: "% vs sector" },
-      { id: "interestCoverage", label: "Interest coverage (operating income ÷ interest)", better: "higher", positive: 6, negative: 2, unit: "x" },
-      { id: "leverage", label: "Net debt ÷ EBITDA", better: "lower", positive: 1.5, negative: 3.5, unit: "x" },
+      // Valuation
+      { id: "peVsMarket", group: "valuation", label: "Trailing P/E vs the market", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs market" },
+      { id: "peVsIndustry", group: "valuation", label: "Trailing P/E vs its sector median", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs sector" },
+      { id: "trailingPeVsOwn5y", group: "valuation", label: "Trailing P/E vs its own 5-year median", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs own" },
+      { id: "peVsOwn5y", group: "valuation", label: "Forward P/E vs its own 5-year average", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs own" },
+      { id: "evEbitdaVsOwn5y", group: "valuation", label: "EV/EBITDA vs its own 5-year average", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs own" },
+      { id: "peg", group: "valuation", label: "PEG ratio", better: "lower", band: false, positive: 1.5, negative: 3, unit: "x" },
+      // Quality & Growth
+      { id: "revenueGrowth", group: "quality", label: "Revenue growth, last 12 months", better: "higher", band: false, positive: 8, negative: 0, unit: "%" },
+      { id: "epsGrowth", group: "quality", label: "Earnings growth, next 12 months (consensus)", better: "higher", band: false, positive: 8, negative: 0, unit: "%" },
+      { id: "operMargin", group: "quality", label: "Operating margin", better: "higher", band: false, positive: 15, negative: 5, unit: "%" },
+      { id: "fcfMargin", group: "quality", label: "Free cash flow margin", better: "higher", band: false, positive: 10, negative: 0, unit: "%" },
+      { id: "roic", group: "quality", label: "Return on invested capital", better: "higher", band: false, positive: 12, negative: 6, unit: "%" },
+      { id: "interestCoverage", group: "quality", label: "Interest coverage (operating income ÷ interest)", better: "higher", band: false, positive: 6, negative: 2, unit: "x" },
+      { id: "leverage", group: "quality", label: "Net debt ÷ EBITDA", better: "lower", band: false, positive: 1.5, negative: 3.5, unit: "x" },
     ],
   },
+
+  /**
+   * Medians: fewest usable P/Es needed to form one (S&P 500, TSX 60, a
+   * sector). A sector median built from `broadSectorNames` or more companies
+   * is called "broad" on the page (Quanta against every industrial).
+   */
+  medians: { minUs: 100, minCanada: 30, minSector: 8, broadSectorNames: 40 },
 
   /** Technicals: same counting rule as fundamentals. */
   technicals: {
@@ -53,8 +97,8 @@ export const SIGNAL_CONFIG = {
     netForPositive: 2,
     netForNegative: -2,
     rsi: { overbought: 70, oversold: 30 },
-    /** Distance below the 52-week high, in %. */
-    high52: { positiveWithinPct: 10, negativeBeyondPct: 25 },
+    /** Distance below the 52-week high, in %: within the first = positive, beyond the second = negative, between = neutral. */
+    high52: { positiveWithinPct: 10, negativeBeyondPct: 30 },
     /** MarketEdge opinion. */
     marketEdge: { positive: "long", negative: "avoid" },
     /** On-balance volume: no source on file yet. */

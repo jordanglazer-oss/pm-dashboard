@@ -1,28 +1,89 @@
 "use client";
 
 /**
- * Signal grid cells and the detail panel (Nov 26 2026). Shared by Holdings
- * and Ideas. READ-ONLY: built from what is already loaded in the page
- * context (stocks + analyst snapshots); stores nothing.
+ * Signal grid cells and the detail panel (Nov 26 2026; figures, dates, the
+ * Valuation / Quality & Growth switch and the daily refresh added Nov 27).
+ * Shared by Holdings and Ideas. READ-ONLY: built from what is already loaded
+ * in the page context (stocks + analyst snapshots) and the saved FactSet
+ * figures; stores nothing but the page preference for the switch.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { Stock } from "@/app/lib/types";
 import { getSnapshotForTicker, type AnalystSnapshots } from "@/app/lib/analyst-snapshots";
 import type { NameFundamentals, SignalFundamentals } from "@/app/lib/signal-fundamentals-shared";
-import { SIGNAL_COLUMNS, computeSignals, type Signal, type SignalInput, type SignalKey, type SignalSet, type SignalState } from "@/app/lib/signals";
+import { computeSignals, signalColumn, signalColumns, type Signal, type SignalColumn, type SignalInput, type SignalKey, type SignalSet, type SignalState } from "@/app/lib/signals";
+import { SIGNAL_CONFIG } from "@/app/lib/signal-config";
+import { usePersistedOpen } from "@/app/lib/useCollapsed";
+import { fmtAsOf, todayET } from "@/app/components/redesign/ui";
 
-/** The FactSet fundamentals behind the grid (read-only cache route). */
-export function useSignalFundamentals(): SignalFundamentals | null {
+/** How often, and how many times, the page asks again while today's figures are being rebuilt. */
+const POLL_MS = 5000;
+const POLL_TRIES = 30;
+
+export type SignalData = {
+  data: SignalFundamentals | null;
+  /** A rebuild for today is running; the figures shown are the last saved ones. */
+  refreshing: boolean;
+  /** Start a rebuild now (the "Refresh data" button). */
+  refresh: () => void;
+};
+
+/**
+ * The FactSet fundamentals behind the grid. The route rebuilds them once a
+ * day on the first open; while that runs it answers `refreshing: true` and
+ * this hook asks again every few seconds until today's figures are saved,
+ * then stops. Every other open that day is one read of the saved copy.
+ */
+export function useSignalData(): SignalData {
   const [data, setData] = useState<SignalFundamentals | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const start = useRef<(force: boolean) => void>(() => {});
+
   useEffect(() => {
     let alive = true;
-    fetch("/api/signal-fundamentals").then((r) => (r.ok ? r.json() : null)).then((d: SignalFundamentals | null) => alive && setData(d && d.names ? d : null)).catch(() => {});
+    let run = 0; // a newer run (a manual refresh) retires the one before it
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const loop = async (force: boolean) => {
+      const mine = ++run;
+      for (let tries = 0; tries <= POLL_TRIES; tries++) {
+        let d: SignalFundamentals | null = null;
+        try {
+          const r = await fetch(`/api/signal-fundamentals${force && tries === 0 ? "?refresh=1" : ""}`, { cache: "no-store" });
+          d = r.ok ? ((await r.json()) as SignalFundamentals) : null;
+        } catch {
+          d = null;
+        }
+        if (!alive || mine !== run) return;
+        if (d && d.names) setData(d);
+        const again = Boolean(d?.refreshing) && tries < POLL_TRIES;
+        setRefreshing(again);
+        if (!again) return;
+        await new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, POLL_MS);
+        });
+        if (!alive || mine !== run) return;
+      }
+    };
+    start.current = (force) => void loop(force);
+    void loop(false);
     return () => {
       alive = false;
+      if (timer) clearTimeout(timer);
     };
   }, []);
-  return data;
+
+  const refresh = useCallback(() => {
+    setRefreshing(true);
+    start.current(true);
+  }, []);
+
+  return { data, refreshing, refresh };
+}
+
+/** The team's switch: Fundamentals as one column (default), or Valuation and Quality & Growth. Saved in pm:ui-prefs. */
+export function useSignalSplit(): [boolean, () => void] {
+  return usePersistedOpen("signals.split", false);
 }
 
 const fundFor = (f: SignalFundamentals | null | undefined, ticker: string): NameFundamentals | undefined => {
@@ -30,28 +91,41 @@ const fundFor = (f: SignalFundamentals | null | undefined, ticker: string): Name
   return f?.names?.[t] ?? f?.names?.[t.replace(/\.TO$/, "-T")] ?? f?.names?.[t.replace(/-T$/, ".TO")];
 };
 
-export function signalInputFor(stock: Stock | undefined, snaps: AnalystSnapshots | undefined, fundamentals?: SignalFundamentals | null): SignalInput {
+export function signalInputFor(stock: Stock | undefined, snaps: AnalystSnapshots | undefined, fundamentals?: SignalFundamentals | null, today?: string): SignalInput {
   if (!stock) return {};
   const ff = fundFor(fundamentals, stock.ticker);
   const snap = getSnapshotForTicker(snaps, stock.ticker);
   const h = stock.healthData;
   const t = stock.technicals;
   return {
+    today: today ?? null,
     price: stock.price ?? h?.currentPrice ?? t?.currentPrice ?? null,
     // FactSet first; the figures stored on the stock are the fallback.
     peg: ff?.peg ?? h?.pegRatio,
     fcfMargin: ff?.fcfMargin ?? h?.fcfMargin,
     roic: ff?.roic ?? h?.roic,
     revenueGrowth: ff?.revenueGrowth ?? h?.revenueGrowth,
-    forwardPE: ff?.ntmPe ?? null,
+    epsGrowth: ff?.epsGrowth ?? null,
+    operMargin: ff?.operMargin ?? null,
+    trailingPE: ff?.pe ?? null,
+    trailingPe5yMedian: ff?.trailingPe5yMedian ?? null,
+    trailingPe5yAsOf: ff?.trailingPe5yAsOf ?? null,
+    // Forward P/E: today's price ÷ next-12-month consensus EPS; the round-up's own figure when that could not be formed.
+    forwardPE: ff?.forwardPe ?? ff?.ntmPe ?? null,
     forwardPE5yAvg: ff?.forwardPE5yAvg ?? null,
+    forwardPeNote: ff?.forwardPeNote ?? null,
     evEbitda: ff?.evEbitdaForHistory ?? null,
     evEbitda5yAvg: ff?.evEbitda5yAvg ?? null,
+    valuationAsOf: ff?.valuationAsOf ?? null,
     peVsMarketPct: ff?.peVsMarketPct,
+    marketLabel: ff?.marketLabel ?? null,
     peVsSectorPct: ff?.peVsSectorPct,
+    sector: ff?.sector ?? null,
+    sectorNames: ff?.sectorNames ?? null,
     interestCoverage: ff?.interestCoverage,
     netDebtEbitda: ff?.netDebtEbitda,
     noDebt: ff?.noDebt,
+    fundamentalsAsOf: ff ? (fundamentals?.at ?? null) : null,
     avgTarget: snap?.factset?.averageTarget,
     analystCount: snap?.factset?.analystCount,
     revUp: snap?.factset?.revUp,
@@ -63,16 +137,20 @@ export function signalInputFor(stock: Stock | undefined, snaps: AnalystSnapshots
     sma200: t?.sma200 ?? h?.twoHundredDayAvg,
     rsi14: t?.rsi14,
     week52High: t?.week52High,
+    // No refresh date is stored with the price and technical readings.
+    technicalsAsOf: null,
     marketEdgeOpinion: stock.marketEdge?.opinion ?? null,
+    marketEdgeSince: stock.marketEdge?.opinionDate ?? null,
     sia: stock.sia,
+    siaAsOf: stock.siaLastReadAt ?? null,
   };
 }
 
 /** Funds and ETFs are not read by company signals. */
 export const signalsApply = (stock: Stock | undefined) => !stock?.instrumentType || stock.instrumentType === "stock";
 
-export function signalsFor(stock: Stock | undefined, snaps: AnalystSnapshots | undefined, fundamentals?: SignalFundamentals | null): SignalSet | null {
-  return stock && signalsApply(stock) ? computeSignals(signalInputFor(stock, snaps, fundamentals)) : null;
+export function signalsFor(stock: Stock | undefined, snaps: AnalystSnapshots | undefined, fundamentals?: SignalFundamentals | null, split = false): SignalSet | null {
+  return stock && signalsApply(stock) ? computeSignals(signalInputFor(stock, snaps, fundamentals, todayET()), SIGNAL_CONFIG, { split }) : null;
 }
 
 const CELL: Record<SignalState, { text: string; cls: string }> = {
@@ -82,24 +160,41 @@ const CELL: Record<SignalState, { text: string; cls: string }> = {
   pending: { text: "No data", cls: "bg-surface text-ink-3 border-line-soft border-dashed" },
 };
 
+/** The oldest out-of-date input of a signal, as "Nov 12"; "" when everything is in date. */
+function staleLabel(s: Signal): string {
+  const old = (s.sources ?? []).filter((x) => x.stale && x.asOf).map((x) => x.asOf as string).sort()[0];
+  return old ? fmtAsOf(old) : "";
+}
+
 export function SignalCell({ k, s, onOpen, open }: { k: SignalKey; s: Signal; onOpen: () => void; open: boolean }) {
   const c = CELL[s.state];
   // The revision trend's arrow, shown on the Analysts cell.
   const revRow = k === "analysts" ? s.rows.find((r) => r.label.startsWith("Estimate revisions")) : undefined;
   const arrow = revRow && revRow.read !== "pending" ? (revRow.read === "positive" ? "▲" : revRow.read === "negative" ? "▼" : "→") : "";
+  const old = staleLabel(s);
   return (
-    <button type="button" onClick={onOpen} aria-expanded={open} title={s.summary} className={`inline-flex h-7 min-w-[92px] items-center justify-center gap-1 rounded-control border px-2 text-[12.5px] font-semibold ${c.cls} ${open ? "ring-2 ring-accent/40" : ""}`}>
-      {c.text}
-      {k === "analysts" && arrow && <span aria-hidden>{arrow}</span>}
+    <button type="button" onClick={onOpen} aria-expanded={open} title={`${s.summary}${old ? ` · an input dates from ${old}` : ""} · click for the numbers`} className={`inline-flex min-h-[44px] w-full min-w-[112px] max-w-[190px] flex-col items-center justify-center gap-0.5 rounded-control border px-2 py-1 leading-tight ${c.cls} ${open ? "ring-2 ring-accent/40" : ""}`}>
+      <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold">
+        {c.text}
+        {k === "analysts" && arrow && <span aria-hidden>{arrow}</span>}
+      </span>
+      {(s.figure || s.target) && (
+        <span className={`text-[11px] font-normal tabular-nums ${old ? "opacity-55" : ""}`}>
+          {s.target && <span className="font-bold text-ink">{s.target}</span>}
+          {s.target && s.figure ? " " : ""}
+          {s.figure}
+          {old ? ` · ${old}` : ""}
+        </span>
+      )}
     </button>
   );
 }
 
-/** The six cells for one row; `openKey` is the cell whose numbers are showing. */
-export function SignalCells({ set, openKey, onOpen }: { set: SignalSet | null; openKey: SignalKey | null; onOpen: (k: SignalKey) => void }) {
+/** The cells for one row; `openKey` is the cell whose numbers are showing. */
+export function SignalCells({ set, columns, openKey, onOpen }: { set: SignalSet | null; columns: SignalColumn[]; openKey: SignalKey | null; onOpen: (k: SignalKey) => void }) {
   return (
     <>
-      {SIGNAL_COLUMNS.map((c) => (
+      {columns.map((c) => (
         <td key={c.key} className="border-b border-line-soft px-1.5 py-2 text-center align-middle">
           {set ? <SignalCell k={c.key} s={set[c.key]} open={openKey === c.key} onOpen={() => onOpen(c.key)} /> : <span className="text-[12.5px] text-ink-3">n/a</span>}
         </td>
@@ -129,40 +224,89 @@ export function SortTh({ k, label, sort, onSort, align = "left", title, firstDir
   );
 }
 
-export function SignalHead({ sort, onSort }: { sort: GridSort; onSort: (s: GridSort) => void }) {
+export function SignalHead({ columns, sort, onSort }: { columns: SignalColumn[]; sort: GridSort; onSort: (s: GridSort) => void }) {
   return (
     <>
-      {SIGNAL_COLUMNS.map((c) => (
-        <SortTh key={c.key} k={c.key} label={c.short} sort={sort} onSort={onSort} align="center" title={`${c.label} — click to sort`} />
+      {columns.map((c) => (
+        <SortTh key={c.key} k={c.key} label={c.short} sort={sort} onSort={onSort} align="center" title={`${c.label}. Click to sort.`} />
       ))}
       <SortTh k="positives" label="Positive" sort={sort} onSort={onSort} align="center" title="How many of the signals with data read positive. A count, not a score. Click to sort." />
     </>
   );
 }
 
+const BTN = "inline-flex h-8 items-center rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover disabled:opacity-50";
+
+/**
+ * The controls above a grid: the date of the FactSet figures, "Refresh data"
+ * (it refreshes the DATA, never a score) and the team's switch between one
+ * Fundamentals column and Valuation + Quality & Growth.
+ */
+export function SignalToolbar({ signal, split, onToggleSplit }: { signal: SignalData; split: boolean; onToggleSplit: () => void }) {
+  const at = signal.data?.at ?? null;
+  const today = todayET();
+  const builtToday = at ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date(at)) === today : false;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-soft px-5 py-2.5 text-[13px]">
+      <span className={builtToday ? "text-ink-2" : "text-ink-3"}>
+        FactSet figures: <span className="font-semibold tabular-nums text-ink">{at ? fmtAsOf(at) : "none saved yet"}</span>
+        {signal.refreshing ? " · refreshing today's figures…" : at && !builtToday ? " · not from today" : ""}
+      </span>
+      <button type="button" className={BTN} disabled={signal.refreshing} onClick={signal.refresh} title="Pulls the FactSet figures again now. It refreshes the data only; nothing is scored.">
+        {signal.refreshing ? "Refreshing…" : "Refresh data"}
+      </button>
+      <span className="ml-auto inline-flex items-center gap-2">
+        <span className="text-ink-3">Fundamentals shown as</span>
+        <span className="inline-flex overflow-hidden rounded-control border border-line" role="group" aria-label="How Fundamentals is shown">
+          <button type="button" aria-pressed={!split} onClick={() => split && onToggleSplit()} className={`h-8 px-3 text-[13px] font-medium ${!split ? "bg-ink text-white" : "bg-surface text-ink-2 hover:bg-surface-hover"}`}>One signal</button>
+          <button type="button" aria-pressed={split} onClick={() => !split && onToggleSplit()} className={`h-8 border-l border-line px-3 text-[13px] font-medium ${split ? "bg-ink text-white" : "bg-surface text-ink-2 hover:bg-surface-hover"}`}>Valuation + Quality &amp; Growth</button>
+        </span>
+      </span>
+    </div>
+  );
+}
+
 const READ_CLS: Record<SignalState, string> = { positive: "text-pos", neutral: "text-ink-2", negative: "text-neg", pending: "text-ink-3" };
 
-/** The numbers behind one signal. */
+/** The numbers behind one signal, each with the date of its input (greyed when past its freshness limit). */
 export function SignalDetail({ k, s }: { k: SignalKey; s: Signal }) {
-  const col = SIGNAL_COLUMNS.find((c) => c.key === k)!;
+  const col = signalColumn(k);
+  const notes = s.rows.filter((r) => r.note);
   return (
     <div className="rounded-control border border-line bg-surface px-4 py-3">
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <span className="text-[14px] font-semibold text-ink">{col.label}</span>
+        <span className="text-[14px] font-semibold text-ink">{col.short}</span>
         <span className={`text-[13.5px] font-semibold ${READ_CLS[s.state]}`}>{CELL[s.state].text}</span>
-        <span className="text-[13px] text-ink-3">{s.summary}{s.asOf ? ` · as of ${s.asOf}` : ""}</span>
+        <span className="text-[13px] text-ink-3">{s.summary}</span>
       </div>
-      <table className="mt-2 w-full max-w-[640px] text-[13.5px]">
+      {s.sources && s.sources.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12.5px]">
+          {s.sources.map((x) => (
+            <span key={x.label} className={x.stale ? "text-ink-3" : "text-ink-2"}>
+              {x.label}: <span className={`tabular-nums ${x.stale ? "font-semibold" : ""}`}>{x.asOf ? fmtAsOf(x.asOf) : "no date on file"}</span>
+              {x.stale ? " (out of date)" : ""}
+            </span>
+          ))}
+        </div>
+      )}
+      <table className="mt-2 w-full max-w-[820px] text-[13.5px]">
         <tbody>
           {s.rows.map((r) => (
-            <tr key={r.label}>
+            <tr key={r.label} className={r.stale ? "opacity-55" : undefined}>
               <td className="py-1 pr-4 text-ink-2">{r.label}</td>
-              <td className="py-1 pr-4 text-right tabular-nums text-ink">{r.value}</td>
+              <td className={`py-1 pr-4 text-right tabular-nums ${k === "analysts" && r.label.startsWith("Street target") ? "font-bold text-ink" : "text-ink"}`}>{r.value}</td>
+              <td className="py-1 pr-4 text-right text-[12.5px] tabular-nums text-ink-3">{r.read === "pending" ? "" : r.asOf ? fmtAsOf(r.asOf) : ""}</td>
               <td className={`py-1 text-right font-medium ${READ_CLS[r.read]}`}>{r.read === "pending" ? "—" : CELL[r.read].text}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {notes.map((r) => (
+        <p key={r.label} className="mt-1 text-[12.5px] text-ink-2">{r.note}</p>
+      ))}
     </div>
   );
 }
+
+/** Columns for a page, by the team's switch. */
+export const gridColumns = (split: boolean): SignalColumn[] => signalColumns(split);

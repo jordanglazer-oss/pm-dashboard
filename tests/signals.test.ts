@@ -65,6 +65,8 @@ describe("Signal grid — each signal on its own", () => {
     expect(s.analysts.state).toBe("positive");
     expect(s.positives).toBe(2);
     expect(s.withData).toBe(2);
-    expect(Object.keys(s).sort()).toEqual(["analysts", "fundamentals", "positives", "relStrength", "technicals", "withData"]);
+    // Every read is kept apart (Valuation and Quality & Growth are the split view of Fundamentals); nothing combines them.
+    expect(Object.keys(s).sort()).toEqual(["analysts", "fundamentals", "positives", "quality", "relStrength", "split", "technicals", "valuation", "withData"]);
+    expect(Object.keys(s).some((k) => /score|total|rating/i.test(k))).toBe(false);
   });
 });
