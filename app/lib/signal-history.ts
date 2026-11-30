@@ -160,8 +160,11 @@ export async function refreshHistories(targets: HistoryTarget[], deadline: numbe
  */
 export const SLOW = { waitMs: 75_000, pauseHours: 3, refreshDays: 30, keepLog: 30 };
 export const HISTORY_STATE_KEY = "pm:signal-history:state";
-export type SlowRun = { at: string; pulled: string[]; stillQueued: string | null; refused: string[]; stopped: string; remaining: number; tier: HistoryTier; /** FactSet job ids seen for the request that was still queued: one = the same job waiting; several = each re-send started a new job. */ queuedJobIds?: string[]; polls?: number };
-export type HistoryState = { pausedUntil?: string; tier?: HistoryTier; runs: SlowRun[] };
+export type SlowRun = { at: string; pulled: string[]; stillQueued: string | null; refused: string[]; stopped: string; remaining: number; tier: HistoryTier; /** The FactSet job that was still queued; the next run waits on this same job. */ queuedJobId?: string; checks?: number };
+/** A submitted job that had not finished: the next run waits on IT (by id) rather than submitting again. Forgotten after PENDING_MAX_MS. */
+export type PendingJob = { ticker: string; jobId: string; tier: HistoryTier; submittedAt: string; endDay: string };
+export const PENDING_MAX_MS = 6 * 3_600_000;
+export type HistoryState = { pausedUntil?: string; tier?: HistoryTier; pending?: PendingJob; runs: SlowRun[] };
 
 /** PURE: the last day of the month before `now` (UTC) — the fixed end date of every history request this month. */
 export function lastMonthEnd(now: Date): Date {
@@ -212,19 +215,30 @@ export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: n
       }
       const formulas = historyFormulas(TIERS[i]);
       let status = "failed";
-      let lastJobIds: string[] = [];
-      let lastPolls = 0;
+      let lastJobId = "";
+      let lastChecks = 0;
+      let lastSubmittedAt = new Date().toISOString();
       let parsed: ParsedHistory = { dates: null, series: {} };
       try {
-        const got = await timeSeriesBatchFormulas(t.id, formulas, ymd(start), ymd(end), "M", { maxWaitMs: SLOW.waitMs, pollMs: 15_000 });
+        // A job for this name and request that was still queued last run is waited on by its id; nothing is submitted again.
+        const pend = state.pending;
+        const resume = pend && pend.ticker === t.ticker && pend.tier === TIERS[i] && pend.endDay === endDay && Date.now() - Date.parse(pend.submittedAt) < PENDING_MAX_MS ? pend : undefined;
+        const got = await timeSeriesBatchFormulas(t.id, formulas, ymd(start), ymd(end), "M", { maxWaitMs: SLOW.waitMs, pollMs: 15_000, ...(resume ? { jobId: resume.jobId } : {}) });
         status = got.status;
-        lastJobIds = got.jobIds ?? [];
-        lastPolls = got.polls ?? 0;
+        lastJobId = got.jobId ?? "";
+        lastChecks = got.checks ?? 0;
+        lastSubmittedAt = resume?.submittedAt ?? new Date().toISOString();
         parsed = parseHistoryPayload(got.result, formulas);
       } catch (e) {
         status = (e instanceof Error ? e.message : String(e)).slice(0, 200);
       }
       const kind = classifyStatus(status);
+      if (/^(status|result)-endpoint:/.test(status)) {
+        run.stopped = `FactSet's job ${status} (job ${lastJobId} for ${t.ticker}); nothing more was sent`;
+        if (lastJobId) state.pending = { ticker: t.ticker, jobId: lastJobId, tier: TIERS[i], submittedAt: lastSubmittedAt, endDay };
+        break outer;
+      }
+      if (state.pending?.ticker === t.ticker && kind !== "queued") delete state.pending;
       if (kind === "rate-limit") {
         state.pausedUntil = new Date(Date.now() + SLOW.pauseHours * 3_600_000).toISOString();
         run.stopped = `FactSet answered "rate limit" on ${t.ticker}; paused for ${SLOW.pauseHours} hours`;
@@ -232,8 +246,9 @@ export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: n
       }
       if (kind === "queued") {
         run.stillQueued = t.ticker;
-        run.queuedJobIds = lastJobIds;
-        run.polls = lastPolls;
+        run.queuedJobId = lastJobId;
+        run.checks = lastChecks;
+        if (lastJobId) state.pending = { ticker: t.ticker, jobId: lastJobId, tier: TIERS[i], submittedAt: lastSubmittedAt, endDay };
         run.stopped = `${t.ticker} was still in FactSet's queue after ${SLOW.waitMs / 1000}s; it is collected at the next run`;
         break outer;
       }

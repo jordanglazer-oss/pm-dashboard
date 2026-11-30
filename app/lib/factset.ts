@@ -418,35 +418,51 @@ export async function timeSeriesBatchFormulas(
   startDate: string,
   endDate: string,
   frequency: string,
-  opts?: { maxWaitMs?: number; pollMs?: number }
-): Promise<{ status: string; result: unknown; jobIds?: string[]; polls?: number }> {
+  opts?: { maxWaitMs?: number; pollMs?: number; /** A job submitted earlier: wait on it instead of submitting again. */ jobId?: string }
+): Promise<{ status: string; result: unknown; jobId?: string; checks?: number }> {
   if (!formulas.length) return { status: "no-formulas", result: null };
-  const f = formulas.map((x) => x.replace(/,/g, "%2C")).join(",");
-  const path = `/formula-api/v1/cross-sectional?ids=${id}&formulas=${f}&startDate=${startDate}&endDate=${endDate}&frequency=${frequency}&batch=Y`;
-  const submit = (await relayGet(path, RELAY_HEAVY_TIMEOUT_MS)) as { data?: unknown };
-  if (Array.isArray(submit?.data)) return { status: "SUCCESS", result: submit };
-  const first = submit?.data as { id?: string; status?: string } | undefined;
-  if (!first?.id) return { status: "no-batch-id", result: submit };
+  let jobId = opts?.jobId ?? "";
+  let status = "QUEUED";
+  if (!jobId) {
+    const f = formulas.map((x) => x.replace(/,/g, "%2C")).join(",");
+    const path = `/formula-api/v1/cross-sectional?ids=${id}&formulas=${f}&startDate=${startDate}&endDate=${endDate}&frequency=${frequency}&batch=Y`;
+    const submit = (await relayGet(path, RELAY_HEAVY_TIMEOUT_MS)) as { data?: unknown };
+    if (Array.isArray(submit?.data)) return { status: "SUCCESS", result: submit };
+    const first = submit?.data as { id?: string; status?: string } | undefined;
+    if (!first?.id) return { status: "no-batch-id", result: submit };
+    jobId = String(first.id);
+    status = String(first.status ?? "QUEUED");
+  }
+  // The request is submitted ONCE. Its progress is then read by job id from FactSet's
+  // batch-status endpoint and its answer from batch-result. Re-sending the request itself
+  // (what this did until 2026-11-30) starts a NEW job every time: one run showed six job
+  // ids for one submit and five checks, which fills FactSet's queue instead of draining it.
   const maxWait = opts?.maxWaitMs ?? 24_000;
-  const pollMs = opts?.pollMs ?? 1_500;
+  const pollMs = opts?.pollMs ?? 5_000;
   const deadline = Date.now() + maxWait;
-  let status = String(first.status ?? "QUEUED");
-  // Every job id FactSet answers with. ONE id across the polls = the same job, still waiting;
-  // several = each re-send started a NEW job (which would clog the queue rather than drain it).
-  const jobIds = new Set<string>([String(first.id)]);
-  let polls = 0;
-  // FactSet serves a finished batch when the identical request is sent again (see timeSeriesBatch).
+  let checks = 0;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, pollMs));
-    const poll = (await relayGet(path, RELAY_HEAVY_TIMEOUT_MS)) as { data?: unknown };
-    polls++;
-    if (Array.isArray(poll?.data)) return { status: "SUCCESS", result: poll, jobIds: [...jobIds], polls };
-    const pd = poll?.data as { id?: string; status?: string } | undefined;
-    if (pd?.id) jobIds.add(String(pd.id));
-    status = String(pd?.status ?? status);
-    if (/FAIL|ERROR|CANCEL/i.test(status)) return { status, result: poll, jobIds: [...jobIds], polls };
+    let st: { data?: { status?: string; error?: unknown } };
+    try {
+      st = (await relayGet(`/formula-api/v1/batch-status?id=${encodeURIComponent(jobId)}`)) as typeof st;
+    } catch (e) {
+      // The status endpoint itself did not answer: stop here. Never fall back to re-sending.
+      return { status: `status-endpoint: ${(e instanceof Error ? e.message : String(e)).slice(0, 180)}`, result: null, jobId, checks };
+    }
+    checks++;
+    status = String(st?.data?.status ?? status).toUpperCase();
+    if (/DONE|SUCCESS|COMPLETE/.test(status)) {
+      try {
+        const result = await relayGet(`/formula-api/v1/batch-result?id=${encodeURIComponent(jobId)}`, RELAY_HEAVY_TIMEOUT_MS);
+        return { status: "SUCCESS", result, jobId, checks };
+      } catch (e) {
+        return { status: `result-endpoint: ${(e instanceof Error ? e.message : String(e)).slice(0, 180)}`, result: null, jobId, checks };
+      }
+    }
+    if (/FAIL|ERROR|CANCEL/.test(status)) return { status, result: st, jobId, checks };
   }
-  return { status: `${status} (timed out after ${Math.round(maxWait / 1000)}s)`, result: null, jobIds: [...jobIds], polls };
+  return { status: `${status} (timed out after ${Math.round(maxWait / 1000)}s)`, result: null, jobId, checks };
 }
 
 export type FactsetFormulaDiagnostic = {
