@@ -51,7 +51,7 @@ export default function MethodologyPage() {
             (analyst consensus and list mentions), fundamentals (forward growth, returns and margins, relative
             and historical valuation, leverage, cash-flow quality), company-specific factors and management
             &mdash; using FactSet as the primary data source, verified against public filings. Technicals
-            (SIA relative strength, BoostedAI, MarketEdge, trend and the manager&rsquo;s own chart read) are
+            (SIA relative strength, MarketEdge, trend and the manager&rsquo;s own chart read) are
             deliberately kept out of that number: they are price-derived and fast-moving, so they form a
             separate setup grade that times entries and exits without moving the verdict on the business. Scores are re-run on material events (earnings, guidance,
             rating changes), not on a calendar, and every change is logged to an append-only history so score

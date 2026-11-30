@@ -6,7 +6,7 @@ import { enqueueMail } from "@/app/lib/mail-outbox";
  * POST /api/provider-request  { provider, symbols }
  *
  * Fired (fire-and-forget) when the PM exports the watchlist for an external
- * provider (BoostedAI CSV download, SIA copy, MarketEdge copy). Queues an email
+ * provider (SIA copy, MarketEdge copy). Queues an email
  * FROM the inbox Gmail (via the outbox → processOutbox) TO the PM's inbox, with
  * that provider's ingest subject prefix. The PM then just REPLIES to it with the
  * provider's data attached — no need to draft a fresh email — and the reply
@@ -23,7 +23,6 @@ const REQUEST_TO = process.env.PROVIDER_REQUEST_TO || "jordan.glazer@icloud.com"
 // regex + /api/inbox/ingest classifySubject) so the reply routes to the right
 // handler. `attach` describes exactly what to reply with.
 const PROVIDERS: Record<string, { subject: string; attach: string }> = {
-  boostedai: { subject: "BoostedAI watchlist", attach: "your Boosted.ai unified-data CSV (or a watchlist screenshot)" },
   sia: { subject: "SIA", attach: "your SIA CSV export (or a SIA watchlist screenshot)" },
   marketedge: { subject: "MarketEdge", attach: "your ChartScout “Likes” CSV export" },
 };

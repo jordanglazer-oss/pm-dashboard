@@ -141,7 +141,7 @@ export function StockSummaryCard({ stock }: { stock: ScoredStock }) {
         )}
         <span><span className="text-ink-3">Next earnings</span> {earnings ?? "—"}</span>
         {!isFund(stock) && <span><span className="text-ink-3">Sector</span> {stock.sector || "—"}</span>}
-        <span className="ml-auto text-[11px] text-ink-faint">sources: FactSet · SIA · BoostedAI · MarketEdge · RBC/JPM/MS reports · Synthesis (AI)</span>
+        <span className="ml-auto text-[11px] text-ink-faint">sources: FactSet · SIA · MarketEdge · RBC/JPM/MS reports · Synthesis (AI)</span>
       </div>
     </section>
   );

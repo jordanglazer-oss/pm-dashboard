@@ -3,10 +3,9 @@
 /**
  * Shared editable inputs for external-scoring fields:
  *   - EditableNumberCell — partial-typing-safe number input with bounds
- *     and on-blur / Enter commit. Used for FactSet target, analyst count,
- *     BoostedAI rating, and SIA SMAX.
- *   - ConsensusButton — control that cycles through BoostedAI consensus
- *     values on click (Strong Buy → Buy → Hold → Sell → Strong Sell → —).
+ *     and on-blur / Enter commit. Used for FactSet target, analyst count
+ *     and SIA SMAX.
+ *   (The BoostedAI consensus chip that lived here was removed 2026-11-29.)
  *
  * Originally lived inline in the Inbox tab. Lifted to a shared module so
  * the Stock page can render the same inputs under the AI Rating and
@@ -15,10 +14,6 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
-import {
-  consensusLabel,
-  type BoostedAiConsensus,
-} from "@/app/lib/external-scoring";
 
 export function EditableNumberCell({
   value,
@@ -112,59 +107,5 @@ export function EditableNumberCell({
       aria-label={ariaLabel}
       className={`${width} h-7 rounded-control border border-line bg-surface px-2 text-right font-mono text-[12.5px] text-ink outline-none placeholder:text-ink-faint focus:border-accent-border`}
     />
-  );
-}
-
-/** Colour by job: the consensus word carries its own sign. */
-function consensusTextTone(c: BoostedAiConsensus | null): string {
-  if (!c) return "text-ink-3";
-  if (c === "strong-buy" || c === "buy") return "text-pos";
-  if (c === "hold") return "text-warn";
-  return "text-neg";
-}
-
-/**
- * Cycle-on-click consensus control. Left-click advances forward, right-click
- * or shift-click reverses. Width is locked so it doesn't shift the
- * surrounding table when the label changes length.
- */
-export function ConsensusButton({
-  value,
-  onChange,
-  ariaLabel,
-}: {
-  value: BoostedAiConsensus | null;
-  onChange: (next: BoostedAiConsensus | null) => void;
-  ariaLabel: string;
-}) {
-  const cycle: (BoostedAiConsensus | null)[] = [
-    null,
-    "strong-buy",
-    "buy",
-    "hold",
-    "sell",
-    "strong-sell",
-  ];
-  const idx = value == null ? 0 : Math.max(0, cycle.indexOf(value));
-  const advance = (forward: boolean) => {
-    const len = cycle.length;
-    const next = forward ? (idx + 1) % len : (idx - 1 + len) % len;
-    onChange(cycle[next]);
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={(e) => advance(!e.shiftKey)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        advance(false);
-      }}
-      aria-label={ariaLabel}
-      title="Click to cycle to the next consensus value. Shift-click or right-click to go backwards. Drives aiRating along with the numeric rating."
-      className={`inline-flex h-7 w-[92px] cursor-pointer items-center justify-center whitespace-nowrap rounded-control border border-line bg-surface px-2 text-[12.5px] font-medium transition-colors hover:bg-surface-hover ${consensusTextTone(value)}`}
-    >
-      {consensusLabel(value)}
-    </button>
   );
 }

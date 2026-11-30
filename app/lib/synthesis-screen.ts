@@ -108,6 +108,9 @@ export function computeInputsHash(input: {
               d: tech.marketEdge.opinionDate ?? null,
             }
           : null,
+        // Boosted.ai was retired 2026-11-29 and is no longer sent to the model.
+        // The two fields stay in this fingerprint ONLY so verdicts already on
+        // file are not all marked stale at once; the stored values are frozen.
         boosted: tech.boostedAi ?? null,
         boostedConsensus: tech.boostedAiConsensus ?? null,
         sia: tech.sia ?? null,
@@ -250,7 +253,7 @@ function staleTag(age: number | null): string {
 
 export function formatThirdPartyTechForPrompt(tech: ThirdPartyTech | undefined): string {
   const header = "=== THIRD-PARTY TECHNICAL OPINIONS (external vendors — corroborating input only) ===";
-  if (!tech || (!tech.marketEdge && tech.boostedAi == null && tech.sia == null)) {
+  if (!tech || (!tech.marketEdge && tech.sia == null)) {
     return `${header}\nNone on file.`;
   }
   const now = Date.now();
@@ -265,13 +268,6 @@ export function formatThirdPartyTechForPrompt(tech: ThirdPartyTech | undefined):
         : null,
     ].filter(Boolean);
     lines.push(`MarketEdge: ${parts.join(", ")}${staleTag(daysOld(me.opinionDate, now))}`);
-  }
-  if (tech.boostedAi != null || tech.boostedAiConsensus) {
-    const parts = [
-      tech.boostedAi != null ? `rating ${tech.boostedAi}/5` : null,
-      tech.boostedAiConsensus ? `consensus ${tech.boostedAiConsensus}` : null,
-    ].filter(Boolean);
-    lines.push(`BoostedAI (ML forward-return model): ${parts.join(", ")}${staleTag(daysOld(tech.boostedAsOf, now))}`);
   }
   if (tech.sia != null) {
     lines.push(

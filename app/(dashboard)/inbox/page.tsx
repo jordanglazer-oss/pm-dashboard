@@ -11,20 +11,15 @@ import { StatStrip } from "@/app/components/StatStrip";
 import { isScoreable, marketEdgeApplies } from "@/app/lib/scoring";
 import { canonicalTicker } from "@/app/lib/ticker";
 import {
-  mapBoostedAiToAiRating,
   mapSmaxToRelativeStrength,
   mapPowerRatingToMarketEdge,
-  consensusLabel,
-  consensusToneClass,
-  type BoostedAiConsensus,
   type MarketEdgeOpinion,
 } from "@/app/lib/external-scoring";
-import { applySiaEntries, applyBoostedEntries, applyMarketEdgeRows, type StockPatch } from "@/app/lib/stock-patches";
+import { applySiaEntries, applyMarketEdgeRows, type StockPatch } from "@/app/lib/stock-patches";
 import { parseMarketEdgeCsv } from "@/app/lib/marketedge-csv";
 import { parseSiaCsv } from "@/app/lib/sia-csv";
 import { tickersEqual, sameCompanyLoose } from "@/app/lib/ticker";
 import { UNIVERSE_MIN_ROWS, isNamedUniverseExport, looksLikeCompleteIndexCut } from "@/app/lib/sia-universe-shared";
-import { parseBoostedCsv } from "@/app/lib/boosted-csv";
 type FactsetEntry = { date: string; label: string; event: string | null };
 /** ticker → kind → newest entry of that kind. */
 type FactsetSummary = Record<string, Record<string, FactsetEntry>>;
@@ -250,66 +245,6 @@ function EditableNumberCell({
   );
 }
 
-/**
- * BoostedAI consensus value as a click-through cycling chip. Each click
- * advances to the next value in the cycle:
- *
- *   — (empty) → Strong Buy → Buy → Hold → Sell → Strong Sell → — → ...
- *
- * Right-click / shift-click reverses the direction (handy for over-shoots).
- * The chip is color-coded by current value via consensusToneClass.
- *
- * Cycling order goes bullish → bearish on left-click. The full cycle
- * (5 values + empty) is 6 states, so worst case the user clicks 5x to
- * reach a target. With shift-click reversing, the actual maximum is 3
- * clicks (cycle is bi-directional, midpoint is 3 from any other state).
- */
-function ConsensusButton({
-  value,
-  onChange,
-  ariaLabel,
-}: {
-  value: BoostedAiConsensus | null;
-  onChange: (next: BoostedAiConsensus | null) => void;
-  ariaLabel: string;
-}) {
-  // Cycle order — bullish first since that's the most common starting
-  // point when triaging Coverage Checklist entries.
-  const cycle: (BoostedAiConsensus | null)[] = [
-    null,
-    "strong-buy",
-    "buy",
-    "hold",
-    "sell",
-    "strong-sell",
-  ];
-  const idx = value == null ? 0 : Math.max(0, cycle.indexOf(value));
-  const advance = (forward: boolean) => {
-    const len = cycle.length;
-    const next = forward ? (idx + 1) % len : (idx - 1 + len) % len;
-    onChange(cycle[next]);
-  };
-
-  // Button is locked to w-[68px] + text-[7px] so the Coverage Checklist's
-  // Consensus column stays the same width whether the chip shows "BUY" or
-  // "STRONG SELL" — otherwise every cycle shifts the entire table.
-  return (
-    <button
-      type="button"
-      onClick={(e) => advance(!e.shiftKey)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        advance(false);
-      }}
-      aria-label={ariaLabel}
-      title="Click to cycle to the next consensus value. Shift-click or right-click to go backwards. Drives aiRating along with the numeric rating."
-      className={`inline-flex w-[82px] cursor-pointer items-center justify-center whitespace-nowrap rounded-control border px-2 py-0.5 text-[11px] font-medium transition-colors hover:opacity-90 ${consensusToneClass(value)}`}
-    >
-      {consensusLabel(value)}
-    </button>
-  );
-}
-
 type ReportsRow = {
   ticker: string;
   source: "rbc" | "jpm" | "morningstar";
@@ -507,10 +442,6 @@ export default function InboxPage() {
      *  it was), null when none has arrived. */
     /** kind → newest entry of that kind (one table column each). */
     factset: Record<string, FactsetEntry>;
-    /** Raw BoostedAI rating (0-5). Lives on the Stock itself. */
-    boostedAi: number | null;
-    /** BoostedAI consensus recommendation. */
-    boostedAiConsensus: BoostedAiConsensus | null;
     /** Raw SIA score (0-10). Lives on the Stock itself. */
     sia: number | null;
     /** MarketEdge Power Rating (−60…+100). Drives the marketEdge score. */
@@ -561,8 +492,6 @@ export default function InboxPage() {
       jpmDate: has?.jpm ?? null,
       mornDate: has?.morningstar ?? null,
       factset: fs ?? {},
-      boostedAi: typeof s.boostedAi === "number" ? s.boostedAi : null,
-      boostedAiConsensus: s.boostedAiConsensus ?? null,
       sia: typeof s.sia === "number" ? s.sia : null,
       marketEdgePowerRating: typeof s.marketEdge?.powerRating === "number" ? s.marketEdge.powerRating : null,
       marketEdgeOpinion: s.marketEdge?.opinion ?? null,
@@ -575,7 +504,7 @@ export default function InboxPage() {
 
   // Column sort, persisted via uiPrefs so the preference sticks across
   // refreshes and devices.
-  type CoverageSortKey = "ticker" | "name" | "bucket" | "rbc" | "jpm" | "morn" | "factset" | "boostedAi" | "consensus" | "sia" | "marketEdge" | "status";
+  type CoverageSortKey = "ticker" | "name" | "bucket" | "rbc" | "jpm" | "morn" | "factset" | "sia" | "marketEdge" | "status";
   const covSortKey = (uiPrefs["inbox.coverageSortKey"] as CoverageSortKey) || "status";
   const covSortDir = uiPrefs["inbox.coverageSortDir"] || "asc";
   const toggleCovSort = (key: CoverageSortKey) => {
@@ -629,19 +558,6 @@ export default function InboxPage() {
           cmp = cmpDate(newest(a), newest(b));
           break;
         }
-        case "boostedAi": cmp = cmpNum(a.boostedAi, b.boostedAi); break;
-        case "consensus": {
-          // Sort by bullishness: Strong Sell (0) → Sell (1) → Hold (2) → Buy (3) → Strong Buy (4)
-          const order: Record<string, number> = { "strong-sell": 0, "sell": 1, "hold": 2, "buy": 3, "strong-buy": 4 };
-          const ac = a.boostedAiConsensus ? order[a.boostedAiConsensus] : -1;
-          const bc = b.boostedAiConsensus ? order[b.boostedAiConsensus] : -1;
-          // Nulls (no consensus) sort to the end regardless of direction
-          if (ac < 0 && bc < 0) cmp = 0;
-          else if (ac < 0) cmp = 1;
-          else if (bc < 0) cmp = -1;
-          else cmp = ac - bc;
-          break;
-        }
         case "sia": cmp = cmpNum(a.sia, b.sia); break;
         case "marketEdge": cmp = cmpNum(a.marketEdgePowerRating, b.marketEdgePowerRating); break;
         case "status":
@@ -660,35 +576,8 @@ export default function InboxPage() {
     });
   })();
 
-  // Save raw BoostedAI rating (0-5). Also recomputes and writes the
-  // derived dashboard aiRating score (0-2) using the current consensus.
-  // Falls back to null if both rating + consensus end up missing, in
-  // which case the existing manual aiRating is left untouched.
-  // Manual edits to BoostedAI / SIA bump *LastReadAt — that's the user's
-  // own way of telling the system "this value is current." Clears the
-  // post-screenshot warning chip on the stock page.
-  const saveBoostedAi = (ticker: string, rating: number | null) => {
-    updateStockFields(ticker, {
-      boostedAi: rating == null ? undefined : rating,
-      boostedLastReadAt: new Date().toISOString(),
-    });
-    const current = stocks.find((s) => s.ticker === ticker);
-    const consensus = current?.boostedAiConsensus ?? null;
-    const mapped = mapBoostedAiToAiRating(rating, consensus);
-    if (mapped != null) updateScore(ticker, "aiRating", mapped);
-  };
-
-  const saveBoostedAiConsensus = (ticker: string, consensus: BoostedAiConsensus | null) => {
-    updateStockFields(ticker, {
-      boostedAiConsensus: consensus ?? undefined,
-      boostedLastReadAt: new Date().toISOString(),
-    });
-    const current = stocks.find((s) => s.ticker === ticker);
-    const rating = current?.boostedAi ?? null;
-    const mapped = mapBoostedAiToAiRating(rating, consensus);
-    if (mapped != null) updateScore(ticker, "aiRating", mapped);
-  };
-
+  // A manual SIA edit bumps siaLastReadAt: the user's own way of saying
+  // "this value is current". Clears the post-screenshot warning chip.
   const saveSia = (ticker: string, smax: number | null) => {
     updateStockFields(ticker, {
       sia: smax == null ? undefined : smax,
@@ -727,16 +616,16 @@ export default function InboxPage() {
     updateStockFields(ticker, { marketEdge: me });
   };
 
-  // ── SIA + BoostedAI screenshot importer ───────────────────────────
+  // ── SIA screenshot importer ───────────────────────────────────────
   // Watchlist screenshots → Anthropic vision → per-stock updates.
   // - Screenshot wins ONLY when it has a value (a row vision couldn't read
   //   leaves the existing manual value alone).
   // - Per-stock chip appears when stock.siaLastScreenshotAt >
   //   stock.siaLastReadAt — i.e. an upload happened that did NOT read a
   //   value for this name. Manual edits clear the chip by bumping
-  //   siaLastReadAt. Same for Boosted.
+  //   siaLastReadAt.
   type ScreenshotImportSummary = {
-    source: "sia" | "boosted";
+    source: "sia";
     cached: boolean;
     rowsParsed: number;
     matched: number;
@@ -768,7 +657,7 @@ export default function InboxPage() {
     [stocks, suggestedRecords, bookTickers],
   );
 
-  /** Dispatch a StockPatch[] through the React context. Used by SIA + Boosted
+  /** Dispatch a StockPatch[] through the React context. Used by SIA
    *  + MarketEdge importers to apply the patches computed by the shared
    *  app/lib/stock-patches helpers. */
   const dispatchPatches = useCallback((patches: StockPatch[]) => {
@@ -793,11 +682,8 @@ export default function InboxPage() {
   }, [updateStockFields, updateScore, bookTickers]);
   const [screenshotImportSummary, setScreenshotImportSummary] = useState<ScreenshotImportSummary | null>(null);
   const [siaImporting, setSiaImporting] = useState(false);
-  const [boostedImporting, setBoostedImporting] = useState(false);
   const siaFileRef = useRef<HTMLInputElement>(null);
   const siaCsvFileRef = useRef<HTMLInputElement>(null);
-  const boostedFileRef = useRef<HTMLInputElement>(null);
-  const boostedCsvFileRef = useRef<HTMLInputElement>(null);
 
   /** Read a File as a base64 data URL — the format the scrape endpoints accept. */
   const fileToDataUrl = (file: File): Promise<string> =>
@@ -968,90 +854,6 @@ export default function InboxPage() {
     }
   }, [importPool, stocks, dispatchPatches]);
 
-  /** BoostedAI CSV — preferred over the screenshot (more reliable, $0).
-   *  Reads the Boosted.ai unified-data export (TICKER + AVERAGE RATING +
-   *  CONSENSUS RECOMMENDATION), then feeds the same applyBoostedEntries
-   *  helper as the screenshot path. */
-  const handleBoostedCsv = useCallback(async (file: File) => {
-    setBoostedImporting(true);
-    setScreenshotImportSummary(null);
-    try {
-      const text = await file.text();
-      const parsed = parseBoostedCsv(text);
-      if (parsed.errors.length > 0) {
-        setScreenshotImportSummary({
-          source: "boosted", cached: false, rowsParsed: 0, matched: 0, updated: 0,
-          inScreenshotButUnreadable: [], expectedButMissing: [], unmatched: [],
-          errors: parsed.errors,
-        });
-        return;
-      }
-      const expected = importPool.filter(isScoreable);
-      const now = new Date().toISOString();
-      const { patches, summary } = applyBoostedEntries(expected, parsed.rows, now, importPool);
-      dispatchPatches(patches);
-      setScreenshotImportSummary({ source: "boosted", cached: false, ...summary, errors: [] });
-    } catch (e) {
-      setScreenshotImportSummary({
-        source: "boosted", cached: false, rowsParsed: 0, matched: 0, updated: 0,
-        inScreenshotButUnreadable: [], expectedButMissing: [], unmatched: [],
-        errors: [`Parse failed: ${e instanceof Error ? e.message : String(e)}`],
-      });
-    } finally {
-      setBoostedImporting(false);
-      if (boostedCsvFileRef.current) boostedCsvFileRef.current.value = "";
-    }
-  }, [importPool, dispatchPatches]);
-
-  const handleBoostedScreenshots = useCallback(async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setBoostedImporting(true);
-    setScreenshotImportSummary(null);
-    const errors: string[] = [];
-    try {
-      const attachments = await Promise.all(
-        Array.from(files).map(async (f) => ({
-          id: `boosted-${f.name}-${f.size}-${f.lastModified}`,
-          label: f.name,
-          dataUrl: await fileToDataUrl(f),
-        })),
-      );
-      const res = await fetch("/api/boosted-ai-scrape", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ attachments }),
-      });
-      if (!res.ok) {
-        const t = await res.text();
-        throw new Error(`scrape failed (HTTP ${res.status}): ${t.slice(0, 200)}`);
-      }
-      const data = await res.json() as {
-        entries: Array<{ ticker: string; rating?: number; consensus?: BoostedAiConsensus }>;
-        cached?: boolean;
-      };
-      const expected = importPool.filter(isScoreable);
-      const now = new Date().toISOString();
-      // Pass `stocks` so held ETFs/funds drop out of "unmatched" silently.
-      const { patches, summary } = applyBoostedEntries(expected, data.entries || [], now, importPool);
-      dispatchPatches(patches);
-      setScreenshotImportSummary({
-        source: "boosted",
-        cached: Boolean(data.cached),
-        ...summary,
-        errors,
-      });
-    } catch (e) {
-      errors.push(e instanceof Error ? e.message : String(e));
-      setScreenshotImportSummary({
-        source: "boosted", cached: false, rowsParsed: 0, matched: 0, updated: 0,
-        inScreenshotButUnreadable: [], expectedButMissing: [], unmatched: [], errors,
-      });
-    } finally {
-      setBoostedImporting(false);
-      if (boostedFileRef.current) boostedFileRef.current.value = "";
-    }
-  }, [importPool, dispatchPatches]);
-
   // ── MarketEdge ("ChartScout") CSV importer ────────────────────────
   // Weekly upload of the ChartScout Likes export. We pull just the four
   // columns we care about by HEADER NAME (so re-ordered exports keep
@@ -1114,11 +916,10 @@ export default function InboxPage() {
   //    MarketEdge only counts names it applies to (US / dual-listed) — a
   //    pure-Canadian blank is N/A, not a gap.
   //    NB: we deliberately use "value missing" rather than the per-stock
-  //    lastScreenshotAt/lastReadAt staleness signal. The PM sends SIA /
-  //    Boosted as SEPARATE Portfolio + Watchlist CSVs, so each import marks
+  //    lastScreenshotAt/lastReadAt staleness signal. The PM sends SIA
+  //    as SEPARATE Portfolio + Watchlist CSVs, so each import marks
   //    the other list's names as "not captured" — a false stale. A simple
   //    "does this name have a value?" check is the honest signal. ────────
-  const boostedGap = coverageRows.filter((r) => r.boostedAi == null).length;
   const siaGap = coverageRows.filter((r) => r.sia == null).length;
   const marketEdgeGap = coverageRows.filter((r) => r.marketEdgeApplies && r.marketEdgePowerRating == null).length;
 
@@ -1207,10 +1008,9 @@ export default function InboxPage() {
           // missing or stale for each external feed. Green when a source is
           // fully reflected; amber with a count when something didn't land.
           <StatStrip
-            cols={3}
+            cols={2}
             className="!rounded-none !border-x-0 !border-t-0 !border-b-line-soft"
             items={[
-              { label: "BoostedAI", gap: boostedGap },
               { label: "SIA", gap: siaGap },
               { label: "MarketEdge", gap: marketEdgeGap },
             ].map((f) => ({
@@ -1268,8 +1068,6 @@ export default function InboxPage() {
                 <th className="w-[184px] cursor-pointer select-none hover:text-ink" onClick={() => toggleCovSort("factset")} title="Newest FactSet alert of each kind held for this name.">
                   FactSet{covArrow("factset")}
                 </th>
-                <th className="n w-[68px] cursor-pointer select-none hover:text-ink" onClick={() => toggleCovSort("boostedAi")} title="Raw BoostedAI rating (0-5, decimals OK). Combined with Consensus to auto-derive the dashboard's aiRating (0-2).">Boosted.ai{covArrow("boostedAi")}</th>
-                <th className="w-[84px] cursor-pointer select-none hover:text-ink" onClick={() => toggleCovSort("consensus")} title="BoostedAI consensus recommendation. Combined with the numeric rating to auto-derive aiRating (Strong Buy / Buy → 2, Hold → 1, Sell / Strong Sell → 0).">Consensus{covArrow("consensus")}</th>
                 <th className="n w-[58px] cursor-pointer select-none hover:text-ink" onClick={() => toggleCovSort("sia")} title="SIA SMAX score (0-10 integer). Maps to relativeStrength: 8-10 → 2, 6-7 → 1, 0-5 → 0.">SIA SMAX{covArrow("sia")}</th>
                 <th className="n w-[88px] cursor-pointer select-none hover:text-ink" onClick={() => toggleCovSort("marketEdge")} title="MarketEdge Power Rating (−60…+100) and Opinion. Power Rating drives the marketEdge score: ≥ +60 → 2 (Long), −27…+59 → 1 (Neutral), < −27 → 0 (Avoid). Click the rating to edit; click the opinion chip to cycle. N/A for pure-Canadian names (MarketEdge covers US listings only).">MarketEdge{covArrow("marketEdge")}</th>
                 <th className="w-[104px] cursor-pointer select-none hover:text-ink" onClick={() => toggleCovSort("status")} title="Sort by overall coverage status (No reports / Partial / Both). Ascending shows gaps first.">Status{covArrow("status")}</th>
@@ -1335,31 +1133,6 @@ export default function InboxPage() {
                           );
                         })}
                       </div>
-                    </td>
-                    <td className="n">
-                      <div className="flex items-center justify-end gap-1">
-                        {r.boostedAi == null && (
-                          <span className="inline-flex text-warn" title="No BoostedAI rating for this name yet. Send the Boosted.ai unified-data CSV, or edit the value here."><AppIcon name="warn" size={11} /></span>
-                        )}
-                        <EditableNumberCell
-                          value={r.boostedAi}
-                          step="0.1"
-                          min={0}
-                          max={5}
-                          onCommit={(next) => saveBoostedAi(r.displayTicker, next)}
-                          width="w-14"
-                          placeholder="—"
-                          ariaLabel={`BoostedAI rating for ${r.displayTicker}`}
-                          formatDisplay={(n) => n.toFixed(1)}
-                        />
-                      </div>
-                    </td>
-                    <td>
-                      <ConsensusButton
-                        value={r.boostedAiConsensus}
-                        ariaLabel={`BoostedAI consensus for ${r.displayTicker}`}
-                        onChange={(next) => saveBoostedAiConsensus(r.displayTicker, next)}
-                      />
                     </td>
                     <td className="n">
                       <div className="flex items-center justify-end gap-1">
@@ -1507,17 +1280,17 @@ export default function InboxPage() {
         ))}
       </section>
 
-      {/* ── SIA + BoostedAI screenshot importer ──
+      {/* ── SIA screenshot importer ──
           Watchlist screenshots → Anthropic vision → per-stock updates.
           Screenshot wins ONLY when it has a value; manual stays otherwise.
-          Hash-gated cache (pm:sia-scrape-cache, pm:boosted-ai-scrape-cache)
+          Hash-gated cache (pm:sia-scrape-cache)
           so re-uploading an unchanged image costs zero Anthropic tokens. */}
       <section className="panel">
         <div className="panel-h">
           <span className="t">Imports</span>
-          <span className="m">SIA · BoostedAI · MarketEdge — CSV preferred, screenshot as the fallback</span>
+          <span className="m">SIA · MarketEdge. CSV preferred, screenshot as the fallback</span>
         </div>
-        <div className="grid divide-y divide-line-soft lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+        <div className="grid divide-y divide-line-soft lg:grid-cols-2 lg:divide-x lg:divide-y-0">
           {/* SIA upload zone — CSV preferred (instant, $0, 100% reliable);
               screenshot is the fallback when CSV isn't available. */}
           <div className="px-3.5 py-3">
@@ -1564,53 +1337,6 @@ export default function InboxPage() {
             </div>
             <p className="text-[11px] leading-4 text-ink-3">
               Reads <span className="font-mono">SYM · SMAX</span> per row (CSV) or via vision (screenshot). Updates <code>sia</code> and recomputes the relativeStrength score.
-            </p>
-          </div>
-          {/* BoostedAI upload zone — CSV preferred; screenshot is the fallback. */}
-          <div className="px-3.5 py-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[12.5px] font-medium text-ink">BoostedAI watchlist</span>
-              <div className="flex items-center gap-1.5">
-                {/* CSV (preferred) */}
-                <input
-                  ref={boostedCsvFileRef}
-                  type="file"
-                  accept=".csv,.tsv,text/csv,text/tab-separated-values,text/plain"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleBoostedCsv(f);
-                  }}
-                  className="hidden"
-                  id="boosted-csv-input"
-                />
-                <label
-                  htmlFor="boosted-csv-input"
-                  className={boostedImporting ? "inline-flex h-7 items-center rounded-control bg-line px-3 text-[12.5px] font-medium text-ink-3 cursor-wait" : "inline-flex h-7 cursor-pointer items-center rounded-control bg-ink px-3 text-[12.5px] font-medium text-white transition-colors hover:bg-ink-2"}
-                  title="Preferred: the Boosted.ai unified-data CSV export. 100% reliable, no Anthropic spend, instant."
-                >
-                  {boostedImporting ? "Working…" : "Upload CSV"}
-                </label>
-                {/* Screenshot (fallback) */}
-                <input
-                  ref={boostedFileRef}
-                  type="file"
-                  accept="image/*,.pdf,application/pdf"
-                  multiple
-                  onChange={(e) => void handleBoostedScreenshots(e.target.files)}
-                  className="hidden"
-                  id="boosted-screenshot-input"
-                />
-                <label
-                  htmlFor="boosted-screenshot-input"
-                  className={boostedImporting ? "inline-flex h-7 items-center rounded-control border border-line bg-surface-2 px-2.5 text-[12.5px] text-ink-3 cursor-wait" : "inline-flex h-7 cursor-pointer items-center rounded-control border border-line bg-surface px-2.5 text-[12.5px] text-ink-2 transition-colors hover:bg-surface-hover"}
-                  title="Fallback when the CSV export isn't handy. Vision-parsed; one Anthropic call per upload."
-                >
-                  Screenshot
-                </label>
-              </div>
-            </div>
-            <p className="text-[11px] leading-4 text-ink-3">
-              Reads <span className="font-mono">TICKER · AVERAGE RATING · CONSENSUS</span> (CSV) or via vision (screenshot). Updates both BoostedAI fields and recomputes the aiRating score.
             </p>
           </div>
           {/* ── MarketEdge ("ChartScout") weekly CSV ──
@@ -1824,15 +1550,6 @@ export default function InboxPage() {
                 </td>
                 <td>Reads <span className="font-mono">SYM</span> + <span className="font-mono">SMAX</span> per row. Updates each matched stock&apos;s SMAX and recomputes the SIA score. CSV is auto-detected; held ETFs/funds are skipped silently.</td>
                 <td className="font-mono">SIA — Mar 5</td>
-              </tr>
-              <tr>
-                <td className="font-mono">BoostedAI <span className="text-ink-3">or</span> Boosted</td>
-                <td>
-                  <span className="text-pos font-semibold">CSV (preferred)</span>
-                  <br />or screenshot (PNG/JPG/PDF)
-                </td>
-                <td>Reads <span className="font-mono">TICKER</span> + <span className="font-mono">AVERAGE RATING</span> + <span className="font-mono">CONSENSUS RECOMMENDATION</span> per row. Updates the BoostedAI fields and recomputes the AI Rating score. Send the Boosted.ai unified-data CSV export; held ETFs/funds are skipped silently.</td>
-                <td className="font-mono">BoostedAI watchlist</td>
               </tr>
               <tr>
                 <td className="font-mono">MarketEdge <span className="text-ink-3">or</span> ChartScout</td>

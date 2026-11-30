@@ -29,7 +29,7 @@ export function SetupChip({
   const toneCls =
     tone === "pos" ? "bg-pos-soft text-pos" : tone === "warn" ? "bg-warn-soft text-warn" : tone === "neg" ? "bg-neg-soft text-neg" : "bg-line-soft text-ink-3";
   const title = [
-    r.score != null ? `Setup ${r.rawPoints}/${r.availableMax}${r.chartingScored ? " (charting scored — /9 basis)" : " (feeds only — /6 basis; score charting to move to /9)"}` : "Setup: not enough inputs",
+    r.score != null ? `Setup ${r.rawPoints}/${r.availableMax}${r.chartingScored ? " (charting scored, /7 basis)" : " (feeds only, /4 basis; score charting to move to /7)"}` : "Setup: not enough inputs",
     ...r.inputs.map((i) => `${i.label}: ${i.present && i.points != null ? `${i.points}/${i.max}` : "—"}${i.note ? ` · ${i.note}` : ""}`),
     ...r.flags.map((f) => `${f.notch ? "▼ " : "• "}${f.label}`),
   ].join("\n");

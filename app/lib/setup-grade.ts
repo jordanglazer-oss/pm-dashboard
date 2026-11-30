@@ -11,23 +11,28 @@
  *
  *   Input             Points   Source
  *   SIA SMAX           0–2     stock.scores.relativeStrength (existing tier map)
- *   BoostedAI          0–2     stock.scores.aiRating (existing map, clamped ≥ 0)
  *   MarketEdge         0–2     stock.scores.marketEdge (existing Opinion map)
  *   Charting (PM)      0–3     stock.scores.charting, 1-for-1, ONLY once the PM has
  *                              actually scored it (see below), with staleness
  *
- * The BASE grade is out of 6 (the three imported feeds). It becomes out of 9
+ * BoostedAI was a third feed (0–2) until 2026-11-29, when the subscription
+ * was cancelled. It was REMOVED, not zeroed: the grade was already read on
+ * the points present, so the two remaining feeds carry the whole base (what
+ * a name with no Boosted read always did). The stored `scores.aiRating` /
+ * `boostedAi` values stay on the record, unread.
+ *
+ * The BASE grade is out of 4 (the two imported feeds). It becomes out of 7
  * when the PM has scored charting. Charting is rarely filled in and a stored
  * 0 used to be indistinguishable from "never looked at it", so the rule is:
  * charting counts iff the value is > 0 OR the PM has stamped it (a
  * manualScoredAt.charting date, written by every manual edit — so clicking
- * "0" is an explicit, real 0). Anything else is n/a and the grade stays /6.
+ * "0" is an explicit, real 0). Anything else is n/a and the grade stays /4.
  * Price vs the 200-day is reported as a note, not points — it overlaps SIA
  * and MarketEdge on trend and Jordan asked for the base to be exactly the
- * three feeds.
+ * imported feeds.
  *
  * Missing inputs ABSTAIN: the grade is read on the points present
- * (minimum two feeds), normalised to a 0–10 band for the five grades. No
+ * (minimum two inputs), normalised to a 0–10 band for the five grades. No
  * hysteresis — setup is allowed to move fast; that is the point of
  * separating it from conviction.
  *
@@ -38,7 +43,7 @@
  * Charting staleness: the PM's read is the only input that sees structure
  * (bases, breakouts, levels) rather than momentum, which is why it keeps a
  * 3-point ceiling — but a 3 entered four months ago is still a 3 while the
- * three feeds have refreshed many times. So: ≤ CHARTING_FRESH_DAYS full
+ * feeds have refreshed many times. So: ≤ CHARTING_FRESH_DAYS full
  * weight; ≤ CHARTING_STALE_DAYS half weight (flagged); older → abstains
  * (flagged); undated → full weight, flagged "age unknown".
  *
@@ -46,17 +51,17 @@
  */
 
 import type { Stock } from "./types";
-import { boostedAiApplies, marketEdgeApplies, siaApplies } from "./scoring";
+import { marketEdgeApplies, siaApplies } from "./scoring";
 import { marketEdgeWarning } from "./external-scoring";
 
 export type SetupGrade = "Strong" | "Constructive" | "Neutral" | "Weak" | "Broken";
 
 /** Grade bands are read on a 0–10 normalisation of the points present. */
 export const SETUP_MAX = 10;
-/** The three imported feeds — the base out-of. */
-export const SETUP_BASE_MAX = 6;
+/** The two imported feeds (SIA, MarketEdge) — the base out-of. */
+export const SETUP_BASE_MAX = 4;
 /** Base + PM charting. */
-export const SETUP_FULL_MAX = 9;
+export const SETUP_FULL_MAX = 7;
 export const CHARTING_FRESH_DAYS = 45;
 export const CHARTING_STALE_DAYS = 90;
 /** Percentile-point drop in SIA relative strength that knocks a notch. Mirrors
@@ -66,7 +71,7 @@ export const SIA_DROP_NOTCH = 15;
 /** Fewer present inputs than this → no grade (not enough evidence). */
 export const MIN_INPUTS = 2;
 
-export type SetupInputKey = "sia" | "boostedAi" | "marketEdge" | "charting";
+export type SetupInputKey = "sia" | "marketEdge" | "charting";
 
 export type SetupInput = {
   key: SetupInputKey;
@@ -90,10 +95,10 @@ export type SetupFlag = {
 export type SetupResult = {
   /** 0–SETUP_MAX normalisation of the points present (grade bands). null when < MIN_INPUTS. */
   score: number | null;
-  /** Points actually summed and the out-of: 6 (feeds only) or 9 (charting scored), less any absent feed. */
+  /** Points actually summed and the out-of: 4 (feeds only) or 7 (charting scored), less any absent feed. */
   rawPoints: number;
   availableMax: number;
-  /** Whether the PM's charting read is counted (the /9 case). */
+  /** Whether the PM's charting read is counted (the /7 case). */
   chartingScored: boolean;
   /** Grade after notches. null when < MIN_INPUTS present. */
   grade: SetupGrade | null;
@@ -158,7 +163,7 @@ export function chartingIsScored(stock: Pick<Stock, "scores" | "manualScoredAt">
 function chartingInput(stock: Stock, nowMs: number, flags: SetupFlag[]): SetupInput {
   const raw = stock.scores?.charting;
   if (!chartingIsScored(stock) || typeof raw !== "number") {
-    flags.push({ kind: "charting-unscored", label: "Charting not scored — grade is /6", notch: false });
+    flags.push({ kind: "charting-unscored", label: "Charting not scored — grade is /4", notch: false });
     return { key: "charting", label: "Charting (PM)", points: null, max: 3, present: false, note: "n/a — not scored" };
   }
   const value = clamp(raw, 0, 3);
@@ -194,16 +199,6 @@ export function computeSetup(stock: Stock, ctx: SetupContext = {}): SetupResult 
     inputs.push({ key: "sia", label: "SIA", points: pts, max: 2, present: true, note: typeof stock.sia === "number" ? `SMAX ${stock.sia}` : undefined });
   } else {
     inputs.push({ key: "sia", label: "SIA", points: null, max: 2, present: false, note: "no SMAX" });
-  }
-
-  // BoostedAI — the combined map can go negative; the setup layer floors at 0
-  // (a bearish AI read is "no support", the deterioration signal lives in the
-  // rating itself, which the PM sees on the input block).
-  if (boostedAiApplies(stock)) {
-    const pts = clamp(stock.scores.aiRating || 0, 0, 2);
-    inputs.push({ key: "boostedAi", label: "BoostedAI", points: pts, max: 2, present: true, note: typeof stock.boostedAi === "number" ? `rating ${stock.boostedAi}` : undefined });
-  } else {
-    inputs.push({ key: "boostedAi", label: "BoostedAI", points: null, max: 2, present: false, note: "no rating" });
   }
 
   // MarketEdge — Opinion-aligned 0/1/2.

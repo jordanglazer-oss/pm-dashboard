@@ -11,11 +11,11 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useStocks } from "@/app/lib/StockContext";
 import { resolveUsEquityPct } from "@/app/lib/us-equity-exposure";
-import { SCORE_GROUPS, ALL_GROUPS, SETUP_GROUP, MAX_SCORE, INSTRUMENT_LABELS } from "@/app/lib/types";
+import { SCORE_GROUPS, VISIBLE_GROUPS, SETUP_GROUP, MAX_SCORE, INSTRUMENT_LABELS } from "@/app/lib/types";
 import { GrowthMath } from "@/app/components/GrowthMath";
 import { growthHistoryField } from "@/app/lib/growth-score";
 import type { ScoreKey, Scores, FundData, ScoreDataPoint, ScoreDataPointSource, ExternalSourceNote } from "@/app/lib/types";
-import { groupTotal, isScoreable, normalizeSector, marketEdgeApplies, boostedAiApplies, siaApplies, ownershipTrendsApplies } from "@/app/lib/scoring";
+import { groupTotal, isScoreable, normalizeSector, marketEdgeApplies, siaApplies, ownershipTrendsApplies } from "@/app/lib/scoring";
 import { ratingLabelFor, ratingToneFor } from "@/app/lib/rating-bands";
 import { SetupChip } from "@/app/components/SetupChip";
 import { chartingIsScored } from "@/app/lib/setup-grade";
@@ -42,8 +42,8 @@ import { CollapsibleSection } from "@/app/components/CollapsibleSection";
 import { ThesisVerdictChip, useThesisVerdicts } from "@/app/components/ThesisVerdictChip";
 import { colorForSector } from "@/app/lib/sectorColors";
 import { useNotifications } from "@/app/lib/NotificationsContext";
-import { EditableNumberCell, ConsensusButton } from "@/app/components/EditableScoreInputs";
-import { mapBoostedAiToAiRating, mapSmaxToRelativeStrength, mapPowerRatingToMarketEdge, marketEdgeWarning, type MarketEdgeOpinion } from "@/app/lib/external-scoring";
+import { EditableNumberCell } from "@/app/components/EditableScoreInputs";
+import { mapSmaxToRelativeStrength, mapPowerRatingToMarketEdge, marketEdgeWarning, type MarketEdgeOpinion } from "@/app/lib/external-scoring";
 
 // Same threshold as the Score All flow in PortfolioOverview — a
 // composite move >5 pts is worth a "Score variance" warning so the PM
@@ -1931,7 +1931,7 @@ export default function StockDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {ALL_GROUPS.map((group) => {
+                  {VISIBLE_GROUPS.map((group) => {
                     const total = groupTotal(stock, group);
                     const pct = (total / group.maxTotal) * 100;
                     const groupOpen = expandedGroups.has(group.name);
@@ -1947,7 +1947,6 @@ export default function StockDetailPage() {
                       .filter((c) =>
                         (c.key === "ownershipTrends" && !ownershipTrendsApplies(stock)) ||
                         (c.key === "marketEdge" && !marketEdgeApplies(stock)) ||
-                        (c.key === "aiRating" && !boostedAiApplies(stock)) ||
                         (c.key === "relativeStrength" && !siaApplies(stock)))
                       .map((c) => c.label);
                     if (naLabels.length) flags.push(`N/A: ${naLabels.join(", ")}`);
@@ -2051,12 +2050,12 @@ export default function StockDetailPage() {
                                   const externalNotes = stock.externalSourceNotes ?? [];
                                   const researchNotes = stock.researchCoverageNotes ?? [];
                                   const notesForThis = isExternalSources ? externalNotes : isResearchCoverage ? researchNotes : [];
-                                  // aiRating + relativeStrength + marketEdge have inline
-                                  // BoostedAI / SIA / MarketEdge editors in their expanded body.
+                                  // relativeStrength + marketEdge have inline
+                                  // SIA / MarketEdge editors in their expanded body.
                                   // Always offer the toggle for them so the PM can enter those raw
                                   // scores here — even before a Claude re-score produced an
                                   // explanation.
-                                  const hasExternalEditor = cat.key === "aiRating" || cat.key === "relativeStrength" || cat.key === "marketEdge";
+                                  const hasExternalEditor = cat.key === "relativeStrength" || cat.key === "marketEdge";
                                   const showToggle = hasContent || hasNotesEditor || isAnalystConsensus || hasExternalEditor;
                                   const isExpanded = expandedCategories.has(cat.key);
                                   return (
@@ -2172,16 +2171,6 @@ export default function StockDetailPage() {
                                             >
                                               N/A
                                             </span>
-                                          ) : !boostedAiApplies(stock) && cat.key === "aiRating" ? (
-                                            /* Absent ≠ bearish: no BoostedAI rating/consensus imported
-                                               yet (fresh add). N/A + excluded from the composite until
-                                               the next BoostedAI import lands, then it snaps in. */
-                                            <span
-                                              className="inline-flex h-7 items-center rounded-control border border-line bg-surface px-2 font-mono text-[11.5px] text-ink-3"
-                                              title="No BoostedAI data imported for this name yet. The category is N/A and excluded from the composite (score normalized so the stock isn't penalized for missing data). It activates automatically on the next BoostedAI import."
-                                            >
-                                              N/A
-                                            </span>
                                           ) : !siaApplies(stock) && cat.key === "relativeStrength" ? (
                                             <span
                                               className="inline-flex h-7 items-center rounded-control border border-line bg-surface px-2 font-mono text-[11.5px] text-ink-3"
@@ -2213,7 +2202,7 @@ export default function StockDetailPage() {
                                                       ? "bg-ink text-white"
                                                       : "border border-line bg-surface text-ink-3 hover:bg-surface-hover hover:text-ink"
                                                   }`}
-                                                  title="Not scored — the setup grade reads out of 6 until charting is scored"
+                                                  title="Not scored — the setup grade reads out of 4 until charting is scored"
                                                 >
                                                   n/a
                                                 </button>
@@ -2303,71 +2292,6 @@ export default function StockDetailPage() {
                                           onConvertTarget={(source, fromCurrency) => convertAnalystTarget(ticker, source, fromCurrency)}
                                         />
                                       )}
-                                      {/* AI Rating: editable BoostedAI rating (0-5) + cycling
-                                          consensus chip. Score auto-derives via
-                                          mapBoostedAiToAiRating — same logic the Inbox tab uses,
-                                          so edits on either page produce identical results. */}
-                                      {isExpanded && cat.key === "aiRating" && (() => {
-                                        // Warning: the most recent BoostedAI screenshot upload did
-                                        // NOT read a value for this name. Cleared by either a
-                                        // successful screenshot read OR a manual edit (both bump
-                                        // boostedLastReadAt).
-                                        const lastShot = stock.boostedLastScreenshotAt;
-                                        const lastRead = stock.boostedLastReadAt;
-                                        const showChip = !!lastShot && (!lastRead || Date.parse(lastShot) > Date.parse(lastRead));
-                                        const nowIso = () => new Date().toISOString();
-                                        return (
-                                          <div className="flex flex-col gap-2 rounded-card border border-line bg-surface p-3">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                              <div className="text-[11px] text-ink-3">BoostedAI inputs</div>
-                                              {showChip && (
-                                                <span
-                                                  className="inline-flex items-center gap-1.5 text-[11px] text-warn"
-                                                  title={`Last BoostedAI screenshot didn't read a value for ${ticker} (uploaded ${lastShot?.slice(0, 10)}). Re-screenshot or edit a value below to clear.`}
-                                                >
-                                                  <span className="dot bg-warn" /> Last screenshot didn&apos;t capture this name
-                                                </span>
-                                              )}
-                                            </div>
-                                            <div className="flex flex-wrap items-center gap-3">
-                                              <label className="flex items-center gap-2 text-[12px]">
-                                                <span className="text-ink-2">Rating (0-5):</span>
-                                                <EditableNumberCell
-                                                  value={stock.boostedAi ?? null}
-                                                  step="0.1"
-                                                  min={0}
-                                                  max={5}
-                                                  onCommit={(next) => {
-                                                    const rating = next == null ? undefined : next;
-                                                    updateStockFields(ticker, { boostedAi: rating, boostedLastReadAt: nowIso() });
-                                                    const mapped = mapBoostedAiToAiRating(next ?? null, stock.boostedAiConsensus ?? null);
-                                                    if (mapped != null) updateScore(ticker, "aiRating", mapped);
-                                                  }}
-                                                  width="w-16"
-                                                  placeholder="—"
-                                                  ariaLabel={`BoostedAI rating for ${ticker}`}
-                                                  formatDisplay={(n) => n.toFixed(1)}
-                                                />
-                                              </label>
-                                              <label className="flex items-center gap-2 text-[12px]">
-                                                <span className="text-ink-2">Consensus:</span>
-                                                <ConsensusButton
-                                                  value={stock.boostedAiConsensus ?? null}
-                                                  ariaLabel={`BoostedAI consensus for ${ticker}`}
-                                                  onChange={(next) => {
-                                                    updateStockFields(ticker, { boostedAiConsensus: next ?? undefined, boostedLastReadAt: nowIso() });
-                                                    const mapped = mapBoostedAiToAiRating(stock.boostedAi ?? null, next);
-                                                    if (mapped != null) updateScore(ticker, "aiRating", mapped);
-                                                  }}
-                                                />
-                                              </label>
-                                            </div>
-                                            <p className="text-[11px] text-ink-3">
-                                              Score maps: rating 4.5+ &amp; bullish consensus → 2, 3.5+ &amp; any non-bearish → 1, else 0. Same logic as the Inbox tab.
-                                            </p>
-                                          </div>
-                                        );
-                                      })()}
                                       {/* Relative Strength: editable SIA SMAX (0-10). Score
                                           auto-derives via mapSmaxToRelativeStrength. */}
                                       {isExpanded && cat.key === "relativeStrength" && (() => {

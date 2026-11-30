@@ -26,7 +26,7 @@ import { useLiveModelWeights } from "@/app/lib/useLiveModelWeights";
 import { SuggestedWatchlist } from "@/app/components/SuggestedWatchlist";
 import { SuggestedFunnel } from "@/app/components/SuggestedFunnel";
 import type { PimProfileType } from "@/app/lib/pim-types";
-import { buildBoostedRows, buildSiaSymbolList, buildMarketEdgeList, boostedSymbol, siaSymbol } from "@/app/lib/watchlist-export";
+import { buildSiaSymbolList, buildMarketEdgeList, siaSymbol } from "@/app/lib/watchlist-export";
 
 /** Check if a stock has a non-empty explanation for a given category key.
  *  Handles both legacy string[] and new ScoreCategoryExplanation shapes. */
@@ -1689,7 +1689,7 @@ function RankingTable({
   /** Lookup of today's brief.riskScan keyed by normalized ticker.
    *  Optional — when absent or empty, the badge simply isn't rendered. */
   riskScanByTicker?: Map<string, { priority: string; summary: string; action: string }>;
-  /** When true, show "BoostedAI CSV" + "Copy SIA symbols" export buttons in
+  /** When true, show the "Copy SIA symbols" / MarketEdge export buttons in
    *  the header (built from this table's `stocks`). Used for the Watchlist. */
   enableExternalExports?: boolean;
   /** In-memory previous-close per ticker for the "Day" column (empty until a refresh). */
@@ -1948,23 +1948,12 @@ function RankingTable({
   // After an export, queue a reply-shell email from the inbox Gmail so the PM
   // can reply with the provider's data instead of drafting a fresh email.
   // Fire-and-forget; no-ops gracefully until the Gmail outbox poller is set up.
-  const requestProviderData = (provider: "boostedai" | "sia" | "marketedge", symbols: string[]) => {
+  const requestProviderData = (provider: "sia" | "marketedge", symbols: string[]) => {
     fetch("/api/provider-request", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ provider, symbols }),
     }).catch(() => {});
-  };
-  // BoostedAI export as a real .xlsx (single sheet, header row + data, nothing
-  // else). xlsx is dynamically imported so its ~1MB only loads on click.
-  const handleExportBoostedXlsx = async () => {
-    const rows = buildBoostedRows(exportStocks);
-    const XLSX = await import("xlsx");
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "BoostedAI");
-    XLSX.writeFile(wb, `boostedai-${new Date().toISOString().slice(0, 10)}.xlsx`);
-    requestProviderData("boostedai", exportStocks.map((s) => boostedSymbol(s.ticker)).filter(Boolean));
   };
   const handleCopySia = async () => {
     try {
@@ -2130,14 +2119,6 @@ function RankingTable({
               <>
                 <MenuSeparator />
                 <MenuLabel>Exports</MenuLabel>
-                <MenuItem
-                  keepOpen
-                  onSelect={handleExportBoostedXlsx}
-                  icon={<AppIcon name="download" size={14} strokeWidth={2} />}
-                  title={`Download a BoostedAI-ready Excel file (SYMBOL,COUNTRY,CURRENCY) for the watchlist${suggestedExportNames.length > 0 ? ` + the ${suggestedExportNames.length} Suggested name${suggestedExportNames.length === 1 ? "" : "s"}` : ""}`}
-                >
-                  BoostedAI Excel
-                </MenuItem>
                 <MenuItem
                   keepOpen
                   onSelect={handleCopySia}
@@ -2331,7 +2312,7 @@ function RankingTable({
               {showWeight && <th className={`${thClass} text-right`}>Wt %</th>}
               <th className={`${thClass} hidden lg:table-cell`} title="Latest synthesis — the sign of its risk/reward skew. Bull / Neutral / Bear.">Synthesis</th>
               <th className={`${thClass} text-right`} onClick={() => toggleSort("adjusted")}>Score{arrow("adjusted")}</th>
-              <th className={`${thClass} hidden md:table-cell`} title="Setup grade — SIA + BoostedAI + MarketEdge (/6), plus your charting read once scored (/9). Timing, read beside the conviction score.">Setup</th>
+              <th className={`${thClass} hidden md:table-cell`} title="Setup grade — SIA + MarketEdge (/4), plus your charting read once scored (/7). Timing, read beside the conviction score.">Setup</th>
               <th className={thClass} title="Automated read of the written thesis: intact / eroding / broken. Stale = not re-underwritten since the last earnings print.">Thesis status</th>
               <th className="w-8" aria-label="Detail"></th>
             </tr>

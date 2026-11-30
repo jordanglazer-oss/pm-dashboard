@@ -6,7 +6,7 @@
  *
  *   - "SIA …"            → /api/sia-scrape equivalent, applied to pm:stocks
  *   - "BoostedAI …" or
- *     "Boosted …"        → /api/boosted-ai-scrape equivalent, applied to pm:stocks
+ *     "Boosted …"        → acknowledged, NOT filed (Boosted.ai retired 2026-11-29)
  *   - "MarketEdge …" or
  *     "ChartScout …"     → MarketEdge CSV parsed + applied to pm:stocks
  *   - "Strategist …"     → file dropped into the Brief's "Analyst /
@@ -27,11 +27,7 @@
 import { getRedis } from "./redis";
 import { isBookStock, type Stock, type ScoreKey } from "./types";
 import { isScoreable } from "./scoring";
-import {
-  extractSiaFromAttachments,
-  extractBoostedFromAttachments,
-  type AttachmentInput,
-} from "./screenshot-extractors";
+import { extractSiaFromAttachments, type AttachmentInput } from "./screenshot-extractors";
 import { parseMarketEdgeCsv } from "./marketedge-csv";
 import { SUGGESTED_STOCKS_KEY, type SuggestedStock } from "./suggested-stocks";
 import { parseSiaCsv } from "./sia-csv";
@@ -40,9 +36,8 @@ import { appendSiaHistory } from "./sia-history";
 import { sameCompanyLoose, tickersEqual } from "./ticker";
 import { parseEquateRows, equateResearchRows } from "./equate-parse";
 import { writeEquateSheet } from "./equate-store";
-import { parseBoostedCsv } from "./boosted-csv";
 import { putDataUrl } from "./blob-store";
-import { applySiaEntries, applyBoostedEntries, applyMarketEdgeRows, type StockPatch } from "./stock-patches";
+import { applySiaEntries, applyMarketEdgeRows, type StockPatch } from "./stock-patches";
 import { decodeBase64DataUrl } from "./csv-utils";
 import { extractResearchEntries, type SourceKey as ResearchSourceKey } from "@/app/api/research-scrape/route";
 import { applyResearchEntries, type ResearchMergeSummary } from "./research-merge";
@@ -333,7 +328,7 @@ async function readStocks(): Promise<Stock[]> {
 
 /**
  * The pool the PROVIDER ingests match against: the book plus the Suggested
- * staging records. A suggested name is exported to SIA / MarketEdge / BoostedAI
+ * staging records. A suggested name is exported to SIA / MarketEdge
  * alongside the watchlist, so its rows have to land somewhere — without this
  * they were parsed, counted as unmatched, and dropped.
  *
@@ -915,38 +910,14 @@ async function handleSia(att: AttachmentInput, label: string): Promise<DispatchR
   };
 }
 
-async function handleBoosted(att: AttachmentInput, label: string): Promise<DispatchResult> {
-  // Route by content: image/PDF → vision; anything else → CSV (preferred:
-  // the Boosted.ai unified-data export is more reliable than a screenshot).
-  // MIME is untrusted (mail clients tag a .csv inconsistently).
-  if (!isImageDataUrl(att.dataUrl) && !isPdfDataUrl(att.dataUrl)) {
-    const text = decodeBase64DataUrl(att.dataUrl);
-    const parsed = parseBoostedCsv(text);
-    if (parsed.errors.length > 0) {
-      return { ok: false, kind: "boosted", status: 400, message: `BoostedAI attachment isn't a readable CSV (${parsed.errors.join("; ")}). Expecting the Boosted.ai unified-data CSV export, a screenshot (PNG/JPG), or a PDF.` };
-    }
-    const stocks = await readStocksWithSuggested();
-    const expected = stocks.filter(isScoreable);
-    const { patches, summary } = applyBoostedEntries(expected, parsed.rows, new Date().toISOString(), stocks);
-    const { touched } = await applyPatchesToRedis(patches);
-    return {
-      ok: true,
-      kind: "boosted",
-      message: `BoostedAI CSV: ${summary.matched} matched / ${summary.rowsParsed} rows · ${summary.updated} updated${summary.expectedButMissing.length ? ` · ${summary.expectedButMissing.length} expected names missing` : ""}.`,
-      detail: { label, source: "csv", summary, touched },
-    };
-  }
-  const { entries, cached } = await extractBoostedFromAttachments([att]);
-  const stocks = await readStocksWithSuggested();
-  const expected = stocks.filter(isScoreable);
-  const { patches, summary } = applyBoostedEntries(expected, entries, new Date().toISOString(), stocks);
-  const { touched } = await applyPatchesToRedis(patches);
-  return {
-    ok: true,
-    kind: "boosted",
-    message: `BoostedAI${cached ? " (cached)" : ""}: ${summary.matched} matched · ${summary.updated} updated${summary.inScreenshotButUnreadable.length ? ` · ${summary.inScreenshotButUnreadable.length} unreadable` : ""}${summary.expectedButMissing.length ? ` · ${summary.expectedButMissing.length} expected names missing` : ""}.`,
-    detail: { label, source: "vision", cached, summary, touched },
-  };
+/**
+ * Boosted.ai is no longer used (subscription cancelled; removed 2026-11-29).
+ * An emailed Boosted file is acknowledged and NOT read: nothing is parsed,
+ * no model call is made and nothing is written. The values already stored on
+ * each stock stay where they are.
+ */
+async function handleBoosted(label: string): Promise<DispatchResult> {
+  return { ok: true, kind: "boosted", message: "Boosted.ai is no longer used; this email was not filed.", detail: { label, skipped: "boosted-retired" } };
 }
 
 async function handleMarketEdge(att: AttachmentInput, label: string): Promise<DispatchResult> {
@@ -1160,7 +1131,7 @@ export async function dispatchInbox(args: {
   }
   switch (args.kind) {
     case "sia":          return await handleSia(att, label);
-    case "boosted":      return await handleBoosted(att, label);
+    case "boosted":      return await handleBoosted(label);
     case "marketedge":   return await handleMarketEdge(att, label);
     case "equate":       return await handleEquate(att, label);
     case "strategist":   return await handleStrategist(att, label);

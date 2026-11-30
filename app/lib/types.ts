@@ -257,7 +257,7 @@ export const SCORE_GROUPS: ScoreGroup[] = [
 export const MAX_SCORE = SCORE_GROUPS.reduce((sum, g) => sum + g.maxTotal, 0); // 33
 
 /**
- * The SETUP layer — the four technical categories. Still stored on
+ * The SETUP layer — the technical categories that are SHOWN. Still stored on
  * `stock.scores`, still edited on the stock page (charting by hand, the
  * other three by import), but NOT summed into MAX_SCORE. They feed the 0-10
  * setup grade (app/lib/setup-grade.ts), which is read BESIDE the conviction
@@ -267,6 +267,29 @@ export const SETUP_GROUP: ScoreGroup = {
   name: "Setup (technicals)",
   color: "teal",
   icon: "◆",
+  maxTotal: 7,
+  // `aiRating` (BoostedAI) left this list on 2026-11-29 when the subscription
+  // was cancelled. The KEY stays in ScoreKey / ZERO_SCORES, on stored records
+  // and in STORED_SETUP_GROUP below; it is no longer shown, edited or read.
+  categories: [
+    { key: "charting", label: "Charting", max: 3, inputType: "manual" },
+    { key: "relativeStrength", label: "SIA (relative strength)", max: 2, inputType: "computed" },
+    { key: "marketEdge", label: "MarketEdge (Power Rating)", max: 2, inputType: "computed" },
+  ],
+};
+
+/**
+ * The setup layer AS STORED: the same group with the retired `aiRating`
+ * (BoostedAI) category still listed. Never shown. It exists for two reasons:
+ *   1. stored records still carry `scores.aiRating`, and
+ *   2. ALL_GROUPS below feeds the MANUAL / COMPUTED category lists inside the
+ *      scoring prompt (scoring-prompt.ts), and that prompt is part of
+ *      RUBRIC_HASH. Dropping the category here would change the hash and flag
+ *      every stored score as "scored under an old rubric".
+ * Keep the keys, labels and order below byte-for-byte as they are.
+ */
+const STORED_SETUP_GROUP: ScoreGroup = {
+  ...SETUP_GROUP,
   maxTotal: 9,
   categories: [
     { key: "charting", label: "Charting", max: 3, inputType: "manual" },
@@ -276,9 +299,15 @@ export const SETUP_GROUP: ScoreGroup = {
   ],
 };
 
-/** Composite groups + the setup group — for UI that must render or edit
- *  EVERY stored category (accordions, history deltas, manual-age stamps). */
-export const ALL_GROUPS: ScoreGroup[] = [...SCORE_GROUPS, SETUP_GROUP];
+/** Composite groups + the setup group AS STORED — every category a stored
+ *  record can carry, including the retired `aiRating`. For the scoring
+ *  prompt, calibration and manual-age stamps. NOT for display: use
+ *  VISIBLE_GROUPS. */
+export const ALL_GROUPS: ScoreGroup[] = [...SCORE_GROUPS, STORED_SETUP_GROUP];
+
+/** Composite groups + the setup group as SHOWN — for UI that renders or
+ *  edits categories (accordions, the inspector, history deltas). */
+export const VISIBLE_GROUPS: ScoreGroup[] = [...SCORE_GROUPS, SETUP_GROUP];
 
 export type HealthData = {
   fiftyDayAvg?: number;

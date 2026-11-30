@@ -401,7 +401,7 @@ export default function ConvictionPage() {
           <div className="flex flex-col gap-1.5 px-3.5 py-3 text-[12.5px] leading-[1.5] text-ink-2">
             <p>
               Research-list names (the idea universe that feeds the Watchlist) ranked by how many independent signals
-              align — composite rating, upside to the FactSet mean analyst target, SIA / BoostedAI / MarketEdge,
+              align — composite rating, upside to the FactSet mean analyst target, SIA / MarketEdge,
               estimate revisions, and each research list. Rows with a <AppIcon name="spark" size={12} className="inline align-[-2px] text-ink-3" /> carry the AI synthesis thesis + regime fit —
               click to expand. Individual stocks only. Higher = more sources agree.
             </p>
@@ -409,7 +409,7 @@ export default function ConvictionPage() {
             <ul className="ml-1 flex flex-col gap-0.5">
               <li>· <span className="font-medium text-ink">Composite rating:</span> Strong Buy +3 · Buy +2 · Hold 0 · Underweight −1 · Sell −2</li>
               <li>· <span className="font-medium text-ink">Analyst upside</span> (to FactSet mean target): ≥ +25% → +2 · ≥ +10% → +1 · ≤ −10% → −1</li>
-              <li>· <span className="font-medium text-ink">SIA · BoostedAI · MarketEdge:</span> bullish +1 / bearish −1 (each)</li>
+              <li>· <span className="font-medium text-ink">SIA · MarketEdge:</span> bullish +1 / bearish −1 (each)</li>
               <li>· <span className="font-medium text-ink">Estimate revisions</span> (FactSet FY+1): net ≥ +2 up → +1 · net ≤ −2 down → −1</li>
               <li>· <span className="font-medium text-ink">Each research list</span> it appears on: bullish list +1 · bearish list −1</li>
             </ul>
@@ -442,7 +442,7 @@ export default function ConvictionPage() {
                   <th>Name</th>
                   <th>Bucket</th>
                   <th className="n">Conviction</th>
-                  <th title="Setup grade — SIA + BoostedAI + MarketEdge (/6), plus your charting read once scored (/9). Timing, read beside conviction.">Setup</th>
+                  <th title="Setup grade — SIA + MarketEdge (/4), plus your charting read once scored (/7). Timing, read beside conviction.">Setup</th>
                   <th>Signals</th>
                   <th className="n" title="Upside to the FactSet mean analyst price target — (mean target − current price) / current price. Only shown once a name has been rescored (that's when the target is pulled).">Analyst upside</th>
                   <th className="pr-3.5 text-right">Watchlist</th>

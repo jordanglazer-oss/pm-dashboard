@@ -10,7 +10,7 @@ import { tallyResearchMentions } from "@/app/lib/research-mentions";
 import { buildResearchMentionsExplanation } from "@/app/lib/research-mentions-display";
 import { computeAnalystConsensus, getSnapshotForTicker, setSnapshotForTicker, buildConsensusExplanation } from "@/app/lib/analyst-snapshots";
 import type { AnalystSnapshots } from "@/app/lib/analyst-snapshots";
-import { mapBoostedAiToAiRating, mapSmaxToRelativeStrength, consensusLabel, type BoostedAiConsensus } from "@/app/lib/external-scoring";
+import { mapSmaxToRelativeStrength } from "@/app/lib/external-scoring";
 import { getRedis } from "@/app/lib/redis";
 import { readStockPool, findInPool } from "@/app/lib/stock-pool";
 import { resolveFactsetId } from "@/app/lib/factset-symbols";
@@ -564,7 +564,7 @@ export async function POST(request: NextRequest) {
     // model is told to skip every other category AND the narrative fields, and
     // the server filters its output to the requested keys, so unrequested
     // categories provably cannot move. Deterministic categories (consensus,
-    // mentions, SIA/BoostedAI maps) recompute free either way. Unknown keys are
+    // mentions, SIA map) recompute free either way. Unknown keys are
     // ignored; empty/absent → full rescore (backward compatible).
     const requestedCats: string[] = Array.isArray(body?.categories)
       ? (body.categories as unknown[]).filter((c): c is string => typeof c === "string")
@@ -1392,25 +1392,20 @@ export async function POST(request: NextRequest) {
     const consensus = computeAnalystConsensus(tickerSnapshot, stockPrice);
     scores.analystConsensus = consensus.score;
 
-    // aiRating & relativeStrength: derived from BoostedAI / SIA fields on the
-    // stock record (book or staging), then bucket-mapped.
-    let stockBoostedAi: number | null = null;
-    let stockBoostedAiConsensus: BoostedAiConsensus | null = null;
+    // relativeStrength: derived from the SIA field on the stock record (book
+    // or staging), then bucket-mapped. (The BoostedAI-derived aiRating was
+    // computed here until 2026-11-29; a stored aiRating is left as it is.)
     let stockSia: number | null = null;
     try {
-      // Book + Suggested staging: a staging name carries the same BoostedAI /
-      // SIA fields, ingested from the same exports.
+      // Book + Suggested staging: a staging name carries the same SIA
+      // field, ingested from the same exports.
       const match = findInPool(await readStockPool(), upperTicker);
       if (match) {
-        stockBoostedAi = typeof match.boostedAi === "number" ? match.boostedAi : null;
-        stockBoostedAiConsensus = (match.boostedAiConsensus as BoostedAiConsensus) ?? null;
         stockSia = typeof match.sia === "number" ? match.sia : null;
       }
     } catch (e) {
       console.error("Failed to read the stock pool for external-tool fields:", e);
     }
-    const derivedAiRating = mapBoostedAiToAiRating(stockBoostedAi, stockBoostedAiConsensus);
-    if (derivedAiRating != null) scores.aiRating = derivedAiRating;
     const derivedRelativeStrength = mapSmaxToRelativeStrength(stockSia);
     if (derivedRelativeStrength != null) scores.relativeStrength = derivedRelativeStrength;
 
@@ -1587,22 +1582,6 @@ export async function POST(request: NextRequest) {
     // analystConsensus explanation — uses the shared builder so the score
     // route, Coverage Checklist, and stock page all produce identical output.
     explanations.analystConsensus = buildConsensusExplanation(consensus);
-
-    // aiRating explanation (BoostedAI derived)
-    if (derivedAiRating != null) {
-      const parts: string[] = [];
-      if (stockBoostedAi != null) parts.push(`Rating: ${stockBoostedAi.toFixed(1)}/5`);
-      if (stockBoostedAiConsensus) parts.push(`Consensus: ${consensusLabel(stockBoostedAiConsensus)}`);
-      explanations.aiRating = {
-        summary: parts.length > 0
-          ? `Auto-derived from BoostedAI inputs (${parts.join(", ")}). Mapped to ${derivedAiRating}/2.`
-          : `No BoostedAI data entered. Score: ${derivedAiRating}/2.`,
-        dataPoints: [
-          ...(stockBoostedAi != null ? [{ label: "BoostedAI rating", value: `${stockBoostedAi.toFixed(1)}/5`, source: "model" as ScoreDataPointSource }] : []),
-          ...(stockBoostedAiConsensus ? [{ label: "BoostedAI consensus", value: consensusLabel(stockBoostedAiConsensus), source: "model" as ScoreDataPointSource }] : []),
-        ],
-      };
-    }
 
     // relativeStrength explanation (SIA derived)
     if (derivedRelativeStrength != null) {

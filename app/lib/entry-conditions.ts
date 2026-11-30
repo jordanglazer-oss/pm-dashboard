@@ -5,7 +5,7 @@
  * Watchlist and Suggested name is scored the same way.
  *
  * Rubric v3 unification (Sep 2026): the tape is judged ONCE, by the setup
- * grade (app/lib/setup-grade.ts — SIA + BoostedAI + MarketEdge, plus the PM's
+ * grade (app/lib/setup-grade.ts — SIA + MarketEdge, plus the PM's
  * charting once scored). It replaced five separate technical signals here
  * (above 200-day, 50 over 200, SIA level, SIA rising, MarketEdge Long). With
  * READY_MIN at 5 and exactly five technical signals, a name could read "Ready
@@ -130,7 +130,7 @@ export function evaluateEntry(i: EntryInputs, todayIso = new Date().toISOString(
 
   const su = i.setup;
   if (su === undefined || su === null || su.grade == null) {
-    push("setup", "Setup ≥ Constructive", "unknown", su === undefined ? "no setup read" : "not enough feeds (need 2 of SIA / BoostedAI / MarketEdge)");
+    push("setup", "Setup ≥ Constructive", "unknown", su === undefined ? "no setup read" : "not enough inputs (needs SIA and MarketEdge, or one of them plus a charting read)");
   } else {
     const ok = su.grade === "Strong" || su.grade === "Constructive";
     push("setup", "Setup ≥ Constructive", ok ? "met" : "unmet", `${su.grade} ${su.rawPoints}/${su.availableMax}${su.notches ? ` ▼${su.notches}` : ""}`);

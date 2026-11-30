@@ -391,7 +391,6 @@ export async function GET() {
           takeaways: takeawaysFor(takeawayStore, ticker).length,
           mentions: mentionCount,
           marketEdge: !!tech?.marketEdge,
-          boosted: tech?.boostedAi != null || !!tech?.boostedAiConsensus,
           sia: tech?.sia != null,
         };
 

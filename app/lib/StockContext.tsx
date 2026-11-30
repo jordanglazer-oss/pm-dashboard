@@ -21,7 +21,7 @@ import { enforceSleeveTargets } from "./sleeve-targets";
 import { rebalanceHoldings, tickerMatch as legacyTickerMatch } from "./rebalance";
 import type { AnalystSnapshots, TickerSnapshot, AnalystReports, TickerReports, AnalystEntry, ExtractedReport } from "./analyst-snapshots";
 import { setSnapshotForTicker, getSnapshotForTicker, setReportsForTicker, getReportsForTicker, reportIdFor, computeAnalystConsensus, buildConsensusExplanation } from "./analyst-snapshots";
-import { mapBoostedAiToAiRating, mapSmaxToRelativeStrength, type BoostedAiConsensus } from "./external-scoring";
+import { mapSmaxToRelativeStrength } from "./external-scoring";
 import { buildResearchMentionsExplanation } from "./research-mentions-display";
 
 // Legacy lock list — kept ONLY as a fallback for holdings that have no
@@ -807,9 +807,6 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
       // analystConsensus: live from analyst snapshot
       const snap = getSnapshotForTicker(analystSnapshots, s.ticker);
       overrides.analystConsensus = computeAnalystConsensus(snap, s.price).score;
-      // aiRating: live from BoostedAI fields
-      const ai = mapBoostedAiToAiRating(s.boostedAi ?? null, (s.boostedAiConsensus as BoostedAiConsensus) ?? null);
-      if (ai != null) overrides.aiRating = ai;
       // relativeStrength: live from SIA SMAX
       const rs = mapSmaxToRelativeStrength(s.sia ?? null);
       if (rs != null) overrides.relativeStrength = rs;
@@ -1474,7 +1471,7 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
   // (applyPatchesToRedis), but the client only hydrates stocks once on
   // mount — so an already-open dashboard kept showing pre-import values
   // until a full reload. This closes that gap: switch away and back and the
-  // imported SIA / Boosted / MarketEdge values appear automatically.
+  // imported SIA / MarketEdge values appear automatically.
   //
   // SAFETY (this is the most data-loss-prone path in the app):
   //  - GATED on `!isStocksPersistPending()` — if there are unsaved local

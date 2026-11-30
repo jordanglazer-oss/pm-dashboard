@@ -1,6 +1,6 @@
 /**
  * Pure helpers that compute per-stock field patches + score updates from
- * SIA / BoostedAI / MarketEdge entries. Used by BOTH:
+ * SIA / MarketEdge entries. Used by BOTH:
  *   - the manual Inbox-tab importer (client side, applies via React context)
  *   - the email webhook (server side, applies via direct pm:stocks read-modify-write)
  *
@@ -11,14 +11,9 @@
  */
 
 import type { Stock, ScoreKey } from "./types";
-import {
-  mapSmaxToRelativeStrength,
-  mapBoostedAiToAiRating,
-  mapPowerRatingToMarketEdge,
-  type BoostedAiConsensus,
-} from "./external-scoring";
+import { mapSmaxToRelativeStrength, mapPowerRatingToMarketEdge } from "./external-scoring";
 import { sameCompanyLoose, tickersEqual } from "./ticker";
-import type { ScrapedSia, ScrapedBoosted } from "./screenshot-extractors";
+import type { ScrapedSia } from "./screenshot-extractors";
 import type { MarketEdgeCsvRow } from "./marketedge-csv";
 
 export type StockPatch = {
@@ -155,66 +150,6 @@ export function applySiaEntries(
       summary.expectedButMissing.push(s.ticker);
       patches.push({ ticker: s.ticker, fields: { siaLastScreenshotAt: now } });
     }
-  }
-
-  return { patches, summary };
-}
-
-// ── BoostedAI ───────────────────────────────────────────────────────
-
-export function applyBoostedEntries(
-  expected: Stock[],
-  entries: ScrapedBoosted[],
-  now: string,
-  /** See applySiaEntries — same ETF/fund silent-filter behavior. */
-  allHeld?: Stock[],
-): { patches: StockPatch[]; summary: IngestSummary } {
-  const patches: StockPatch[] = [];
-  const summary = emptySummary();
-  summary.rowsParsed = entries.length;
-  const matchedStockTickers = new Set<string>();
-  const held = allHeld ?? expected;
-
-  for (const e of entries) {
-    const stock = expected.find((s) => sameCompanyLoose(s.ticker, e.ticker));
-    if (!stock) {
-      // Held ETFs/funds with BoostedAI ratings get silently filtered —
-      // they don't feed aiRating and would just clutter "unmatched".
-      const heldNotScoreable = held.find((s) => sameCompanyLoose(s.ticker, e.ticker));
-      if (!heldNotScoreable) summary.unmatched.push(e.ticker);
-      continue;
-    }
-    summary.matched += 1;
-    matchedStockTickers.add(stock.ticker);
-
-    const hasRating = typeof e.rating === "number" && Number.isFinite(e.rating);
-    const hasConsensus = !!e.consensus;
-    if (hasRating || hasConsensus) {
-      const fields: Partial<Stock> = {
-        boostedLastScreenshotAt: now,
-        boostedLastReadAt: now,
-      };
-      if (hasRating) fields.boostedAi = e.rating;
-      if (hasConsensus) fields.boostedAiConsensus = e.consensus as BoostedAiConsensus;
-      const nextRating = hasRating ? e.rating! : stock.boostedAi ?? null;
-      const nextConsensus = hasConsensus ? (e.consensus as BoostedAiConsensus) : stock.boostedAiConsensus ?? null;
-      const mapped = mapBoostedAiToAiRating(nextRating, nextConsensus);
-      patches.push({
-        ticker: stock.ticker,
-        fields,
-        scoreUpdates: mapped != null ? [{ key: "aiRating", value: mapped }] : undefined,
-      });
-      summary.updated += 1;
-    } else {
-      summary.inScreenshotButUnreadable.push(stock.ticker);
-      patches.push({ ticker: stock.ticker, fields: { boostedLastScreenshotAt: now } });
-    }
-  }
-
-  for (const s of expected) {
-    if (matchedStockTickers.has(s.ticker)) continue;
-    summary.expectedButMissing.push(s.ticker);
-    patches.push({ ticker: s.ticker, fields: { boostedLastScreenshotAt: now } });
   }
 
   return { patches, summary };

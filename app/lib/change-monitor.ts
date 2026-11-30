@@ -316,7 +316,6 @@ export function computeChangeEvents(input: ComputeInput): ChangeEvent[] {
     // Signal divergence: external category scores (each 0-2) strongly disagree.
     const ext: { label: string; v: number }[] = [];
     if (typeof s.scores?.relativeStrength === "number") ext.push({ label: "SIA", v: s.scores.relativeStrength });
-    if (typeof s.scores?.aiRating === "number") ext.push({ label: "BoostedAI", v: s.scores.aiRating });
     if (marketEdgeApplies(s) && typeof s.scores?.marketEdge === "number") ext.push({ label: "MarketEdge", v: s.scores.marketEdge });
     if (ext.length >= 2) {
       const hi = ext.reduce((a, b) => (b.v > a.v ? b : a));
@@ -338,7 +337,6 @@ export function computeChangeEvents(input: ComputeInput): ChangeEvent[] {
     const staleMs = nowMs - THRESHOLDS.staleDays * 24 * 60 * 60 * 1000;
     const staleSrcs: string[] = [];
     if (s.siaLastReadAt && Date.parse(s.siaLastReadAt) < staleMs) staleSrcs.push("SIA");
-    if (s.boostedLastReadAt && Date.parse(s.boostedLastReadAt) < staleMs) staleSrcs.push("BoostedAI");
     if (staleSrcs.length > 0) {
       events.push({
         id: `${T}:data:${staleSrcs.join("-")}`,

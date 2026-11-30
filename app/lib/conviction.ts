@@ -6,7 +6,7 @@
  * Signals per name (each contributes transparent points; negatives allowed):
  *   - Composite rating (the dashboard's own 41-pt score → Strong Buy … Sell)
  *   - FactSet analyst upside to mean target
- *   - SIA / BoostedAI / MarketEdge external category scores
+ *   - SIA / MarketEdge external category scores
  *   - Membership on each research list (JPM, RBC, Fundstrat, Alpha Picks,
  *     Newton, FEW) — bullish lists add, Fundstrat "bottom" lists subtract
  *
@@ -227,7 +227,7 @@ export function computeConviction(input: ComputeConvictionInput): ConvictionEntr
       else if (up <= -10) signals.push({ label: `Below target ${up.toFixed(0)}%`, points: -1, kind: "upside" });
     }
 
-    // 3. External category scores (SIA / BoostedAI / MarketEdge) — each ONLY
+    // 3. External category scores (SIA / MarketEdge) — each ONLY
     //    counts when its RAW source was actually imported. A score of 0 means
     //    "weak/sell/avoid" ONLY if the data exists; for a not-yet-imported name
     //    the 0 is just a default, and must read neutral (no signal) rather than
@@ -237,11 +237,6 @@ export function computeConviction(input: ComputeConvictionInput): ConvictionEntr
         const sia = s.scores?.relativeStrength;
         if (sia === 2) signals.push({ label: "SIA strong", points: 1, kind: "external" });
         else if (sia === 0) signals.push({ label: "SIA weak", points: -1, kind: "external" });
-      }
-      if (typeof s.boostedAi === "number" || s.boostedAiConsensus != null) {
-        const ai = s.scores?.aiRating;
-        if (ai === 2) signals.push({ label: "BoostedAI buy", points: 1, kind: "external" });
-        else if (ai === 0) signals.push({ label: "BoostedAI sell", points: -1, kind: "external" });
       }
       // marketEdgeApplies already excludes pure-Canadian names MarketEdge can't
       // cover; also require the raw reading to be present so an un-imported US

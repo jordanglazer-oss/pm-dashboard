@@ -1,11 +1,6 @@
 /**
  * Export helpers for pushing the watchlist into external research tools.
  *
- *  - BoostedAI: upload a CSV whose first row is the header `SYMBOL,COUNTRY,CURRENCY`,
- *    then one name per row. SYMBOL is the local root with the exchange suffix
- *    stripped, and COUNTRY/CURRENCY (3-letter ISO) disambiguate the listing so
- *    BoostedAI picks the right security. (ISIN is an optional BoostedAI column but
- *    we don't store it, so it's omitted — SYMBOL alone is a valid required key.)
  *  - SIA (SIACharts): a plain comma-separated symbol list to paste. SIA writes
  *    every Canadian listing with a ".TO" suffix and every class designator with
  *    a DOT — "CCL.B.TO", not our stored "CCL-B.TO" — so the canonical ticker is
@@ -63,58 +58,6 @@ export function siaSymbol(ticker: string, currency?: string): string {
   // (BRK-B → BRK.B), and a symbol already written with dots is unchanged.
   const root = c.replace(CA_SUFFIX, "").replace(/-/g, ".");
   return canadian ? `${root}.TO` : root;
-}
-
-/** BoostedAI SYMBOL column — local root with the exchange suffix removed. */
-export function boostedSymbol(ticker: string): string {
-  return canonicalTicker(ticker).replace(CA_SUFFIX, "");
-}
-
-/** BoostedAI COUNTRY column — 3-letter ISO of the listing venue. */
-export function boostedCountry(ticker: string): string {
-  return isCanadianListing(ticker) ? "CAN" : "USA";
-}
-
-/** BoostedAI CURRENCY column — the trading currency implied by the listing
- *  venue (TSX ⇒ CAD, US ⇒ USD). Deterministic from the ticker; no data feed. */
-export function boostedCurrency(ticker: string): string {
-  return isCanadianListing(ticker) ? "CAD" : "USD";
-}
-
-/**
- * Build the BoostedAI upload CSV. First row is the column header
- * `SYMBOL,COUNTRY,CURRENCY`; every following row is one name. No blank ISIN
- * column and no title/label row above the header. Rows are de-duplicated on the
- * full tuple so a US listing and its Canadian interlisting (same SYMBOL,
- * different COUNTRY/CURRENCY) both survive. CRLF line endings + trailing newline
- * for maximal spreadsheet compatibility.
- */
-export function buildBoostedCsv(stocks: ExportName[]): string {
-  return buildBoostedRows(stocks)
-    .map((r) => r.join(","))
-    .join("\r\n") + "\r\n";
-}
-
-/**
- * BoostedAI upload as an array-of-arrays: row 0 is the header
- * `[SYMBOL, COUNTRY, CURRENCY]`, each following row is one name. Shared by the
- * CSV and the .xlsx export so both stay identical. De-duplicated on the full
- * tuple. No title row, no ISIN column.
- */
-export function buildBoostedRows(stocks: ExportName[]): string[][] {
-  const seen = new Set<string>();
-  const rows: string[][] = [];
-  for (const s of stocks) {
-    const sym = boostedSymbol(s.ticker);
-    if (!sym) continue;
-    const country = boostedCountry(s.ticker);
-    const currency = boostedCurrency(s.ticker);
-    const key = `${sym},${country},${currency}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    rows.push([sym, country, currency]);
-  }
-  return [["SYMBOL", "COUNTRY", "CURRENCY"], ...rows];
 }
 
 /**
