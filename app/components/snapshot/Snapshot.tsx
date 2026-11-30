@@ -26,7 +26,7 @@ import { useReportData, type ReportAllocationSlice } from "@/app/lib/useReportDa
 import type { PimProfileType } from "@/app/lib/pim-types";
 import { useBenchmarkHistory } from "@/app/lib/useBenchmarkHistory";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
-import { holdingsEarnings, withinWindow } from "@/app/lib/holdings-earnings";
+import { holdingsEarnings, withinWindow, type LiveEarningsDate } from "@/app/lib/holdings-earnings";
 import { yahooClassShare } from "@/app/lib/yahoo-symbol";
 import { tickerMatch } from "@/app/lib/rebalance";
 import { Explain } from "@/app/components/Explain";
@@ -454,9 +454,21 @@ export default function Snapshot() {
     return dates.length ? { oldest: dates[0], newest: dates[dates.length - 1], n: dates.length } : null;
   }, [held, stocks]);
 
-  // Earnings dates on file for the stocks held directly (read-only; no fetch).
+  // Earnings dates for the stocks held directly: the live lookup (Yahoo, plus FactSet when it answers; once a day,
+  // saved), falling back to the date on each stock's record until it has answered.
   const [earnAll, toggleEarnAll] = usePersistedOpen("snapshot.earnings.all", false);
-  const earnings = useMemo(() => holdingsEarnings(held, stocks, dayOf(Date.now()), tickerMatch), [held, stocks]);
+  const [liveDates, setLiveDates] = useState<LiveEarningsDate[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/earnings-dates", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { rows?: LiveEarningsDate[] } | null) => alive && Array.isArray(d?.rows) && setLiveDates(d.rows))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const earnings = useMemo(() => holdingsEarnings(held, stocks, dayOf(Date.now()), tickerMatch, liveDates), [held, stocks, liveDates]);
   const earnSoon = useMemo(() => withinWindow(earnings), [earnings]);
   const earnShown = earnAll ? earnings : earnSoon;
 
@@ -636,12 +648,13 @@ export default function Snapshot() {
                 <p className="py-1 text-[14.5px]" style={{ color: T.muted }}>None in the next 6 weeks.</p>
               ) : (
                 <div className="-mx-2 overflow-x-auto">
-                  <table className="w-full min-w-[420px] border-collapse">
+                  <table className="w-full min-w-[560px] border-collapse">
                     <thead>
                       <tr style={{ color: T.muted }}>
                         <th className={`${TH} text-left`}>Date</th>
                         <th className={`${TH} text-left`}>Holding</th>
                         <th className={`${TH} text-right`}>Days away</th>
+                        <th className={`${TH} text-left`}>Source</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -656,6 +669,11 @@ export default function Snapshot() {
                           <td className={`${TDc} text-right text-[15px] tabular-nums`} style={{ borderColor: T.rule, color: r.daysAway == null ? T.muted : T.ink }}>
                             {r.daysAway == null ? "" : r.daysAway === 0 ? "today" : r.daysAway}
                           </td>
+                          <td className={`${TDc} text-[13.5px]`} style={{ borderColor: T.rule, color: T.muted }}>
+                            {r.source ?? ""}
+                            {r.fetchedAt ? ` · checked ${fmtDay(r.fetchedAt.slice(0, 10))}` : ""}
+                            {r.differ ? <span style={{ color: T.ink }}> · sources differ: Yahoo {fmtDay(r.differ.yahoo)}, FactSet {fmtDay(r.differ.factset)}</span> : null}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -668,7 +686,7 @@ export default function Snapshot() {
                 </button>
               )}
               <Explain prefKey="explain.snapshot.earnings" label="Where these dates come from" className="mt-1">
-                <p className="text-[13px]">The next earnings date on file for each individual stock in this mandate, as last refreshed on that stock&apos;s record. Funds, ETFs and the stocks inside them are not listed. A date that has already passed is not shown as upcoming; that holding reads &ldquo;no date on file&rdquo; until its data is refreshed. Dates can change when a company reschedules.</p>
+                <p className="text-[13px]">The next earnings date for each individual stock in this mandate, looked up once a day from Yahoo (and from FactSet when it returns a date) and saved; the Source column says which and when it was checked. When the two give different dates the earlier one is shown and both are listed. Until a lookup has answered, the date on the stock&apos;s own record is used and marked &ldquo;stock record&rdquo;. Funds, ETFs and the stocks inside them are not listed. A date that has already passed is not shown as upcoming; with no upcoming date from any source the holding reads &ldquo;no date on file&rdquo;. Dates can change when a company reschedules.</p>
               </Explain>
             </>
           )}

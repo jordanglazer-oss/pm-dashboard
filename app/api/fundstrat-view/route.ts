@@ -203,7 +203,7 @@ ${batch.map((b, i) => `=== NOTE ${i + 1} (${b.author === "newton" ? "Mark Newton
 
 RULES:
 - Only levels the note itself states as support, resistance, a price target, or another explicit line to watch. Never infer or compute one.
-- "subject": the instrument as a short ticker-style code — SPX for the S&P 500 index, NDX for the Nasdaq-100 index, QQQ, SPY, IWM, DJIA, VIX, TNX for the US 10-year yield, DXY, BTC, or the stock / ETF ticker.
+- "subject": the instrument as a short ticker-style code — SPX for the S&P 500 index, NDX for the Nasdaq-100 index, COMPQ for the Nasdaq Composite, RUT for the Russell 2000 index (small caps), QQQ / SPY / IWM ONLY when the note quotes that ETF's own price, DJIA, VIX, TNX for the US 10-year yield, DXY, BTC, or the stock / ETF ticker.
 - "kind": support | resistance | target | other.
 - "value": the number or range exactly as written (e.g. "585", "6,550-6,600"). One entry per distinct level.
 - "note": optional, at most 6 words of context (e.g. "50-day MA", "year-end", "breakdown below").

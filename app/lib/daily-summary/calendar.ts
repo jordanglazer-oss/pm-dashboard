@@ -90,7 +90,7 @@ async function readJson<T>(key: string): Promise<T | null> {
 
 const YAHOO = "https://query2.finance.yahoo.com";
 
-async function yahooCrumb(): Promise<{ cookie: string; crumb: string } | null> {
+export async function yahooCrumb(): Promise<{ cookie: string; crumb: string } | null> {
   try {
     const c = await fetch("https://fc.yahoo.com", { cache: "no-store", headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(6000) });
     const cookie = c.headers.get("set-cookie") || "";
@@ -103,21 +103,31 @@ async function yahooCrumb(): Promise<{ cookie: string; crumb: string } | null> {
   }
 }
 
-async function yahooNextEarnings(ticker: string, auth: { cookie: string; crumb: string }): Promise<string | null> {
+/**
+ * Yahoo's next earnings date for one symbol. `ok` says whether the request
+ * itself succeeded: a company with no date scheduled is `ok: true, date: null`,
+ * a failed request is `ok: false` (so a caller can keep the last known date).
+ */
+export async function yahooEarningsLookup(ticker: string, auth: { cookie: string; crumb: string }): Promise<{ ok: boolean; date: string | null }> {
   try {
     const url = `${YAHOO}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=calendarEvents&crumb=${encodeURIComponent(auth.crumb)}`;
     const res = await fetch(url, { cache: "no-store", headers: { "User-Agent": "Mozilla/5.0", Cookie: auth.cookie }, signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return null;
+    if (!res.ok) return { ok: false, date: null };
     const data = await res.json();
-    const ed = data?.quoteSummary?.result?.[0]?.calendarEvents?.earnings?.earningsDate?.[0];
+    if (!data?.quoteSummary?.result?.[0]) return { ok: false, date: null };
+    const ed = data.quoteSummary.result[0]?.calendarEvents?.earnings?.earningsDate?.[0];
     const fmt: string | undefined = ed?.fmt;
     const raw: number | undefined = ed?.raw;
-    if (typeof fmt === "string" && /^\d{4}-\d{2}-\d{2}/.test(fmt)) return fmt.slice(0, 10);
-    if (typeof raw === "number") return new Date(raw * 1000).toISOString().slice(0, 10);
-    return null;
+    if (typeof fmt === "string" && /^\d{4}-\d{2}-\d{2}/.test(fmt)) return { ok: true, date: fmt.slice(0, 10) };
+    if (typeof raw === "number") return { ok: true, date: new Date(raw * 1000).toISOString().slice(0, 10) };
+    return { ok: true, date: null };
   } catch {
-    return null;
+    return { ok: false, date: null };
   }
+}
+
+async function yahooNextEarnings(ticker: string, auth: { cookie: string; crumb: string }): Promise<string | null> {
+  return (await yahooEarningsLookup(ticker, auth)).date;
 }
 
 /** Earnings dates for tickers we don't hold — cached 24h in pm:earnings-dates. */
@@ -195,7 +205,13 @@ async function econActuals(): Promise<EconResult[]> {
 
 // ── Section builder ────────────────────────────────────────────────────────
 
-export async function buildCalendarSection(windowDays = 14): Promise<CalendarSection> {
+/**
+ * `bookDates` (optional): live next-earnings dates for book names, keyed by the
+ * upper-cased ticker (from `loadBookEarningsDates`). When given, a book name's
+ * date comes from there, falling back to the date on its record. The Brief's
+ * own cards call this without it and are unchanged.
+ */
+export async function buildCalendarSection(windowDays = 14, bookDates?: Record<string, string | null>): Promise<CalendarSection> {
   const today = easternToday();
   const end = new Date(Date.parse(`${today}T00:00:00Z`) + windowDays * 86_400_000).toISOString().slice(0, 10);
 
@@ -221,7 +237,7 @@ export async function buildCalendarSection(windowDays = 14): Promise<CalendarSec
 
   // Held names — earningsDate lives on healthData.
   const heldEvents = earningsEvents(
-    stocks.map((s) => ({ ticker: s.ticker, name: s.name, bucket: s.bucket, earningsDate: s.healthData?.earningsDate })),
+    stocks.map((s) => ({ ticker: s.ticker, name: s.name, bucket: s.bucket, earningsDate: bookDates?.[s.ticker.toUpperCase()] ?? s.healthData?.earningsDate })),
     today,
     end
   );

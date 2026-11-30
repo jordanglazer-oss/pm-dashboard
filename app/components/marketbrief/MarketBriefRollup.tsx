@@ -104,7 +104,7 @@ function LevelItems({ levels }: { levels: BriefLevel[] }) {
       {levels.map((l, i) => (
         <span key={`${l.who}-${l.kind}-${l.value}-${i}`}>
           {i > 0 ? <span className="text-ink-3"> · </span> : null}
-          <span className="text-ink">{levelText(l)}</span>
+          <span className="text-ink">{l.label ? `${l.label} ` : ""}{levelText(l)}</span>
           <span className="text-ink-3"> ({l.who}, {fmtAsOf(l.date)})</span>
         </span>
       ))}
@@ -350,7 +350,7 @@ export default function MarketBriefRollup() {
       <Explain prefKey="explain.marketbrief.rules" label="How each line is written">
         <p>Markets: the latest level and the move since the prior close for each market. The time shown is the newest quote; a market that last traded on another day shows its own time under its figure. The Canada 10-year yield has no daily source on our price feed yet.</p>
         <p className="mt-1">Strategists and Technicals: each source&apos;s latest stance, read from its own wording (or set by hand on the Strategists page). Four or more are counted; three or fewer are named.</p>
-        <p className="mt-1">Key levels: support, resistance and targets exactly as the technicians and strategists stated them, each with whose level it is and the date of the note or report. Only the three broad indexes are shown up front; the funds that track them (SPY, QQQ, IWM) and every other instrument are one click deeper. Fundstrat levels drop off after 28 days.</p>
+        <p className="mt-1">Key levels: support, resistance and targets exactly as the technicians and strategists stated them, each with whose level it is and the date of the note or report. Only the three broad indexes are shown up front; the funds that track them (SPY, QQQ, IWM) and every other instrument are one click deeper. Where a technician gave no level for an index but did for its fund, that fund level is shown up front, marked with the fund (for example IWM for small caps). Fundstrat levels drop off after 28 days.</p>
         <p className="mt-1">Sentiment: a fixed rule on CNN Fear &amp; Greed. At or below {SENTIMENT_RULE.fearAtOrBelow} reads &ldquo;contrarian positive&rdquo;, at or above {SENTIMENT_RULE.greedAtOrAbove} &ldquo;contrarian negative&rdquo;, otherwise neutral. It is a rule, not a view; the team can change it.</p>
         <p className="mt-1">Hedging: the 3-month, 5% out-of-the-money SPY put as % of exposure from the newest saved prices, against its average over the last three months of saved days (&ldquo;low&rdquo; or &ldquo;high&rdquo; = more than 10% away).</p>
         <p className="mt-1">The earlier, longer brief is still at <Link href="/brief" className="font-semibold !text-accent underline">Brief (current)</Link>.</p>

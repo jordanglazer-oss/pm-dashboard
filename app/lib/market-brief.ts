@@ -98,12 +98,50 @@ export function broadGroup(instrument: string): BroadGroup | null {
   const s = instrument.trim().toUpperCase().replace(/^\$|^\^/, "");
   if (/^(SPX|GSPC|S&P ?500|S&P 500 INDEX|S&P)$/.test(s)) return "S&P 500";
   if (/^(NDX|COMPQ|IXIC|NASDAQ|NASDAQ[- ]?100|NASDAQ COMPOSITE)$/.test(s)) return "Nasdaq";
-  if (/^(RUT|RTY|RUSSELL ?2000|SMALL CAPS?|S&P ?600)$/.test(s)) return "Small caps";
+  if (/^(RUT|RTY|RUSSELL|RUSSELL ?2000|SMALL[- ]CAPS?|S&P ?600)$/.test(s)) return "Small caps";
   return null;
+}
+
+/** The ETF that tracks each broad index, and the size above which a level is the INDEX's, not the ETF's. */
+const ETF_OF: Record<BroadGroup, { etf: string; index: string; indexAbove: number }> = {
+  // SPY trades near a tenth of the S&P 500, QQQ near a fortieth of the Nasdaq-100, IWM near a tenth of the Russell 2000.
+  "S&P 500": { etf: "SPY", index: "S&P 500", indexAbove: 2000 },
+  Nasdaq: { etf: "QQQ", index: "Nasdaq-100", indexAbove: 5000 },
+  "Small caps": { etf: "IWM", index: "Russell 2000", indexAbove: 1000 },
+};
+
+/** The first number in a level as written ("2,450-2,480" gives 2450). Null when there is none. */
+export function levelNumber(value: string): number | null {
+  const m = value.replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : null;
+}
+
+/**
+ * The instrument a FUNDSTRAT level is really about. Until 2026-11-30 the
+ * extractor filed "Russell 2000" under IWM, and a note can quote either the
+ * index or the ETF, so the stored code alone cannot say which. The level's own
+ * size can: an "IWM" level of 2,450 is the Russell 2000 index (IWM trades near
+ * 250). A level of ETF size stays the ETF, flagged `etfFor` so the page can
+ * still bring the technician's view up front when no index level is on file.
+ */
+export function fundstratInstrument(subject: string, value: string): { instrument: string; etfFor?: BroadGroup } {
+  const s = subject.trim().toUpperCase();
+  for (const group of BROAD_GROUPS) {
+    const spec = ETF_OF[group];
+    if (s !== spec.etf) continue;
+    const n = levelNumber(value);
+    if (n != null && n >= spec.indexAbove) return { instrument: spec.index };
+    return { instrument: s, etfFor: group };
+  }
+  return { instrument: subject };
 }
 
 export type BriefLevel = {
   instrument: string;
+  /** Set on a technician's ETF level (IWM, QQQ, SPY): the broad group it stands for when no index level is on file. */
+  etfFor?: BroadGroup;
+  /** Shown before the level when it is not the group's own index (e.g. "IWM"). */
+  label?: string;
   kind: "support" | "resistance" | "target" | "other";
   value: string;
   note?: string;
@@ -125,7 +163,8 @@ export function collectLevels(fundstrat: ActiveLevel[], reports: StrategistRepor
   const out: BriefLevel[] = [];
   for (const l of fundstrat) {
     if (!l.subject || !l.value) continue;
-    out.push({ instrument: l.subject, kind: l.kind, value: l.value, ...(l.note ? { note: l.note } : {}), who: WHO[l.author] ?? l.author, date: l.noteDate });
+    const inst = fundstratInstrument(l.subject, l.value);
+    out.push({ instrument: inst.instrument, ...(inst.etfFor ? { etfFor: inst.etfFor } : {}), kind: l.kind, value: l.value, ...(l.note ? { note: l.note } : {}), who: WHO[l.author] ?? l.author, date: l.noteDate });
   }
   for (const s of sources) {
     if (s.fundstrat) continue;
@@ -147,10 +186,24 @@ export type LevelsView = {
 
 const byKindThenDate = (a: BriefLevel, b: BriefLevel) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.date.localeCompare(a.date) || a.who.localeCompare(b.who);
 
-/** Split the levels into the broad market (always all three groups, empty or not) and the rest. */
+/**
+ * Split the levels into the broad market (always all three groups, empty or
+ * not) and the rest. A group shows its INDEX levels. When it has none, the
+ * technicians' levels on the ETF that tracks it (a Fundstrat IWM / QQQ / SPY
+ * level) are brought up front instead, each labelled with the ETF as given,
+ * so the small-cap line is not empty while Newton's view sits a click deeper.
+ * An ETF level named in a strategist's report always stays one click deeper.
+ */
 export function splitLevels(levels: BriefLevel[]): LevelsView {
-  const broad = BROAD_GROUPS.map((group) => ({ group, levels: levels.filter((l) => broadGroup(l.instrument) === group).sort(byKindThenDate) }));
-  const rest = levels.filter((l) => !broadGroup(l.instrument));
+  const promoted = new Set<BriefLevel>();
+  const broad = BROAD_GROUPS.map((group) => {
+    const index = levels.filter((l) => broadGroup(l.instrument) === group);
+    if (index.length) return { group, levels: index.sort(byKindThenDate) };
+    const etf = levels.filter((l) => l.etfFor === group);
+    etf.forEach((l) => promoted.add(l));
+    return { group, levels: etf.map((l) => ({ ...l, label: l.instrument.trim().toUpperCase() })).sort(byKindThenDate) };
+  });
+  const rest = levels.filter((l) => !broadGroup(l.instrument) && !promoted.has(l));
   const map = new Map<string, BriefLevel[]>();
   for (const l of rest) {
     const key = l.instrument.trim().toUpperCase();

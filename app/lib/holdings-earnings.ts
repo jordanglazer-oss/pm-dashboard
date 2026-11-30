@@ -1,8 +1,10 @@
 /**
  * Upcoming earnings dates for the stocks a mandate holds directly (Nov 2026,
- * Portfolio Snapshot). PURE: no I/O, stores nothing. The dates are the ones
- * already on file on each stock (`healthData.earningsDate` in pm:stocks, the
- * same field the Brief calendar and the Morning note read).
+ * Portfolio Snapshot). PURE: no I/O, stores nothing. Since Nov 30 2026 the
+ * date comes from the live lookup (`/api/earnings-dates`: Yahoo, plus FactSet
+ * when it answers, refreshed once a day) when a row for the stock is passed
+ * in; without one it is the date on the stock's record
+ * (`healthData.earningsDate` in pm:stocks), as before.
  *
  * Only individual stocks: ETFs, mutual funds and anything without a stock
  * record are left out, never guessed. A date on file that has already passed
@@ -21,7 +23,16 @@ export type EarningsRow = {
   daysAway: number | null;
   /** A date on file that has already passed (shown so the gap is visible). */
   lastOnFile?: string;
+  /** Where the date comes from: "Yahoo", "FactSet", "Yahoo and FactSet" or "stock record". */
+  source?: string;
+  /** When the date was fetched (ISO); absent for a date taken from the stock's record. */
+  fetchedAt?: string;
+  /** Yahoo and FactSet gave different upcoming dates; the earlier one is shown. */
+  differ?: { yahoo: string; factset: string };
 };
+
+/** One stock's row from the live lookup (the shape /api/earnings-dates returns). */
+export type LiveEarningsDate = { ticker: string; date: string | null; source: string | null; fetchedAt: string | null; differ?: { yahoo: string; factset: string }; lastOnFile?: string };
 
 /** Default look-ahead for the card: six weeks. */
 export const EARNINGS_WINDOW_DAYS = 42;
@@ -42,7 +53,7 @@ export function isDirectStock(s: EarningsStock | undefined): boolean {
  * with no upcoming date on file (by name). `match` compares a model symbol
  * with a stock record's ticker (pass `tickerMatch`).
  */
-export function holdingsEarnings(held: HeldLine[], stocks: EarningsStock[], today: string, match: (a: string, b: string) => boolean): EarningsRow[] {
+export function holdingsEarnings(held: HeldLine[], stocks: EarningsStock[], today: string, match: (a: string, b: string) => boolean, live: LiveEarningsDate[] = []): EarningsRow[] {
   const rows: EarningsRow[] = [];
   const seen = new Set<string>();
   for (const h of held) {
@@ -51,7 +62,14 @@ export function holdingsEarnings(held: HeldLine[], stocks: EarningsStock[], toda
     seen.add(s.ticker);
     const raw = s.healthData?.earningsDate?.slice(0, 10);
     const name = h.name || s.name || h.symbol;
-    if (isDay(raw) && raw >= today) rows.push({ symbol: h.symbol, name, date: raw, daysAway: daysBetween(today, raw) });
+    // The live lookup has already chosen between its sources and the stock's record.
+    const lv = live.find((x) => x.ticker.toUpperCase() === s.ticker.toUpperCase() || match(x.ticker, s.ticker));
+    if (lv) {
+      if (isDay(lv.date) && lv.date >= today) rows.push({ symbol: h.symbol, name, date: lv.date, daysAway: daysBetween(today, lv.date), ...(lv.source ? { source: lv.source } : {}), ...(lv.fetchedAt ? { fetchedAt: lv.fetchedAt } : {}), ...(lv.differ ? { differ: lv.differ } : {}) });
+      else rows.push({ symbol: h.symbol, name, date: null, daysAway: null, ...(isDay(lv.lastOnFile) ? { lastOnFile: lv.lastOnFile } : isDay(raw) && raw < today ? { lastOnFile: raw } : {}) });
+      continue;
+    }
+    if (isDay(raw) && raw >= today) rows.push({ symbol: h.symbol, name, date: raw, daysAway: daysBetween(today, raw), source: "stock record" });
     else rows.push({ symbol: h.symbol, name, date: null, daysAway: null, ...(isDay(raw) ? { lastOnFile: raw } : {}) });
   }
   return rows.sort((a, b) => {

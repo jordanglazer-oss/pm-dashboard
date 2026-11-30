@@ -3,6 +3,8 @@ import {
   KEY_EARNINGS_NAMES,
   MARKET_LINE,
   broadGroup,
+  fundstratInstrument,
+  levelNumber,
   collectLevels,
   earningsRows,
   fmtLineChange,
@@ -11,7 +13,7 @@ import {
   lineItem,
   splitLevels,
 } from "@/app/lib/market-brief";
-import type { ActiveLevel } from "@/app/lib/fundstrat-levels";
+import { normalizeLevels, type ActiveLevel } from "@/app/lib/fundstrat-levels";
 import type { StrategistReport } from "@/app/lib/strategist-reports";
 
 const spec = (key: string) => MARKET_LINE.find((s) => s.key === key)!;
@@ -82,10 +84,39 @@ describe("Market Brief — levels", () => {
     expect(view.broad.map((g) => g.group)).toEqual(["S&P 500", "Nasdaq", "Small caps"]);
     // Resistance first, then targets, then support.
     expect(view.broad[0].levels.map((l) => l.kind)).toEqual(["resistance", "target", "support"]);
-    expect(view.broad[1].levels).toEqual([]);
+    // No Nasdaq or small-cap INDEX level on file: the technician's fund levels come up front, marked with the fund.
+    expect(view.broad[1].levels.map((l) => `${l.label} ${l.value}`)).toEqual(["QQQ 600"]);
+    expect(view.broad[2].levels.map((l) => `${l.label} ${l.value}`)).toEqual(["IWM 240"]);
+    expect(view.other).toEqual([]);
+    expect(view.otherCount).toBe(0);
+  });
+  it("a Russell 2000 level stored under IWM is read as the index by its size, and shown under Small caps", () => {
+    expect(fundstratInstrument("IWM", "2,450-2,480")).toEqual({ instrument: "Russell 2000" });
+    expect(fundstratInstrument("IWM", "245")).toEqual({ instrument: "IWM", etfFor: "Small caps" });
+    expect(fundstratInstrument("QQQ", "25,400")).toEqual({ instrument: "Nasdaq-100" });
+    expect(fundstratInstrument("QQQ", "612")).toEqual({ instrument: "QQQ", etfFor: "Nasdaq" });
+    expect(fundstratInstrument("SPY", "7,300")).toEqual({ instrument: "S&P 500" });
+    expect(fundstratInstrument("NVDA", "2,000")).toEqual({ instrument: "NVDA" });
+    expect(levelNumber("no number")).toBeNull();
+    const view = splitLevels(collectLevels([fsLevel({ subject: "IWM", value: "2,450", kind: "resistance" }), fsLevel({ subject: "IWM", value: "240" })], []));
+    const small = view.broad[2].levels;
+    expect(small.map((l) => l.value)).toEqual(["2,450"]);
+    expect(small[0]).toMatchObject({ instrument: "Russell 2000", who: "Mark Newton", date: "2026-11-25" });
+    expect(small[0].label).toBeUndefined();
+    // With an index level on file, the fund level stays one click deeper.
+    expect(view.other.map((o) => o.instrument)).toEqual(["IWM"]);
+  });
+  it("a fund level named in a strategist's report always stays one click deeper", () => {
+    const etf = report({ summary: { ...report({}).summary!, levels: [{ instrument: "IWM", kind: "support", value: "238" }] } });
+    const view = splitLevels(collectLevels([], [etf]));
     expect(view.broad[2].levels).toEqual([]);
-    expect(view.other.map((o) => o.instrument)).toEqual(["IWM", "QQQ"]);
-    expect(view.otherCount).toBe(2);
+    expect(view.other.map((o) => o.instrument)).toEqual(["IWM"]);
+  });
+  it("new notes file the Russell 2000 and the Nasdaq Composite as indexes", () => {
+    const got = normalizeLevels([{ subject: "Russell 2000", kind: "support", value: "2,400" }, { subject: "Nasdaq", kind: "resistance", value: "24,500" }, { subject: "IWM", kind: "support", value: "240" }]);
+    expect(got.map((l) => l.subject)).toEqual(["RUT", "COMPQ", "IWM"]);
+    expect(broadGroup("RUT")).toBe("Small caps");
+    expect(broadGroup("COMPQ")).toBe("Nasdaq");
   });
   it("nothing on file leaves three empty groups and no deeper list", () => {
     const view = splitLevels([]);

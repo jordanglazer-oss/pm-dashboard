@@ -5,6 +5,9 @@
  *
  *   - market line: the same Yahoo chart feed the Morning note snapshot and the
  *     regime read (no new provider);
+ *   - our own names' earnings dates: the live once-a-day lookup
+ *     (`loadBookEarningsDates`, also behind the Snapshot's card), passed into
+ *     the calendar so both pages show the same date;
  *   - calendar: `buildCalendarSection` — the SAME loader the Brief's Earnings
  *     and Economic data cards use (pm:stocks, the Suggested store, FactSet
  *     recaps on file, the FRED release calendar, the FOMC dates). It does not
@@ -19,6 +22,7 @@
 
 import { buildCalendarSection, earningsDatesFor, type CalendarSection } from "./daily-summary/calendar";
 import { createLogger } from "./logger";
+import { datesByTicker, loadBookEarningsDates } from "./earnings-dates";
 import { KEY_EARNINGS_NAMES, MARKET_LINE, earningsRoot, earningsRows, lineAsOf, lineItem, type BriefEarningsRow, type MarketLineItem, type RawQuote } from "./market-brief";
 
 const log = createLogger("Market-brief");
@@ -68,7 +72,12 @@ export async function loadMarketBrief(): Promise<MarketBriefData> {
       errors.push(`market line: ${e instanceof Error ? e.message : String(e)}`);
       return MARKET_LINE.map((s) => lineItem(s, null));
     }),
-    buildCalendarSection(CALENDAR_WINDOW_DAYS).catch((e) => {
+    // Our own names' dates come from the live lookup the Snapshot uses, so the two pages agree.
+    loadBookEarningsDates()
+      .then((d) => datesByTicker(d.rows))
+      .catch(() => undefined)
+      .then((bookDates) => buildCalendarSection(CALENDAR_WINDOW_DAYS, bookDates))
+      .catch((e) => {
       log.warn("calendar failed:", e);
       errors.push(`calendar: ${e instanceof Error ? e.message : String(e)}`);
       return null;

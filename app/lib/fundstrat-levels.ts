@@ -28,7 +28,7 @@ export type Author = "newton" | "lee";
 export type LevelKind = "support" | "resistance" | "target" | "other";
 
 export type StrategistLevel = {
-  /** Instrument, ticker-style: SPX, QQQ, IWM, VIX, TNX, BTC, a stock ticker… */
+  /** Instrument, ticker-style: SPX, NDX, COMPQ, RUT (the indexes), QQQ, SPY, IWM (the ETFs), VIX, TNX, BTC, a stock ticker… */
   subject: string;
   kind: LevelKind;
   /** As written, e.g. "585" or "6,550–6,600". */
@@ -54,7 +54,18 @@ const SUBJECT_ALIAS: Record<string, string> = {
   SPX500: "SPX",
   "NASDAQ 100": "NDX",
   "NASDAQ-100": "NDX",
-  "RUSSELL 2000": "IWM",
+  // The Russell 2000 INDEX is RUT. Until 2026-11-30 it was filed under IWM (the ETF),
+  // which hid the technicians' small-cap index levels behind the ETF on the Market
+  // Brief; notes already stored that way are told apart by the level's size
+  // (`fundstratInstrument` in market-brief.ts).
+  "RUSSELL 2000": "RUT",
+  "RUSSELL": "RUT",
+  RTY: "RUT",
+  "SMALL CAPS": "RUT",
+  "SMALL-CAPS": "RUT",
+  NASDAQ: "COMPQ",
+  "NASDAQ COMPOSITE": "COMPQ",
+  IXIC: "COMPQ",
   "10Y": "TNX",
   "10-YEAR": "TNX",
   BITCOIN: "BTC",
@@ -83,7 +94,7 @@ const dayDiff = (fromYmd: string, now: Date) => {
   return Math.max(0, Math.floor((now.getTime() - Date.UTC(y, m - 1, d)) / 86_400_000));
 };
 
-const SUBJECT_ORDER = ["SPX", "QQQ", "NDX", "IWM", "DJIA", "VIX", "TNX", "DXY", "BTC"];
+const SUBJECT_ORDER = ["SPX", "QQQ", "NDX", "COMPQ", "RUT", "IWM", "DJIA", "VIX", "TNX", "DXY", "BTC"];
 const KIND_ORDER: LevelKind[] = ["support", "resistance", "target", "other"];
 
 /** The levels currently in force: newest note per (author, instrument, kind). */
