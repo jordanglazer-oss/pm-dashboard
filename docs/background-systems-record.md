@@ -32,22 +32,23 @@ Rule in force: nothing is deleted and no stored data is changed without a yes fr
 | Regime engine | One market regime label | Running. Feeds the stance watch and the chip in the top bar |
 | Email intake (reports, SIA files, FactSet alerts, strategist notes) | Files what is forwarded | Running. Address changed to `www.dfwdashboard.app` on Nov 26 |
 
-## 3. Boosted.ai: what depends on it (cancelled per the Nov 26 notes)
+## 3. Boosted.ai: removed on 2026-11-29 (subscription cancelled)
 
-Nothing has been removed yet. 39 code files mention it. In plain terms:
+The dashboard no longer reads, shows, requests or files anything from Boosted.ai.
 
-| Where | What it does there | If removed |
-|---|---|---|
-| **Inbox page (data setup)** | Two columns in the coverage table (rating, consensus), a "missing" count, CSV and screenshot upload boxes, a line in the subject-line guide | Page change only |
-| **Email intake** | Files an emailed Boosted CSV onto each stock | A Boosted email would be ignored |
-| **"Request export" button** | Emails you a reminder to send the Boosted CSV | Button option removed |
-| **Watchlist export** | Builds the CSV you upload to Boosted | Removed |
-| **Setup grade** (0 to 10, technical read) | Boosted is one of four inputs (2 of 10 points) | **Every setup grade changes.** Needs a yes |
-| **Stored on each stock** | `boostedAi`, consensus, last-read date, and the `aiRating` score category | Kept as is (archive) |
-| **Scoring prompt, score calibration, change monitor, entry conditions, Conviction, Synthesis, stock page tiles** | Show or read the Boosted rating | Mostly on pages already in "Removed" |
-| **Caches** (`pm:boosted-ai-scrape-cache`) | Screenshot reads | Safe to drop |
+| Where | What changed |
+|---|---|
+| **Inbox page** | Rating and consensus columns, the "missing" count, the CSV and screenshot upload boxes and the subject-guide row are gone |
+| **Email intake** | A Boosted email is logged as "Boosted.ai is no longer used; this email was not filed". Nothing is read or written |
+| **"Request export" and watchlist export** | Removed |
+| **Setup grade** (0 to 10) | Now SIA + MarketEdge (out of 4), plus charting once scored (out of 7). Same 0 to 10 scale and grade bands. Grades moved for names that had a Boosted read |
+| **Stock page, change monitor, Conviction, Synthesis** | No longer show or read the Boosted rating |
+| **Stored on each stock** | `boostedAi`, consensus, last-read dates and the `aiRating` score are KEPT as an archive, unread |
+| **Cache** `pm:boosted-ai-scrape-cache` | No longer read or written. Safe to drop |
 
-Proposed order when you say go: (1) Inbox page columns and upload boxes, request button, watchlist export; (2) email intake stops accepting it; (3) setup grade, only with a separate yes. Stored values stay.
+Still naming Boosted, on purpose: the scoring prompt's list of computed categories (changing it would flag every stored score as scored under an old rubric) and the Synthesis prompt's rule 8. Both are harmless; cleaning them is a separate decision.
+
+A Canadian stock that MarketEdge does not cover now has one feed (SIA), so it shows no setup grade until charting is scored.
 
 ## 4. Things that may need to change
 
