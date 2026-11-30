@@ -5,8 +5,10 @@
  * sector medians.
  *
  * Redis: pm:signal-fundamentals — a PURE REGENERABLE CACHE (safe to nuke).
- * Reads pm:stocks, pm:stocks-suggested, pm:street-takeaways and the scoring
- * route's pm:factset-valband:<TICKER> caches READ-ONLY.
+ * Reads pm:stocks and pm:stocks-suggested READ-ONLY. The "vs its own 5-year
+ * average" rows come from the dashboard's own monthly histories
+ * (signal-history.ts, pm:signal-history) — no longer from emailed FactSet
+ * round-ups or the scoring route's cache.
  * An empty or failed build never replaces a good saved copy. Feeds the signal
  * grid only — never a score, a weight or a trade.
  *
@@ -27,7 +29,9 @@ import { resolveFactsetId } from "./factset-symbols";
 import { SP500, TSX60, universeTickers } from "./factor-constituents";
 import { normalizeFactsetSector } from "./factset-fundamentals";
 import { SIGNAL_CONFIG } from "./signal-config";
-import { deriveFundamentals, listingOf, median, usablePe, type MedianInfo, type NameFundamentals, type RawFundamentals, type SignalFundamentals } from "./signal-fundamentals-shared";
+import { CURRENCY_FORMULAS, ccy, currencyBasis, deriveFundamentals, isFinancial, listingCurrency, listingOf, median, usablePe, type MedianInfo, type NameFundamentals, type RawFundamentals, type SignalFundamentals } from "./signal-fundamentals-shared";
+import { readSignalHistory, refreshHistories, type HistoryStore, type HistoryTarget } from "./signal-history";
+import { fxHistory } from "./range-attribution-load";
 
 const log = createLogger("Signal-fundamentals");
 export const SIGNAL_FUNDAMENTALS_KEY = "pm:signal-fundamentals";
@@ -35,6 +39,8 @@ const LOCK_KEY = "pm:signal-fundamentals:lock";
 const FAILED_KEY = "pm:signal-fundamentals:failed";
 const LOCK_SECONDS = 240;
 const RETRY_AFTER_SECONDS = 30 * 60;
+/** How long one rebuild may spend on the 5-year histories (the lock lasts 240 s; today's figures take well under a minute). */
+const HISTORY_BUDGET_MS = 190_000;
 const CHUNK = 40;
 const PAUSE_MS = 250;
 
@@ -133,7 +139,8 @@ export async function recentFailure(): Promise<string | null> {
 /** Build under the lock the caller already holds; a failure is remembered for 30 minutes. Never throws. */
 export async function rebuildAndRecord(): Promise<{ ok: boolean; error?: string }> {
   try {
-    await buildSignalFundamentals();
+    // Today's figures are saved first; the 5-year histories that are due then fill in for as long as the lock allows.
+    await buildSignalFundamentals(undefined, { historyUntil: Date.now() + HISTORY_BUDGET_MS });
     return { ok: true };
   } catch (e) {
     const error = e instanceof Error ? e.message : "failed";
@@ -156,12 +163,25 @@ export async function rebuildAndRecord(): Promise<{ ok: boolean; error?: string 
 
 export type FundamentalsDebug = { raws: Record<string, RawFundamentals>; notOnFactset: string[]; requested: number };
 
-type Band = { median?: number; n?: number; fetchedAt?: string };
+/** USD/CAD: the latest close, and the last close of each month (YYYY-MM) for the 5-year histories. Empty when Yahoo does not answer. */
+async function usdCadSeries(): Promise<{ latest: number | null; byMonth: Record<string, number> }> {
+  const since = new Date();
+  since.setFullYear(since.getFullYear() - SIGNAL_CONFIG.history.years - 1);
+  const fx = await fxHistory(since.toISOString().slice(0, 10));
+  const byMonth: Record<string, number> = {};
+  fx.dates.forEach((d, i) => (byMonth[d.slice(0, 7)] = fx.adj[i]));
+  return { latest: fx.adj.length ? fx.adj[fx.adj.length - 1] : null, byMonth };
+}
 
-export async function buildSignalFundamentals(debug?: FundamentalsDebug): Promise<SignalFundamentals> {
+export type BuildOptions = {
+  /** Pull the 5-year histories that are due until this moment (ms epoch). Omitted = use what is on file, pull nothing. */
+  historyUntil?: number;
+};
+
+export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: BuildOptions = {}): Promise<SignalFundamentals> {
   if (!factsetConfigured()) throw new Error("FactSet is not configured for this deployment");
   const redis = await getRedis();
-  const [stocksRaw, suggestedRaw, streetRaw, priorRaw] = await Promise.all([redis.get("pm:stocks"), redis.get("pm:stocks-suggested"), redis.get("pm:street-takeaways"), redis.get(SIGNAL_FUNDAMENTALS_KEY)]);
+  const [stocksRaw, suggestedRaw] = await Promise.all([redis.get("pm:stocks"), redis.get("pm:stocks-suggested")]);
   const parse = <T,>(raw: string | null, d: T): T => {
     try {
       return raw ? (JSON.parse(raw) as T) : d;
@@ -219,24 +239,24 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug): Promis
   const mine = await pull(ids, Object.values(F));
   if (mine.failedChunks) notes.push(`${mine.failedChunks} request batch(es) for our names failed.`);
 
-  // 3. Own 5-year average FORWARD multiples, from the FactSet analyst round-ups on file.
-  const street = parse<Record<string, { date?: string; valuation?: { ntmPe?: number; ntmPeFiveYrAvg?: number; evEbitda?: number; evEbitdaFiveYrAvg?: number } }[]>>(streetRaw, {});
-  const valuation = (t: string) => {
-    const list = street[t] ?? street[t.replace(/-T$/, ".TO")] ?? street[t.replace(/\.TO$/, "-T")] ?? [];
-    return [...list].filter((x) => x?.valuation && (x.valuation.ntmPeFiveYrAvg != null || x.valuation.evEbitdaFiveYrAvg != null)).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))[0] ?? null;
+  // 3. Currencies, in a pull of its own (the formula names are candidates; a refusal here loses nothing else).
+  //    The price's currency also follows from the listing; estimates and reported figures are only known if FactSet says.
+  const ccyFormulas = [...CURRENCY_FORMULAS.price, ...CURRENCY_FORMULAS.estimates, ...CURRENCY_FORMULAS.fundamentals];
+  const ccyPull = await pull(ids, ccyFormulas).catch(() => ({ data: {} as Raw, failedChunks: 1 }));
+  const firstCode = (row: Record<string, unknown> | undefined, list: readonly string[]) => {
+    for (const f of list) {
+      const c = ccy(row?.[f]);
+      if (c) return c;
+    }
+    return null;
   };
+  const fx = await usdCadSeries().catch(() => ({ latest: null as number | null, byMonth: {} as Record<string, number> }));
+  if (fx.latest == null) notes.push("USD/CAD was not available: figures in two currencies are not converted in this build.");
 
-  // 4. Own 5-year median TRAILING P/E: the monthly FG_PE history the scoring route pulls and caches for a week
-  //    (pm:factset-valband:<TICKER>). Read-only here; when that cache has lapsed, the last value saved in OUR
-  //    copy is carried forward with the day it was pulled, so its age stays visible.
-  const prior = parse<SignalFundamentals | null>(priorRaw, null);
-  const bandRaws = tickers.length ? await redis.mGet(tickers.map((t) => `pm:factset-valband:${t}`)).catch(() => [] as (string | null)[]) : [];
-  const bands = new Map<string, Band>();
-  tickers.forEach((t, i) => {
-    const b = parse<Band | null>(bandRaws[i] ?? null, null);
-    if (b && typeof b.median === "number" && b.median > 0) bands.set(t, b);
-  });
+  // 4. The 5-year monthly histories already on file (pulled below when due).
+  let history: HistoryStore | null = await readSignalHistory();
 
+  const targets: HistoryTarget[] = [];
   const names: Record<string, NameFundamentals> = {};
   let withData = 0;
   for (const t of tickers) {
@@ -248,33 +268,24 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug): Promis
       operIncLtm: n(row[F.operIncLtm]), intExp: n(row[F.intExp]), fcfLtm: n(row[F.fcfLtm]), salesLtm: n(row[F.salesLtm]), salesLtm4: n(row[F.salesLtm4]),
       roic: n(row[F.roic]), ltg: n(row[F.ltg]), sector: normalizeFactsetSector(s(row[F.sector])),
       price: n(row[F.price]), epsNtm: n(row[F.epsNtm]), epsLtmA: n(row[F.epsLtmA]),
+      priceCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t),
+      estCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.estimates),
+      fundCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals),
     };
     // Market benchmark by listing: the TSX 60 for a Canadian listing, the S&P 500 otherwise.
     const listing = listingOf(t);
     const mkt = listing === "canada" ? markets.canada : markets.us;
     const sec = raw.sector ? sectors[raw.sector] : undefined;
-    const d = deriveFundamentals(raw, mkt.peMedian, sec?.peMedian ?? null);
+    const d = deriveFundamentals(raw, mkt.peMedian, sec?.peMedian ?? null, fx.latest);
     d.marketLabel = listing === "canada" ? "TSX 60" : "S&P 500";
     d.marketNames = mkt.names;
     d.sectorNames = sec?.names ?? null;
-    const v = valuation(t);
-    if (v?.valuation) {
-      d.ntmPe = v.valuation.ntmPe ?? null;
-      d.forwardPE5yAvg = v.valuation.ntmPeFiveYrAvg ?? null;
-      d.evEbitdaForHistory = v.valuation.evEbitda ?? null;
-      d.evEbitda5yAvg = v.valuation.evEbitdaFiveYrAvg ?? null;
-      d.valuationAsOf = v.date ?? null;
-    }
-    const band = bands.get(t);
-    const was = prior?.names?.[t];
-    if (band) {
-      d.trailingPe5yMedian = parseFloat((band.median as number).toFixed(1));
-      d.trailingPe5yAsOf = band.fetchedAt ? band.fetchedAt.slice(0, 10) : null;
-      d.trailingPe5yMonths = typeof band.n === "number" ? band.n : null;
-    } else if (was?.trailingPe5yMedian != null) {
-      d.trailingPe5yMedian = was.trailingPe5yMedian;
-      d.trailingPe5yAsOf = was.trailingPe5yAsOf ?? null;
-      d.trailingPe5yMonths = was.trailingPe5yMonths ?? null;
+    const h = history?.names?.[t];
+    d.history = h ? { at: h.at, reads: h.reads } : null;
+    if (id) {
+      // Each month's own USD/CAD for the history; today's rate where a month is missing.
+      const at = (other: string | null | undefined, what: string) => (month: string) => currencyBasis(raw.priceCcy, other, fx.byMonth[month] ?? fx.latest, what).factor;
+      targets.push({ ticker: t, id, financial: isFinancial(raw.sector), estFactorAt: at(raw.estCcy, "estimates"), fundFactorAt: at(raw.fundCcy, "reported figures") });
     }
     if (d.pe != null || d.fcfMargin != null || d.roic != null) withData++;
     names[t] = d;
@@ -286,10 +297,30 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug): Promis
     debug.notOnFactset = tickers.filter((t) => !idOf.has(t));
     debug.requested = tickers.length;
   }
-  const out: SignalFundamentals = { at: new Date().toISOString(), source: "FactSet", market: marketAll, markets, sectors, names, notes };
+  const confirmed = Object.values(names).filter((x) => x.currency?.estimates && x.currency?.fundamentals).length;
+  notes.push(confirmed ? `FactSet reported the currency of the estimates and the reported figures for ${confirmed} of ${Object.keys(names).length} names.` : "FactSet did not report the currency of the estimates or the reported figures (the currency formulas returned nothing): figures that put a price against them are marked \"currency not confirmed\".");
+  const coverage = () => ({ done: Object.values(names).filter((x) => x.history?.reads?.trailingPe?.stat).length, of: targets.length });
+  const out: SignalFundamentals = { at: new Date().toISOString(), source: "FactSet", market: marketAll, markets, sectors, names, notes, usdCad: fx.latest, historyCoverage: coverage() };
   // An empty build never replaces a good saved copy.
   if (withData > 0) await redis.set(SIGNAL_FUNDAMENTALS_KEY, JSON.stringify(out));
   else throw new Error("FactSet returned no figures for any name; the saved copy was kept");
   log.info(`built: ${withData} names, S&P 500 P/E ${markets.us.peMedian}, TSX 60 P/E ${markets.canada.peMedian}`);
+
+  // 5. Pull the histories that are due, then save again with them. A failure here keeps what was just saved.
+  if (opts.historyUntil && targets.length) {
+    try {
+      const run = await refreshHistories(targets, opts.historyUntil);
+      history = run.store;
+      for (const t of Object.keys(names)) {
+        const h = history.names[t];
+        if (h) names[t].history = { at: h.at, reads: h.reads };
+      }
+      if (run.note) out.notes.push(run.note);
+      out.historyCoverage = coverage();
+      if (run.pulled > 0) await redis.set(SIGNAL_FUNDAMENTALS_KEY, JSON.stringify(out));
+    } catch (e) {
+      log.warn("history refresh failed (today's figures were saved):", e instanceof Error ? e.message : e);
+    }
+  }
   return out;
 }

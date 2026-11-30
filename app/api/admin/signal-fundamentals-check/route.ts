@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createLogger } from "@/app/lib/logger";
 import { buildSignalFundamentals, type FundamentalsDebug } from "@/app/lib/signal-fundamentals";
-import { median, type NameFundamentals } from "@/app/lib/signal-fundamentals-shared";
+import { HISTORY_LABEL, HISTORY_METRICS, median, type NameFundamentals } from "@/app/lib/signal-fundamentals-shared";
 
 /**
  * GET /api/admin/signal-fundamentals-check — runs the FactSet pull behind the
@@ -29,7 +29,7 @@ const RANGE: Record<string, [number, number]> = {
   peVsMarketPct: [-90, 400],
   peVsSectorPct: [-90, 400],
 };
-const POINTS = ["pe", "peVsMarketPct", "peVsSectorPct", "evEbitda", "netDebtEbitda", "interestCoverage", "fcfMargin", "roic", "revenueGrowth", "peg", "forwardPE5yAvg", "evEbitda5yAvg"] as const;
+const POINTS = ["pe", "peVsMarketPct", "peVsSectorPct", "forwardPe", "evEbitda", "pFcf", "netDebtEbitda", "interestCoverage", "fcfMargin", "roic", "revenueGrowth", "peg"] as const;
 
 export async function GET() {
   try {
@@ -61,8 +61,20 @@ export async function GET() {
     const problems: string[] = [];
     if (!out.market.peMedian) problems.push("The market P/E median could not be formed.");
     if (unitsOk === false) problems.push(`Median EV/EBITDA across our names is ${evMedian?.toFixed(1)}: market value and debt may be in different units.`);
-    for (const c of coverage) if (c.of > 0 && c.pct < 50 && !/5yAvg/.test(c.dataPoint)) problems.push(`${c.dataPoint} came back for only ${c.names} of ${c.of} names.`);
+    for (const c of coverage) if (c.of > 0 && c.pct < 50) problems.push(`${c.dataPoint} came back for only ${c.names} of ${c.of} names.`);
     if (nothing.length) problems.push(`${nothing.length} name(s) returned nothing.`);
+
+    // The 5-year monthly histories on file (pulled by the normal daily refresh, not by this check).
+    const historyCoverage = HISTORY_METRICS.map((metric) => {
+      const reads = rows.map(([t, d]) => ({ t, r: d.history?.reads?.[metric] }));
+      const withStat = reads.filter((x) => x.r?.stat);
+      const bySource: Record<string, number> = {};
+      for (const x of withStat) bySource[x.r?.source ?? "?"] = (bySource[x.r?.source ?? "?"] ?? 0) + 1;
+      const why: Record<string, number> = {};
+      for (const x of reads) if (!x.r?.stat) why[(x.r?.pending ?? "not pulled yet").slice(0, 120)] = (why[(x.r?.pending ?? "not pulled yet").slice(0, 120)] ?? 0) + 1;
+      return { metric: HISTORY_LABEL[metric], names: withStat.length, of: total, producedBy: bySource, withoutAHistory: why };
+    });
+    const currencies = { estimatesReported: rows.filter(([, d]) => d.currency?.estimates).length, reportedFiguresReported: rows.filter(([, d]) => d.currency?.fundamentals).length, converted: rows.filter(([, d]) => d.estBasis === "converted" || d.fundBasis === "converted").map(([t]) => t), notCompared: rows.filter(([, d]) => d.estBasis === "mismatch" || d.fundBasis === "mismatch").map(([t]) => t), of: total, usdCad: out.usdCad ?? null };
 
     return NextResponse.json({
       verdict: problems.length ? "needs a look" : outOfRange.length ? "clean, with values to eyeball" : "clean",
@@ -75,12 +87,14 @@ export async function GET() {
       sectors: out.sectors,
       unitsCheck: { medianEvEbitda: evMedian != null ? parseFloat(evMedian.toFixed(1)) : null, ok: unitsOk },
       coverage,
+      historyCoverage,
+      currencies,
       rawInputsMissing: ["pe", "mktVal", "debt", "cash", "ebitdaLtm", "ebitdaAnn", "operIncLtm", "intExp", "fcfLtm", "salesLtm", "salesLtm4", "roic", "ltg", "sector"].map((k) => ({ input: k, missingFor: rawNull(k), of: Object.keys(debug.raws).length })),
       outOfRange,
       returnedNothing: nothing,
       loaderNotes: out.notes,
       samplesToCompareWithTheTerminal: samples,
-      note: "5-year-average multiples come from FactSet analyst round-up emails on file, so low coverage there is expected. Banks and insurers have no debt-based figures by design.",
+      note: "The 5-year histories are pulled by the normal daily refresh (the first page open of the day, or Refresh data), a batch at a time; this check reports what is on file and does not pull them. To test the history formulas themselves, open /api/admin/signal-history-check. Banks and insurers have no debt-based or cash-flow figures by design.",
     });
   } catch (e) {
     const error = e instanceof Error ? e.message : "failed";

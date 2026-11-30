@@ -30,7 +30,7 @@ describe("Signal grid (Nov 27) — freshness", () => {
     const s = relStrengthSignal({ sia: 8, siaAsOf: "2026-11-10T14:00:00Z", today: "2026-11-30" });
     expect(s.state).toBe("positive");
     expect(s.stale).toBe(true);
-    expect(s.sources).toEqual([{ label: "SIA reading (manual upload)", asOf: "2026-11-10", stale: true }]);
+    expect(s.sources).toEqual([{ label: "SIA upload", asOf: "2026-11-10", stale: true }]);
     expect(relStrengthSignal({ sia: 8, siaAsOf: "2026-11-27", today: "2026-11-30" }).stale).toBe(false);
   });
   it("an analyst report uses the longer limit; FactSet street figures the short one", () => {
@@ -82,32 +82,36 @@ describe("Signal grid (Nov 27) — the figure behind each cell and the neutral b
   });
 });
 
-describe("Signal grid (Nov 27) — P/E on trailing and forward, each against its own history", () => {
-  it("trailing P/E against its own 5-year median; forward P/E against FactSet's 5-year average", () => {
-    const s = valuationSignal({ today: "2026-11-30", trailingPE: 30, trailingPe5yMedian: 24, trailingPe5yAsOf: "2026-11-12", forwardPE: 22, forwardPE5yAvg: 26, valuationAsOf: "2026-10-28" });
+describe("Signal grid — each multiple against its own 5-year history (computed by the dashboard)", () => {
+  const stat = (median: number, average: number, months = 58, dropped = 2) => ({ stat: { median, average, months, dropped, first: "2021-12", last: "2026-11" }, source: "FG_PE" });
+  it("trailing and forward P/E read against the median of their own monthly history, with the average beside it", () => {
+    const s = valuationSignal({ today: "2026-11-30", trailingPE: 30, forwardPE: 22, history: { trailingPe: stat(24, 26.3), forwardPe: stat(26, 25.1, 60, 0) }, historyAsOf: "2026-11-28" });
     const trailing = s.rows.find((r) => r.label.startsWith("Trailing P/E vs its own"))!;
     const forward = s.rows.find((r) => r.label.startsWith("Forward P/E vs its own"))!;
-    expect(trailing.value).toBe("+25.0% (30.0x vs 24.0x)");
+    expect(trailing.value).toBe("+25.0% (30.0x vs 5-year median 24.0x, average 26.3x, 58 months, 2 left out)");
     expect(trailing.read).toBe("negative");
-    expect(forward.value).toBe("−15.4% (22.0x vs 26.0x)");
+    expect(forward.value).toBe("−15.4% (22.0x vs 5-year median 26.0x, average 25.1x, 60 months)");
     expect(forward.read).toBe("positive");
-    expect(trailing.asOf).toBe("2026-11-12");
-    expect(forward.asOf).toBe("2026-10-28");
+    expect(trailing.asOf).toBe("2026-11-28");
+    expect(trailing.source).toBe("FactSet, 5-year monthly history");
   });
   it("with no history on file the comparison is source pending, never filled in", () => {
     const s = valuationSignal({ trailingPE: 30, forwardPE: 22 });
     expect(s.rows.find((r) => r.label.startsWith("Trailing P/E vs its own"))).toMatchObject({ read: "pending" });
     expect(s.rows.find((r) => r.label.startsWith("Trailing P/E vs its own"))?.value).toMatch(/^source pending/);
-    expect(s.rows.find((r) => r.label.startsWith("Forward P/E vs its own"))?.value).toMatch(/22\.0x now; source pending/);
+    expect(s.rows.find((r) => r.label.startsWith("Price to free cash flow"))?.value).toMatch(/^source pending/);
     expect(s.state).toBe("pending");
   });
-  it("forward P/E is price over next-12-month EPS, and is left out when it cannot be right", () => {
+  it("a short history says how many months it has", () => {
+    const s = valuationSignal({ trailingPE: 30, history: { trailingPe: { pending: "source pending: only 11 usable months of history (24 needed)" } } });
+    expect(s.rows.find((r) => r.label.startsWith("Trailing P/E vs its own"))?.value).toBe("source pending: only 11 usable months of history (24 needed)");
+  });
+  it("forward P/E is price over next-12-month EPS; unchecked currencies and a far-off result leave it out and say so", () => {
     expect(forwardPeOf(200, 10, 25)).toEqual({ value: 20, note: null });
     expect(forwardPeOf(200, 10, null)).toEqual({ value: 20, note: null });
-    // A Canadian-dollar price over US-dollar estimates, or the like: far from the trailing multiple.
     const off = forwardPeOf(200, 2, 25);
     expect(off.value).toBeNull();
-    expect(off.note).toMatch(/different currencies/);
+    expect(off.note).toMatch(/did not report the currencies/);
     expect(forwardPeOf(200, -3, 25).value).toBeNull();
     expect(forwardPeOf(null, 10, 25).value).toBeNull();
     const d = deriveFundamentals({ pe: 25, price: 200, epsNtm: 10, epsLtmA: 8, operIncLtm: 80, salesLtm: 400, sector: "Technology" }, 20, 25);

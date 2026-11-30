@@ -48,6 +48,36 @@ export const SIGNAL_CONFIG = {
   forwardPeSanity: { minOfTrailing: 0.4, maxOfTrailing: 1.6 },
 
   /**
+   * Own history: every "vs its own 5-year average" row is computed by the
+   * dashboard from a monthly FactSet history, the same way for every name.
+   * A month outside these limits (a loss, or a near-zero denominator) is left
+   * out of the median and the average; a comparison needs `minMonths` usable
+   * months. Histories are monthly data, so each name's is pulled again every
+   * `refreshDays`; `minDistinct` rejects a "history" that is the same value at
+   * every date (a formula that ignored the date).
+   */
+  history: {
+    years: 5,
+    minMonths: 24,
+    refreshDays: 7,
+    minDistinct: 3,
+    limits: {
+      trailingPe: { above: 0, below: 150 },
+      forwardPe: { above: 0, below: 150 },
+      evEbitda: { above: 0, below: 100 },
+      pFcf: { above: 0, below: 200 },
+    },
+  },
+
+  /**
+   * Currency. USD and CAD figures are converted at the day's USD/CAD; any other
+   * pair reads "source pending". `priceCheckPct`: when the price on file and
+   * FactSet's price for the same listing differ by more than this, the
+   * difference is shown beside the street-target row.
+   */
+  currency: { priceCheckPct: 10 },
+
+  /**
    * Fundamentals: each metric reads positive / negative / neutral on its own;
    * the signal is positive when (positives − negatives) ≥ `netForPositive`,
    * negative when ≤ `netForNegative`, and "No data" when fewer than
@@ -69,9 +99,10 @@ export const SIGNAL_CONFIG = {
       // Valuation
       { id: "peVsMarket", group: "valuation", label: "Trailing P/E vs the market", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs market" },
       { id: "peVsIndustry", group: "valuation", label: "Trailing P/E vs its sector median", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs sector" },
-      { id: "trailingPeVsOwn5y", group: "valuation", label: "Trailing P/E vs its own 5-year median", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs own" },
+      { id: "trailingPeVsOwn5y", group: "valuation", label: "Trailing P/E vs its own 5-year average", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs own" },
       { id: "peVsOwn5y", group: "valuation", label: "Forward P/E vs its own 5-year average", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs own" },
       { id: "evEbitdaVsOwn5y", group: "valuation", label: "EV/EBITDA vs its own 5-year average", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs own" },
+      { id: "pFcfVsOwn5y", group: "valuation", label: "Price to free cash flow vs its own 5-year average", better: "lower", band: true, positive: 0, negative: 0, unit: "% vs own" },
       { id: "peg", group: "valuation", label: "PEG ratio", better: "lower", band: false, positive: 1.5, negative: 3, unit: "x" },
       // Quality & Growth
       { id: "revenueGrowth", group: "quality", label: "Revenue growth, last 12 months", better: "higher", band: false, positive: 8, negative: 0, unit: "%" },

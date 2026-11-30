@@ -404,6 +404,44 @@ export async function timeSeriesBatch(
   return { status: `${status} (timed out after ${Math.round(maxWait / 1000)}s)`, batchId, result: null, submit };
 }
 
+/**
+ * The same batch (dated) flow as timeSeriesBatch, for SEVERAL formulas in one
+ * request for one id: FactSet returns one data item per formula, each holding
+ * one value per date. Used by the signal grid's 5-year monthly histories so a
+ * name costs one request rather than one per formula. A formula FactSet does
+ * not know comes back as that item's own error; the caller reads the items.
+ * Bounded by maxWaitMs. Never used on a price route.
+ */
+export async function timeSeriesBatchFormulas(
+  id: string,
+  formulas: string[],
+  startDate: string,
+  endDate: string,
+  frequency: string,
+  opts?: { maxWaitMs?: number; pollMs?: number }
+): Promise<{ status: string; result: unknown }> {
+  if (!formulas.length) return { status: "no-formulas", result: null };
+  const f = formulas.map((x) => x.replace(/,/g, "%2C")).join(",");
+  const path = `/formula-api/v1/cross-sectional?ids=${id}&formulas=${f}&startDate=${startDate}&endDate=${endDate}&frequency=${frequency}&batch=Y`;
+  const submit = (await relayGet(path, RELAY_HEAVY_TIMEOUT_MS)) as { data?: unknown };
+  if (Array.isArray(submit?.data)) return { status: "SUCCESS", result: submit };
+  const first = submit?.data as { id?: string; status?: string } | undefined;
+  if (!first?.id) return { status: "no-batch-id", result: submit };
+  const maxWait = opts?.maxWaitMs ?? 24_000;
+  const pollMs = opts?.pollMs ?? 1_500;
+  const deadline = Date.now() + maxWait;
+  let status = String(first.status ?? "QUEUED");
+  // FactSet serves a finished batch when the identical request is sent again (see timeSeriesBatch).
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, pollMs));
+    const poll = (await relayGet(path, RELAY_HEAVY_TIMEOUT_MS)) as { data?: unknown };
+    if (Array.isArray(poll?.data)) return { status: "SUCCESS", result: poll };
+    status = String((poll?.data as { status?: string } | undefined)?.status ?? status);
+    if (/FAIL|ERROR|CANCEL/i.test(status)) return { status, result: poll };
+  }
+  return { status: `${status} (timed out after ${Math.round(maxWait / 1000)}s)`, result: null };
+}
+
 export type FactsetFormulaDiagnostic = {
   formula: string;
   value: FactsetValue;

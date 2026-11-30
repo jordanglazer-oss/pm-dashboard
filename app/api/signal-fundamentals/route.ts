@@ -16,8 +16,9 @@ import { needsDailyRefresh } from "@/app/lib/signal-fundamentals-shared";
  * `?refresh=1` (the "Refresh data" button) starts a rebuild now, whatever the
  * day, and ignores the 30-minute pause that follows a failed rebuild.
  * A failed or empty rebuild never replaces the saved copy; it is reported in
- * `error`. Writes only the cache pm:signal-fundamentals and its two
- * self-expiring guard keys.
+ * `error`. Writes only the caches pm:signal-fundamentals and pm:signal-history
+ * (the 5-year monthly histories, pulled for the names that are due after
+ * today's figures are saved) and the two self-expiring guard keys.
  */
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,9 @@ export async function GET(req: NextRequest) {
   const force = Boolean(new URL(req.url).searchParams.get("refresh"));
   const saved = await readSignalFundamentals();
   const due = force || needsDailyRefresh(saved?.at, new Date());
-  if (!due) return NextResponse.json({ ...saved, refreshing: false });
+  // Today's figures are saved, but the same rebuild may still be filling in the 5-year histories:
+  // keep the page asking until the lock is released so it picks those up without a reload.
+  if (!due) return NextResponse.json({ ...saved, refreshing: await refreshRunning() });
 
   // A rebuild failed in the last 30 minutes: do not hit FactSet again on every page open.
   const failed = force ? null : await recentFailure();

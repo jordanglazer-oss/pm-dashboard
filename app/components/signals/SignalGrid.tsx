@@ -19,7 +19,7 @@ import { fmtAsOf, todayET } from "@/app/components/redesign/ui";
 
 /** How often, and how many times, the page asks again while today's figures are being rebuilt. */
 const POLL_MS = 5000;
-const POLL_TRIES = 30;
+const POLL_TRIES = 50;
 
 export type SignalData = {
   data: SignalFundamentals | null;
@@ -108,17 +108,21 @@ export function signalInputFor(stock: Stock | undefined, snaps: AnalystSnapshots
     epsGrowth: ff?.epsGrowth ?? null,
     operMargin: ff?.operMargin ?? null,
     trailingPE: ff?.pe ?? null,
-    trailingPe5yMedian: ff?.trailingPe5yMedian ?? null,
-    trailingPe5yAsOf: ff?.trailingPe5yAsOf ?? null,
-    // Forward P/E: today's price ÷ next-12-month consensus EPS; the round-up's own figure when that could not be formed.
-    forwardPE: ff?.forwardPe ?? ff?.ntmPe ?? null,
-    forwardPE5yAvg: ff?.forwardPE5yAvg ?? null,
+    forwardPE: ff?.forwardPe ?? null,
     forwardPeNote: ff?.forwardPeNote ?? null,
-    evEbitda: ff?.evEbitdaForHistory ?? null,
-    evEbitda5yAvg: ff?.evEbitda5yAvg ?? null,
-    valuationAsOf: ff?.valuationAsOf ?? null,
+    evEbitda: ff?.evEbitda ?? null,
+    pFcf: ff?.pFcf ?? null,
+    // The company's own 5-year monthly histories, computed by the dashboard from FactSet.
+    history: ff?.history?.reads ?? null,
+    historyAsOf: ff?.history?.at ?? null,
+    estCurrencyUnconfirmed: ff?.estBasis === "unconfirmed",
+    fundCurrencyUnconfirmed: ff?.fundBasis === "unconfirmed",
+    currencyNote: ff?.currencyNote ?? null,
     peVsMarketPct: ff?.peVsMarketPct,
     marketLabel: ff?.marketLabel ?? null,
+    marketPe: ff?.marketPe ?? null,
+    marketNames: ff?.marketNames ?? null,
+    sectorPe: ff?.sectorPe ?? null,
     peVsSectorPct: ff?.peVsSectorPct,
     sector: ff?.sector ?? null,
     sectorNames: ff?.sectorNames ?? null,
@@ -126,6 +130,11 @@ export function signalInputFor(stock: Stock | undefined, snaps: AnalystSnapshots
     netDebtEbitda: ff?.netDebtEbitda,
     noDebt: ff?.noDebt,
     fundamentalsAsOf: ff ? (fundamentals?.at ?? null) : null,
+    // The street target is read against FactSet's own price for the listing when it is on file (same source, same day).
+    factsetPrice: ff?.factsetPrice ?? null,
+    priceCurrency: ff?.factsetPrice != null ? (ff?.currency?.price ?? null) : (stock.currency ?? null),
+    targetCurrency: ff?.currency?.estimates ?? null,
+    usdCad: fundamentals?.usdCad ?? null,
     avgTarget: snap?.factset?.averageTarget,
     analystCount: snap?.factset?.analystCount,
     revUp: snap?.factset?.revUp,
@@ -137,6 +146,7 @@ export function signalInputFor(stock: Stock | undefined, snaps: AnalystSnapshots
     sma200: t?.sma200 ?? h?.twoHundredDayAvg,
     rsi14: t?.rsi14,
     week52High: t?.week52High,
+    technicalsPrice: t?.currentPrice ?? null,
     // No refresh date is stored with the price and technical readings.
     technicalsAsOf: null,
     marketEdgeOpinion: stock.marketEdge?.opinion ?? null,
@@ -244,13 +254,16 @@ const BTN = "inline-flex h-8 items-center rounded-control border border-line bg-
  */
 export function SignalToolbar({ signal, split, onToggleSplit }: { signal: SignalData; split: boolean; onToggleSplit: () => void }) {
   const at = signal.data?.at ?? null;
+  const hist = signal.data?.historyCoverage;
   const today = todayET();
   const builtToday = at ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date(at)) === today : false;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-soft px-5 py-2.5 text-[13px]">
       <span className={builtToday ? "text-ink-2" : "text-ink-3"}>
-        FactSet figures: <span className="font-semibold tabular-nums text-ink">{at ? fmtAsOf(at) : "none saved yet"}</span>
-        {signal.refreshing ? " · refreshing today's figures…" : at && !builtToday ? " · not from today" : ""}
+        <span title="When the dashboard last pulled these figures from FactSet. They are saved, so later opens the same day do not call FactSet again.">Last pulled from FactSet:</span>{" "}
+        <span className="font-semibold tabular-nums text-ink">{at ? fmtAsOf(at) : "never"}</span>
+        {signal.refreshing ? " · pulling today's figures…" : at && !builtToday ? " · not from today" : ""}
+        {hist && hist.of > 0 && hist.done < hist.of ? ` · 5-year histories on file for ${hist.done} of ${hist.of}` : ""}
       </span>
       <button type="button" className={BTN} disabled={signal.refreshing} onClick={signal.refresh} title="Pulls the FactSet figures again now. It refreshes the data only; nothing is scored.">
         {signal.refreshing ? "Refreshing…" : "Refresh data"}
@@ -289,12 +302,22 @@ export function SignalDetail({ k, s }: { k: SignalKey; s: Signal }) {
           ))}
         </div>
       )}
-      <table className="mt-2 w-full max-w-[820px] text-[13.5px]">
+      <table className="mt-2 w-full max-w-[980px] text-[13.5px]">
+        <thead>
+          <tr className="text-[11.5px] uppercase tracking-wide text-ink-3">
+            <th className="py-1 pr-4 text-left font-semibold">Check</th>
+            <th className="py-1 pr-4 text-right font-semibold">Figure</th>
+            <th className="py-1 pr-4 text-right font-semibold">Source</th>
+            <th className="py-1 pr-4 text-right font-semibold">As of</th>
+            <th className="py-1 text-right font-semibold">Read</th>
+          </tr>
+        </thead>
         <tbody>
           {s.rows.map((r) => (
             <tr key={r.label} className={r.stale ? "opacity-55" : undefined}>
               <td className="py-1 pr-4 text-ink-2">{r.label}</td>
               <td className={`py-1 pr-4 text-right tabular-nums ${k === "analysts" && r.label.startsWith("Street target") ? "font-bold text-ink" : "text-ink"}`}>{r.value}</td>
+              <td className="py-1 pr-4 text-right text-[12.5px] text-ink-3">{r.source ?? ""}</td>
               <td className="py-1 pr-4 text-right text-[12.5px] tabular-nums text-ink-3">{r.read === "pending" ? "" : r.asOf ? fmtAsOf(r.asOf) : ""}</td>
               <td className={`py-1 text-right font-medium ${READ_CLS[r.read]}`}>{r.read === "pending" ? "—" : CELL[r.read].text}</td>
             </tr>
