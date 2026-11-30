@@ -6,6 +6,7 @@ import { IdeasTabs } from "../components/IdeasTabs";
 import { BriefTabs } from "../components/BriefTabs";
 import { ScrollToTop } from "../components/ScrollToTop";
 import { ToastHost } from "../components/ToastHost";
+import { ModelChangeWhy } from "../components/ModelChangeWhy";
 import { PageTransition } from "../components/PageTransition";
 import { AuthGate } from "../components/AuthGate";
 import { NavHistoryTracker, BackCrumb } from "../lib/nav-history";
@@ -33,6 +34,7 @@ export default function DashboardLayout({
         </div>
         <ScrollToTop />
         <ToastHost />
+        <ModelChangeWhy />
       </Providers>
     </AuthGate>
   );

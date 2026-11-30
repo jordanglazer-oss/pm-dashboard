@@ -1,6 +1,7 @@
 "use client";
 
 import { keepReportData } from "@/app/lib/fund-report-shared";
+import { membershipChanges } from "@/app/lib/model-change-reasons";
 import React, { createContext, useContext, useState, useMemo, useCallback, useEffect, useRef } from "react";
 import type { Stock, MarketData, ScoredStock, MorningBrief, ScoreKey, ScoreExplanations, HealthData, TechnicalIndicators, RiskAlert, FundData } from "./types";
 import { SCORE_GROUPS, ALL_GROUPS } from "./types";
@@ -136,7 +137,7 @@ type StockContextType = {
    *  ago) so the three-bucket rule classifies them correctly. */
   updatePimModels: (data: PimModelData, extraStocks?: Stock[]) => void;
   rebalanceStockWeights: (holdings: PimHolding[], extraStock?: Stock, groupId?: string) => PimHolding[];
-  reloadPimModels: () => Promise<void>;
+  reloadPimModels: (opts?: { askWhy?: boolean }) => Promise<void>;
   toggleModelEligibility: (ticker: string, groupId: string, eligible: boolean) => void;
   updateModelWeight: (ticker: string, groupId: string, weight: number) => void;
   pimPortfolioState: PimPortfolioState;
@@ -554,6 +555,27 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
   // that refusal were built on the same out-of-date copy, so they are dropped
   // instead of going out with the freshly adopted revision.
   const pimEpochRef = useRef(0);
+  /**
+   * "Why?" on a model change (app/components/ModelChangeWhy.tsx). The symbols
+   * in the models as last LOADED or SAVED; null until the first load. After a
+   * save has SUCCEEDED the names that entered or left are announced with a
+   * window event. Read-only bookkeeping: it runs after the save, inside a
+   * try, and can never change, delay or fail one.
+   */
+  const pimSymbolsRef = useRef<string[] | null>(null);
+  const notePimSymbols = useCallback((data: PimModelData | null | undefined, announce: boolean) => {
+    try {
+      if (!data?.groups) return;
+      const now = [...new Set(data.groups.flatMap((g) => (g.holdings ?? []).map((h) => h.symbol)))];
+      const before = pimSymbolsRef.current;
+      pimSymbolsRef.current = now;
+      if (!announce || !before) return;
+      const { added, removed } = membershipChanges(before, now);
+      if (added.length || removed.length) window.dispatchEvent(new CustomEvent("pim-models:membership", { detail: { added, removed } }));
+    } catch {
+      /* never let the prompt interfere with a save */
+    }
+  }, []);
   const persistPim = useCallback((data: PimModelData) => {
     const epoch = pimEpochRef.current;
     pimPersistChain.current = pimPersistChain.current.then(async () => {
@@ -570,12 +592,14 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
           if (j?.current?.groups) {
             pimRevisionRef.current = j.revision;
             setPimModelsState(j.current as PimModelData);
+            notePimSymbols(j.current as PimModelData, false);
             console.warn("[pim-models] model changed elsewhere — reloaded the server copy; redo the last change");
             window.dispatchEvent(new CustomEvent("pim-models:stale", { detail: { revision: j.revision } }));
           }
           return;
         }
         const j = await res.json().catch(() => ({}));
+        if (res.ok) notePimSymbols(data, true);
         if (typeof j?.revision === "number") {
           pimRevisionRef.current = j.revision;
           // Keep the state's revision in step with the server too: readers
@@ -589,19 +613,21 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
         console.error("Failed to persist pim-models:", e);
       }
     });
-  }, []);
+  }, [notePimSymbols]);
   /** Re-read pm:pim-models from the server (after a Review commit or restore). */
-  const reloadPimModels = useCallback(async () => {
+  const reloadPimModels = useCallback(async (opts?: { askWhy?: boolean }) => {
     try {
       const j = (await fetch("/api/kv/pim-models", { cache: "no-store" }).then((r) => r.json())) as PimModelData;
       if (j?.groups) {
         pimRevisionRef.current = j.revision;
         setPimModelsState(j);
+        // askWhy: this tab just changed the models on the server (a Stage changes apply).
+        notePimSymbols(j, opts?.askWhy === true);
       }
     } catch (e) {
       console.error("reloadPimModels failed:", e);
     }
-  }, []);
+  }, [notePimSymbols]);
   const persistPortfolioState = useCallback((data: PimPortfolioState) => {
     fetch("/api/kv/pim-portfolio-state", {
       method: "PUT",
@@ -674,6 +700,7 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
         };
         pimRevisionRef.current = (pimRes as PimModelData).revision;
         setPimModelsState(fixedPim);
+        notePimSymbols(fixedPim as PimModelData, false);
         if (pimFixed) persistPim(fixedPim);
       }
       if (portfolioStateRes.groupStates) setPimPortfolioState(portfolioStateRes);

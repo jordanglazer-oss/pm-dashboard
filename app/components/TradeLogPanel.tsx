@@ -3,8 +3,13 @@
 /**
  * Performance › Trade log (Nov 2026): every buy, add, trim and sale for a
  * mandate from its SIA transaction log, with the realized gain on each sale
- * against average cost. READ-ONLY (GET /api/trade-log). The mandate and the
- * kind filter persist in pm:ui-prefs.
+ * against average cost. The trades are READ-ONLY (GET /api/trade-log). The
+ * mandate and the kind filter persist in pm:ui-prefs.
+ *
+ * "Why" column: the reason written when the name entered or left a model
+ * (pm:model-change-reasons, GET /api/model-change-reasons), matched to a
+ * Bought / Sold line by holding and nearest date within 10 days. A line with
+ * none has an "Add" link that saves one reason dated the trade's date.
  */
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -12,6 +17,8 @@ import { useStocks } from "@/app/lib/StockContext";
 import { tickerMatch } from "@/app/lib/rebalance";
 import { Explain } from "@/app/components/Explain";
 import TickerLink from "@/app/components/TickerLink";
+import { WhyForm } from "@/app/components/ModelChangeWhy";
+import { actionForTrade, reasonForTrade, type ModelChangeReason } from "@/app/lib/model-change-reasons";
 
 type Row = { date: string; symbol: string; kind: "Bought" | "Added" | "Trimmed" | "Sold"; units: number; price: number; amount: number; avgCost: number | null; gainPct: number | null; gain: number | null; note?: string };
 type Summary = { trades: number; bought: number; added: number; trimmed: number; sold: number; realized: number; proceeds: number; salesNotCounted: number };
@@ -28,6 +35,20 @@ export function TradeLogPanel() {
   const [year, setYear] = useState<string>("");
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
+  const [reasons, setReasons] = useState<ModelChangeReason[]>([]);
+  // The one line whose "Why" box is open (date|symbol|kind).
+  const [adding, setAdding] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/model-change-reasons", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { entries?: ModelChangeReason[] } | null) => alive && setReasons(Array.isArray(d?.entries) ? d.entries : []))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -95,7 +116,7 @@ export function TradeLogPanel() {
             </div>
           )}
           <div className="max-h-[560px] overflow-auto">
-            <table className="data-table min-w-[820px]">
+            <table className="data-table min-w-[1040px]">
               <thead>
                 <tr>
                   <th className="!pl-3.5">Date</th>
@@ -105,11 +126,16 @@ export function TradeLogPanel() {
                   <th className="n">Price C$</th>
                   <th className="n">Average cost C$</th>
                   <th className="n">Gain / loss</th>
-                  <th className="n !pr-3.5">C$</th>
+                  <th className="n">C$</th>
+                  <th className="!pr-3.5">Why</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r, i) => (
+                {rows.map((r, i) => {
+                  const why = reasonForTrade(reasons, r, tickerMatch);
+                  const lineKey = r.date + "|" + r.symbol + "|" + r.kind;
+                  const verb = r.kind === "Bought" ? "bought" : r.kind === "Sold" ? "sold" : r.kind === "Added" ? "added to" : "trimmed";
+                  return (
                   <tr key={r.date + "-" + r.symbol + "-" + i}>
                     <td className="!pl-3.5 whitespace-nowrap tabular-nums">{r.date}</td>
                     <td><TickerLink ticker={r.symbol} className="font-medium text-ink hover:underline">{nameOf(r.symbol) || r.symbol}</TickerLink> <span className="text-ink-3">{nameOf(r.symbol) ? r.symbol : ""}</span></td>
@@ -118,11 +144,35 @@ export function TradeLogPanel() {
                     <td className="n">{r.price.toFixed(2)}</td>
                     <td className="n">{r.avgCost != null ? r.avgCost.toFixed(2) : r.note ? <span className="text-neg" title={r.note}>not on file</span> : "—"}</td>
                     <td className="n"><span className={r.gainPct == null ? "text-ink-3" : r.gainPct >= 0 ? "text-pos" : "text-neg"}>{r.gainPct == null ? "—" : (r.gainPct >= 0 ? "+" : "−") + Math.abs(r.gainPct).toFixed(1) + "%"}</span></td>
-                    <td className="n !pr-3.5"><span className={r.gain == null ? "text-ink-3" : r.gain >= 0 ? "text-pos" : "text-neg"}>{r.gain == null ? "—" : money(r.gain)}</span></td>
+                    <td className="n"><span className={r.gain == null ? "text-ink-3" : r.gain >= 0 ? "text-pos" : "text-neg"}>{r.gain == null ? "—" : money(r.gain)}</span></td>
+                    <td className="!pr-3.5 min-w-[220px] max-w-[320px] whitespace-normal">
+                      {why ? (
+                        <span title={"Written " + why.at.slice(0, 10) + (why.date !== r.date ? " for the change on " + why.date : "")}>{why.reason}</span>
+                      ) : adding === lineKey ? (
+                        <WhyForm
+                          label={"Why was " + r.symbol + " " + verb + "?"}
+                          date={r.date}
+                          symbol={r.symbol}
+                          action={actionForTrade(r.kind)}
+                          trade={r.kind}
+                          cancelLabel="Cancel"
+                          onSaved={(e) => {
+                            setReasons((prev) => [...prev, e]);
+                            setAdding(null);
+                          }}
+                          onCancel={() => setAdding(null)}
+                        />
+                      ) : r.kind === "Bought" || r.kind === "Sold" ? (
+                        <button type="button" onClick={() => setAdding(lineKey)}><span className="text-[12.5px] font-semibold text-accent underline">Add</span></button>
+                      ) : (
+                        <span className="text-ink-3">—</span>
+                      )}
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
                 {!rows.length && (
-                  <tr><td colSpan={8} className="!pl-3.5 text-ink-3">No trades match.</td></tr>
+                  <tr><td colSpan={9} className="!pl-3.5 text-ink-3">No trades match.</td></tr>
                 )}
               </tbody>
             </table>
@@ -132,6 +182,7 @@ export function TradeLogPanel() {
               <p>Every row is a line in the SIA transaction log for that mandate. Bought = a new position; Added = more of one we held; Trimmed = part sold; Sold = the whole position sold.</p>
               <p className="mt-1">Gain or loss on a sale = sale price against our average cost at that moment, in Canadian dollars (a US holding&apos;s figure includes the currency move). Dividends and fund distributions are not counted. Dollar amounts are the model account&apos;s, not any client&apos;s.</p>
               <p className="mt-1">A sale with no cost on file (a purchase logged at price 0, or sold before the log began) shows no gain and is not in the total.</p>
+              <p className="mt-1">Why = the reason written when the name was added to or removed from a model, shown on the Bought or Sold line for that holding dated within 10 days. &ldquo;Add&rdquo; saves a reason for that line; it changes no trade and no model.</p>
             </Explain>
           </div>
         </>

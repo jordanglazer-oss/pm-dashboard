@@ -377,7 +377,7 @@ export function ModelStaging() {
         return;
       }
       if (!res.ok) { setError([j?.error, ...(j?.problems ?? [])].filter(Boolean).join(" · ") || "Apply failed."); return; }
-      await reloadPimModels();
+      await reloadPimModels({ askWhy: true }); // names that entered or left are then asked "Why?"
       const roleNote = syncRoles((j.roles ?? {}) as Record<string, EquityBucket>, draft.parsed);
       setLastApplied({ ...draft, status: "applied", appliedAt: new Date().toISOString(), versionId: j.versionId, exits: j.exits });
       setApplyResult({ versionId: j.versionId, changes: Array.isArray(j.diff) ? j.diff.length : 0, exits: j.exits ?? {}, roleNote });
