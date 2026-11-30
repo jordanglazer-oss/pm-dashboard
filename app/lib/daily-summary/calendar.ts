@@ -121,7 +121,7 @@ async function yahooNextEarnings(ticker: string, auth: { cookie: string; crumb: 
 }
 
 /** Earnings dates for tickers we don't hold — cached 24h in pm:earnings-dates. */
-async function earningsDatesFor(tickers: string[]): Promise<Record<string, string | null>> {
+export async function earningsDatesFor(tickers: string[]): Promise<Record<string, string | null>> {
   const out: Record<string, string | null> = {};
   if (tickers.length === 0) return out;
   const cache = (await readJson<EarningsDateCache>(EARNINGS_DATES_KEY)) ?? {};
