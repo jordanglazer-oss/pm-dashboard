@@ -160,7 +160,7 @@ export async function refreshHistories(targets: HistoryTarget[], deadline: numbe
  */
 export const SLOW = { waitMs: 75_000, pauseHours: 3, refreshDays: 30, keepLog: 30 };
 export const HISTORY_STATE_KEY = "pm:signal-history:state";
-export type SlowRun = { at: string; pulled: string[]; stillQueued: string | null; refused: string[]; stopped: string; remaining: number; tier: HistoryTier };
+export type SlowRun = { at: string; pulled: string[]; stillQueued: string | null; refused: string[]; stopped: string; remaining: number; tier: HistoryTier; /** FactSet job ids seen for the request that was still queued: one = the same job waiting; several = each re-send started a new job. */ queuedJobIds?: string[]; polls?: number };
 export type HistoryState = { pausedUntil?: string; tier?: HistoryTier; runs: SlowRun[] };
 
 /** PURE: the last day of the month before `now` (UTC) — the fixed end date of every history request this month. */
@@ -212,10 +212,14 @@ export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: n
       }
       const formulas = historyFormulas(TIERS[i]);
       let status = "failed";
+      let lastJobIds: string[] = [];
+      let lastPolls = 0;
       let parsed: ParsedHistory = { dates: null, series: {} };
       try {
-        const got = await timeSeriesBatchFormulas(t.id, formulas, ymd(start), ymd(end), "M", { maxWaitMs: SLOW.waitMs, pollMs: 5_000 });
+        const got = await timeSeriesBatchFormulas(t.id, formulas, ymd(start), ymd(end), "M", { maxWaitMs: SLOW.waitMs, pollMs: 15_000 });
         status = got.status;
+        lastJobIds = got.jobIds ?? [];
+        lastPolls = got.polls ?? 0;
         parsed = parseHistoryPayload(got.result, formulas);
       } catch (e) {
         status = (e instanceof Error ? e.message : String(e)).slice(0, 200);
@@ -228,6 +232,8 @@ export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: n
       }
       if (kind === "queued") {
         run.stillQueued = t.ticker;
+        run.queuedJobIds = lastJobIds;
+        run.polls = lastPolls;
         run.stopped = `${t.ticker} was still in FactSet's queue after ${SLOW.waitMs / 1000}s; it is collected at the next run`;
         break outer;
       }

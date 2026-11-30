@@ -419,7 +419,7 @@ export async function timeSeriesBatchFormulas(
   endDate: string,
   frequency: string,
   opts?: { maxWaitMs?: number; pollMs?: number }
-): Promise<{ status: string; result: unknown }> {
+): Promise<{ status: string; result: unknown; jobIds?: string[]; polls?: number }> {
   if (!formulas.length) return { status: "no-formulas", result: null };
   const f = formulas.map((x) => x.replace(/,/g, "%2C")).join(",");
   const path = `/formula-api/v1/cross-sectional?ids=${id}&formulas=${f}&startDate=${startDate}&endDate=${endDate}&frequency=${frequency}&batch=Y`;
@@ -431,15 +431,22 @@ export async function timeSeriesBatchFormulas(
   const pollMs = opts?.pollMs ?? 1_500;
   const deadline = Date.now() + maxWait;
   let status = String(first.status ?? "QUEUED");
+  // Every job id FactSet answers with. ONE id across the polls = the same job, still waiting;
+  // several = each re-send started a NEW job (which would clog the queue rather than drain it).
+  const jobIds = new Set<string>([String(first.id)]);
+  let polls = 0;
   // FactSet serves a finished batch when the identical request is sent again (see timeSeriesBatch).
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, pollMs));
     const poll = (await relayGet(path, RELAY_HEAVY_TIMEOUT_MS)) as { data?: unknown };
-    if (Array.isArray(poll?.data)) return { status: "SUCCESS", result: poll };
-    status = String((poll?.data as { status?: string } | undefined)?.status ?? status);
-    if (/FAIL|ERROR|CANCEL/i.test(status)) return { status, result: poll };
+    polls++;
+    if (Array.isArray(poll?.data)) return { status: "SUCCESS", result: poll, jobIds: [...jobIds], polls };
+    const pd = poll?.data as { id?: string; status?: string } | undefined;
+    if (pd?.id) jobIds.add(String(pd.id));
+    status = String(pd?.status ?? status);
+    if (/FAIL|ERROR|CANCEL/i.test(status)) return { status, result: poll, jobIds: [...jobIds], polls };
   }
-  return { status: `${status} (timed out after ${Math.round(maxWait / 1000)}s)`, result: null };
+  return { status: `${status} (timed out after ${Math.round(maxWait / 1000)}s)`, result: null, jobIds: [...jobIds], polls };
 }
 
 export type FactsetFormulaDiagnostic = {
