@@ -47,6 +47,7 @@ export const WATCHERS: WatcherDef[] = [
   { id: "devils-advocate", label: "Devil's advocate", phase: 6, defaultModel: "sonnet", what: "Once a month, the strongest case against every individual stock we hold, from what is on file, ready for the first-Monday review" },
   { id: "watchlist-watch", label: "Watchlist watch", phase: 6, defaultModel: "haiku", shadow: "sonnet", what: "Flags watchlist names whose long-term case has strengthened, with a buy case" },
   { id: "report-reader", label: "Report reader", phase: 7, defaultModel: "sonnet", what: "Reads strategist, technical and Morningstar fund reports when they are filed (text and charts) and writes the summary — the largest single reading cost, kept on this key at the PM's request" },
+  { id: "why-draft", label: "Why we own it draft", phase: 7, defaultModel: "sonnet", what: "On request, drafts the plain-language \"why we own it\" points and key risks for one holding from the facts on file only; a person reviews and approves before anything is saved" },
 ];
 
 export const WATCHER_IDS = new Set(WATCHERS.map((w) => w.id));
