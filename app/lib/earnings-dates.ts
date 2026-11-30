@@ -40,7 +40,18 @@ const FACTSET_CHUNK = 40;
  * used for a ticker when its value is a real date from today to 200 days out.
  * Once the check route shows which one works, keep that one and drop the rest.
  */
-export const FACTSET_EARNINGS_DATE_CANDIDATES = [
+export const FACTSET_EARNINGS_DATE_CANDIDATES: readonly string[] = [];
+
+/**
+ * Tried on the preview on 2026-11-30 and REFUSED by FactSet for every ticker
+ * (error 10003 "Invalid engine/method provided", or 107 "Unknown expression"),
+ * so they are no longer asked for each day: Yahoo is the only source until a
+ * working formula is found. To test another name without a deploy, open
+ * /api/admin/earnings-dates-check?ticker=AAPL&formula=<the formula> (the
+ * parameter can be repeated); when one returns a usable date, add it to
+ * FACTSET_EARNINGS_DATE_CANDIDATES above.
+ */
+export const FACTSET_EARNINGS_DATE_REFUSED = [
   "FE_ESTIMATE(EPS,EXP_REPORT_DATE,QTR_ROLL,1,NOW,'')",
   "FE_ESTIMATE(EPS,EXP_REPORT_DATE,ANN_ROLL,1,NOW,'')",
   "FE_ESTIMATE(EPS,REPORT_DATE,QTR_ROLL,1,NOW,'')",
@@ -82,7 +93,8 @@ async function factsetDates(tickers: string[], today: string): Promise<Record<st
   }
   const ids = [...idOf.keys()];
   const formulas = [...FACTSET_EARNINGS_DATE_CANDIDATES];
-  for (let i = 0; i < ids.length; i += FACTSET_CHUNK) {
+  // With no confirmed formula nothing is asked of FactSet.
+  for (let i = 0; formulas.length > 0 && i < ids.length; i += FACTSET_CHUNK) {
     try {
       const data = await crossSectional(ids.slice(i, i + FACTSET_CHUNK), formulas);
       for (const [id, values] of Object.entries(data)) {
@@ -191,12 +203,14 @@ export type EarningsDateCheck = {
 };
 
 /** READ-ONLY check of every source for a few tickers (writes nothing, takes no lock). */
-export async function checkEarningsDates(tickers: string[]): Promise<{ today: string; candidates: string[]; rows: EarningsDateCheck[] }> {
+export async function checkEarningsDates(tickers: string[], tryFormulas: string[] = []): Promise<{ today: string; candidates: string[]; rows: EarningsDateCheck[] }> {
   const today = easternDay(Date.now());
   const book = await readBook().catch(() => [] as BookStock[]);
   const cache = await readCache();
   const auth = await yahooCrumb();
   const rows: EarningsDateCheck[] = [];
+  // The confirmed formulas plus any passed in to try; with none, FactSet is not asked.
+  const formulasToTry = [...new Set([...FACTSET_EARNINGS_DATE_CANDIDATES, ...tryFormulas])];
   for (const raw of tickers) {
     const ticker = raw.trim().toUpperCase();
     const stock = book.find((s) => s.ticker === ticker) ?? { ticker, name: ticker, bucket: "Watchlist" as const, onFile: null };
@@ -208,9 +222,10 @@ export async function checkEarningsDates(tickers: string[]): Promise<{ today: st
     let factsetError: string | undefined;
     if (!factsetConfigured()) factsetError = "FactSet is not set up on this copy of the site";
     else if (!factsetId) factsetError = res.source === "existing" ? res.reason : "no FactSet id";
+    else if (!formulasToTry.length) factsetError = "no FactSet formula to try: add &formula=<name> to test one";
     else {
       try {
-        const diag = await crossSectionalDiagnostic(factsetId, [...FACTSET_EARNINGS_DATE_CANDIDATES]);
+        const diag = await crossSectionalDiagnostic(factsetId, formulasToTry);
         factset = diag.map((d) => ({ formula: d.formula, raw: d.value, asDate: parseFactsetDate(d.value), usable: plausibleFactsetDate(d.value, today), error: d.error, ...(d.errorMessage ? { errorMessage: d.errorMessage } : {}) }));
       } catch (e) {
         factsetError = e instanceof Error ? e.message.slice(0, 200) : String(e);
@@ -220,5 +235,5 @@ export async function checkEarningsDates(tickers: string[]): Promise<{ today: st
     const entry = mergeLookup(undefined, { yahooOk: yahoo.ok, yahoo: yahoo.date, ...(factset.length ? { factset: firstUsable } : {}) }, new Date().toISOString(), today);
     rows.push({ ticker, yahooSymbol, yahoo, factsetId, factset, ...(factsetError ? { factsetError } : {}), onStockRecord: stock.onFile, inCache: cache[ticker] ?? null, wouldShow: rowFor(stock, yahoo.ok || firstUsable ? entry : cache[ticker], today) });
   }
-  return { today, candidates: [...FACTSET_EARNINGS_DATE_CANDIDATES], rows };
+  return { today, candidates: formulasToTry, rows };
 }

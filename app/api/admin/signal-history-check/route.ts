@@ -9,7 +9,7 @@ import { pullHistory } from "@/app/lib/signal-history";
 import { CURRENCY_FORMULAS, HISTORY_BLOCKS, HISTORY_RATIOS, computeNameHistory, isPointInTime, median, monthLabels, parseHistoryPayload, type ParsedHistory, type Series } from "@/app/lib/signal-fundamentals-shared";
 
 /**
- * GET /api/admin/signal-history-check[?ticker=AAPL,CLS-T,RY-T]
+ * GET /api/admin/signal-history-check[?ticker=CLS-T]  (one ticker by default; up to three, checked side by side)
  *
  * READ-ONLY: writes nothing. Asks FactSet, for up to four tickers, for every
  * formula the signal grid's 5-year histories and currency checks rely on, and
@@ -87,7 +87,7 @@ async function diag(id: string, formulas: string[]) {
 
 export async function GET(req: NextRequest) {
   if (!factsetConfigured()) return NextResponse.json({ error: "FactSet is not configured for this deployment" }, { status: 500 });
-  const asked = (new URL(req.url).searchParams.get("ticker") ?? "AAPL,CLS-T,RY-T").split(",").map((t) => t.trim().toUpperCase()).filter(Boolean).slice(0, 4);
+  const asked = (new URL(req.url).searchParams.get("ticker") ?? "CLS-T").split(",").map((t) => t.trim().toUpperCase()).filter(Boolean).slice(0, 3);
   const endDay = new Date().toISOString().slice(0, 10);
   const endYmd = endDay.replace(/-/g, "");
   const startYmd = `${Number(endDay.slice(0, 4)) - 5}${endDay.slice(5, 7)}${endDay.slice(8, 10)}`;
@@ -106,13 +106,11 @@ export async function GET(req: NextRequest) {
     const norm = (t: string) => t.toUpperCase().replace(/\.TO$/, "-T");
     const usdCad = fx.adj.length ? fx.adj[fx.adj.length - 1] : null;
 
-    const names = [];
-    for (const ticker of asked) {
+    // Tickers are checked side by side, and so are the one-formula requests: run one after
+    // another, three tickers took over five minutes and the page timed out (2026-11-30).
+    const names = await Promise.all(asked.map(async (ticker) => {
       const res = resolveFactsetId(ticker);
-      if (res.source !== "factset") {
-        names.push({ ticker, error: `not on FactSet: ${res.reason}` });
-        continue;
-      }
+      if (res.source !== "factset") return { ticker, error: `not on FactSet: ${res.reason}` };
       const id = res.id;
       // 1. The whole history in one request; if FactSet refuses it, the building blocks only.
       let request = "all formulas in one request";
@@ -128,9 +126,9 @@ export async function GET(req: NextRequest) {
       const parsed: ParsedHistory = { dates: got.parsed.dates, series: { ...got.parsed.series } };
       const alone: Record<string, string> = {};
       const missing = all.filter((f) => !(parsed.series[f]?.values.length));
-      for (let i = 0; i < missing.length; i += 3) {
+      {
         await Promise.all(
-          missing.slice(i, i + 3).map(async (f) => {
+          missing.map(async (f) => {
             const one = await timeSeriesBatchFormulas(id, [f], startYmd, endYmd, "M", { maxWaitMs: 15_000 }).catch((e) => ({ status: (e instanceof Error ? e.message : String(e)).slice(0, 200), result: null as unknown }));
             const p = parseHistoryPayload(one.result, [f]);
             alone[f] = one.status;
@@ -148,7 +146,7 @@ export async function GET(req: NextRequest) {
       const [today, codes, ...named] = await Promise.all([diag(id, TODAY), diag(id, CURRENCY_CODES), ...IN_A_CURRENCY.map((f) => diag(id, [f]))]);
       const st = stocks.find((x) => norm(x.ticker ?? "") === norm(ticker));
       const snap = getSnapshotForTicker(snaps, ticker);
-      names.push({
+      return {
         ticker,
         factsetId: id,
         historyRequest: { used: request, fullRequestStatus: fullStatus, blocksRequestStatus: blocksStatus, datesReturnedByFactSet: Boolean(parsed.dates), points: n },
@@ -160,8 +158,8 @@ export async function GET(req: NextRequest) {
         onFile: st
           ? { price: st.price ?? null, currency: st.currency ?? null, technicalsPrice: st.technicals?.currentPrice ?? null, week52High: st.technicals?.week52High ?? null, streetTarget: snap?.factset?.averageTarget ?? null, streetTargetAsOf: snap?.factset?.asOf ?? null }
           : "not in pm:stocks",
-      });
-    }
+      };
+    }));
     return NextResponse.json({
       at: new Date().toISOString(),
       usdCad,

@@ -34,7 +34,9 @@ export async function GET(req: NextRequest) {
       const list = bookStocks(Array.isArray(parsed) ? parsed : (parsed?.stocks ?? []));
       tickers = list.filter((s) => s.bucket === "Portfolio" && isDirectStock(s)).map((s) => s.ticker.toUpperCase()).slice(0, 8);
     }
-    const result = await checkEarningsDates(tickers.slice(0, MAX));
+    // &formula=<FactSet formula> (repeatable): try a formula name without a deploy.
+    const tryFormulas = new URL(req.url).searchParams.getAll("formula").map((f) => f.trim()).filter((f) => f.length > 2 && f.length < 200).slice(0, 8);
+    const result = await checkEarningsDates(tickers.slice(0, MAX), tryFormulas);
     const working = result.candidates.map((f) => ({ formula: f, tickersWithAUsableDate: result.rows.filter((r) => r.factset.some((x) => x.formula === f && x.usable)).length }));
     return NextResponse.json({
       ok: true,
