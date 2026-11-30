@@ -269,7 +269,11 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
       roic: n(row[F.roic]), ltg: n(row[F.ltg]), sector: normalizeFactsetSector(s(row[F.sector])),
       price: n(row[F.price]), epsNtm: n(row[F.epsNtm]), epsLtmA: n(row[F.epsLtmA]),
       priceCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.price) ?? listingCurrency(t),
-      estCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.estimates),
+      // FactSet has no item for the estimates' currency on our entitlement. Its estimates and price
+      // targets come in the company's REPORTING currency unless one is asked for (checked on
+      // Celestica 2026-11-30: the default EPS estimate equals the 'USD' one, and FF_CURN_DOC is USD),
+      // so the reporting currency stands in for it.
+      estCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.estimates) ?? firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals),
       fundCcy: firstCode(id ? ccyPull.data[id] : undefined, CURRENCY_FORMULAS.fundamentals),
     };
     // Market benchmark by listing: the TSX 60 for a Canadian listing, the S&P 500 otherwise.
@@ -307,7 +311,7 @@ export async function buildSignalFundamentals(debug?: FundamentalsDebug, opts: B
   log.info(`built: ${withData} names, S&P 500 P/E ${markets.us.peMedian}, TSX 60 P/E ${markets.canada.peMedian}`);
 
   // 5. Pull the histories that are due, then save again with them. A failure here keeps what was just saved.
-  if (opts.historyUntil && targets.length) {
+  if (SIGNAL_CONFIG.history.autoFill && opts.historyUntil && targets.length) {
     try {
       const run = await refreshHistories(targets, opts.historyUntil);
       history = run.store;

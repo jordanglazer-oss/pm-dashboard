@@ -5,8 +5,8 @@ import { crossSectionalDiagnostic, factsetConfigured, timeSeriesBatchFormulas } 
 import { resolveFactsetId } from "@/app/lib/factset-symbols";
 import { fxHistory } from "@/app/lib/range-attribution-load";
 import { getSnapshotForTicker, type AnalystSnapshots } from "@/app/lib/analyst-snapshots";
-import { pullHistory } from "@/app/lib/signal-history";
-import { CURRENCY_FORMULAS, HISTORY_BLOCKS, HISTORY_RATIOS, computeNameHistory, isPointInTime, median, monthLabels, parseHistoryPayload, type ParsedHistory, type Series } from "@/app/lib/signal-fundamentals-shared";
+
+import { CURRENCY_FORMULAS, computeNameHistory, historyFormulas, isPointInTime, median, monthLabels, parseHistoryPayload, type HistoryTier, type ParsedHistory, type Series } from "@/app/lib/signal-fundamentals-shared";
 
 /**
  * GET /api/admin/signal-history-check[?ticker=CLS-T]  (one ticker by default; up to three, checked side by side)
@@ -87,7 +87,9 @@ async function diag(id: string, formulas: string[]) {
 
 export async function GET(req: NextRequest) {
   if (!factsetConfigured()) return NextResponse.json({ error: "FactSet is not configured for this deployment" }, { status: 500 });
-  const asked = (new URL(req.url).searchParams.get("ticker") ?? "CLS-T").split(",").map((t) => t.trim().toUpperCase()).filter(Boolean).slice(0, 3);
+  const asked = (new URL(req.url).searchParams.get("ticker") ?? "CLS-T").split(",").map((t) => t.trim().toUpperCase()).filter(Boolean).slice(0, 1);
+  const tierAsked = new URL(req.url).searchParams.get("tier");
+  const tier: HistoryTier = tierAsked === "full" || tierAsked === "blocks" ? tierAsked : "peOnly";
   const endDay = new Date().toISOString().slice(0, 10);
   const endYmd = endDay.replace(/-/g, "");
   const startYmd = `${Number(endDay.slice(0, 4)) - 5}${endDay.slice(5, 7)}${endDay.slice(8, 10)}`;
@@ -112,44 +114,35 @@ export async function GET(req: NextRequest) {
       const res = resolveFactsetId(ticker);
       if (res.source !== "factset") return { ticker, error: `not on FactSet: ${res.reason}` };
       const id = res.id;
-      // 1. The whole history in one request; if FactSet refuses it, the building blocks only.
-      let request = "all formulas in one request";
-      let got = await pullHistory(id, "full");
-      const fullStatus = got.status;
-      if (!got.ok) {
-        request = "building blocks only (the full request was refused)";
-        got = await pullHistory(id, "blocks");
-      }
-      const blocksStatus = got.ok ? "SUCCESS" : got.status;
-      // 2. Any formula with nothing in that answer is asked for on its own, to get its own error.
-      const all = [...Object.values(HISTORY_BLOCKS), ...Object.values(HISTORY_RATIOS)];
-      const parsed: ParsedHistory = { dates: got.parsed.dates, series: { ...got.parsed.series } };
+      // ONE time-series request, waited on for up to 2.5 minutes, and nothing else alongside it:
+      // on 2026-11-30 FactSet left every request QUEUED past 20 s and the relay answered 429
+      // ("API rate limit exceeded") when several ran side by side. `tier` picks how much is asked:
+      // peOnly (FG_PE alone, the proven one), blocks (the building blocks), full (blocks + ratio items).
+      const all = historyFormulas(tier);
+      const started = Date.now();
+      const one = await timeSeriesBatchFormulas(id, all, startYmd, endYmd, "M", { maxWaitMs: 150_000, pollMs: 4_000 }).catch((e) => ({ status: (e instanceof Error ? e.message : String(e)).slice(0, 200), result: null as unknown }));
+      const waitedSeconds = Math.round((Date.now() - started) / 1000);
+      const parsed: ParsedHistory = parseHistoryPayload(one.result, all);
+      const request = `${tier}: ${all.length} formulas in one request`;
+      const fullStatus = one.status;
+      const blocksStatus = `${waitedSeconds}s`;
       const alone: Record<string, string> = {};
-      const missing = all.filter((f) => !(parsed.series[f]?.values.length));
-      {
-        await Promise.all(
-          missing.map(async (f) => {
-            const one = await timeSeriesBatchFormulas(id, [f], startYmd, endYmd, "M", { maxWaitMs: 15_000 }).catch((e) => ({ status: (e instanceof Error ? e.message : String(e)).slice(0, 200), result: null as unknown }));
-            const p = parseHistoryPayload(one.result, [f]);
-            alone[f] = one.status;
-            if (p.series[f]?.values.length) parsed.series[f] = p.series[f];
-            else parsed.series[f] = { values: [], error: p.series[f]?.error ?? one.status };
-            if (!parsed.dates && p.dates) parsed.dates = p.dates;
-          }),
-        );
-      }
       const n = Math.max(0, ...Object.values(parsed.series).map((s) => s.values.length));
       const labels = parsed.dates && parsed.dates.length === n ? parsed.dates.map((d) => d.slice(0, 7)) : monthLabels(endDay, n);
       const history = Object.fromEntries(all.map((f) => [f, { ...seriesStats(parsed.series[f]?.values ?? [], labels), ...(parsed.series[f]?.error ? { error: parsed.series[f]?.error } : {}), ...(alone[f] ? { askedAlone: alone[f] } : {}) }]));
       const reads = computeNameHistory({ parsed, endDay, financial: false });
 
-      const [today, codes, ...named] = await Promise.all([diag(id, TODAY), diag(id, CURRENCY_CODES), ...IN_A_CURRENCY.map((f) => diag(id, [f]))]);
+      // The point-in-time figures, one request after another (never side by side).
+      const today = await diag(id, TODAY);
+      const codes = await diag(id, CURRENCY_CODES);
+      const named: Awaited<ReturnType<typeof diag>>[] = [];
+      for (const f of IN_A_CURRENCY) named.push(await diag(id, [f]));
       const st = stocks.find((x) => norm(x.ticker ?? "") === norm(ticker));
       const snap = getSnapshotForTicker(snaps, ticker);
       return {
         ticker,
         factsetId: id,
-        historyRequest: { used: request, fullRequestStatus: fullStatus, blocksRequestStatus: blocksStatus, datesReturnedByFactSet: Boolean(parsed.dates), points: n },
+        historyRequest: { asked: request, status: fullStatus, waited: blocksStatus, datesReturnedByFactSet: Boolean(parsed.dates), points: n },
         history,
         ownHistoryReads: reads,
         today,

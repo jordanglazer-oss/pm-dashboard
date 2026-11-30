@@ -315,11 +315,15 @@ export const HISTORY_RATIOS = {
  * "not confirmed". The price's currency also follows from the listing itself
  * (a -CA id is priced in Canadian dollars, a -US id in US dollars).
  */
-export const CURRENCY_FORMULAS = {
-  price: ["P_CURRENCY", "P_CURRENCY_CODE"],
-  estimates: ["FE_ESTIMATE_CURRENCY(EPS,MEAN,NTMA,0,NOW)", "FE_CURRENCY"],
-  fundamentals: ["FF_CURRENCY", "FF_CURN_DOC"],
-} as const;
+export const CURRENCY_FORMULAS: { price: string[]; estimates: string[]; fundamentals: string[] } = {
+  // Confirmed on the preview 2026-11-30 (Celestica, CLS-CA): P_CURRENCY_CODE = "CAD", FF_CURN_DOC = "USD".
+  // Refused there (error 107, unknown): FE_ESTIMATE_CURRENCY, FE_CURRENCY, FF_CURRENCY. P_CURRENCY returns a
+  // name ("Canadian Dollar"), not a code. With no item for the estimates' currency, the reporting currency
+  // stands in for it (signal-fundamentals.ts).
+  price: ["P_CURRENCY_CODE"],
+  estimates: [],
+  fundamentals: ["FF_CURN_DOC"],
+};
 export const listingCurrency = (ticker: string): "CAD" | "USD" => (listingOf(ticker) === "canada" ? "CAD" : "USD");
 
 export type HistoryTier = "full" | "blocks" | "peOnly";

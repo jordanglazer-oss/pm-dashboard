@@ -57,6 +57,15 @@ export const SIGNAL_CONFIG = {
    * every date (a formula that ignored the date).
    */
   history: {
+    /**
+     * OFF (2026-11-30): the automatic 5-year history pull is switched off. On the
+     * preview FactSet left every time-series request QUEUED past 20 s and the
+     * relay answered 429 "API rate limit exceeded" once several ran side by
+     * side; the same relay and credentials serve the live site's scoring and
+     * nightly estimates. Turn it back on only after /api/admin/signal-history-check
+     * shows a request completing, and keep it to one request at a time.
+     */
+    autoFill: false,
     years: 5,
     minMonths: 24,
     refreshDays: 7,
