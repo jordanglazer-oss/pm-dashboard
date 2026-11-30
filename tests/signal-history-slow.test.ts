@@ -14,3 +14,17 @@ describe("Slow overnight history pull", () => {
     expect(classifyStatus("no-batch-id")).toBe("failed");
   });
 });
+
+import { describeUnusable } from "@/app/lib/signal-history";
+
+describe("describeUnusable", () => {
+  it("reports per-formula errors when the answer was parsed", () => {
+    const s = describeUnusable("SUCCESS", { data: [] }, { dates: null, series: { "FG_PE": { values: [], error: "error 107: Unknown expression" } } });
+    expect(s).toContain("SUCCESS");
+    expect(s).toContain("error 107");
+  });
+  it("shows the shape of an answer that could not be parsed", () => {
+    const s = describeUnusable("no-batch-id", { message: "Bad Request" }, { dates: null, series: {} });
+    expect(s).toContain("Bad Request");
+  });
+});

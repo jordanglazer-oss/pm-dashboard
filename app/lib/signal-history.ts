@@ -160,7 +160,7 @@ export async function refreshHistories(targets: HistoryTarget[], deadline: numbe
  */
 export const SLOW = { waitMs: 75_000, pauseHours: 3, refreshDays: 30, keepLog: 30 };
 export const HISTORY_STATE_KEY = "pm:signal-history:state";
-export type SlowRun = { at: string; pulled: string[]; stillQueued: string | null; refused: string[]; stopped: string; remaining: number; tier: HistoryTier; /** The FactSet job that was still queued; the next run waits on this same job. */ queuedJobId?: string; checks?: number };
+export type SlowRun = { at: string; pulled: string[]; stillQueued: string | null; refused: string[]; stopped: string; remaining: number; tier: HistoryTier; /** The FactSet job that was still queued; the next run waits on this same job. */ queuedJobId?: string; checks?: number; /** What FactSet actually answered for each request that gave nothing usable. */ why?: string[] };
 /** A submitted job that had not finished: the next run waits on IT (by id) rather than submitting again. Forgotten after PENDING_MAX_MS. */
 export type PendingJob = { ticker: string; jobId: string; tier: HistoryTier; submittedAt: string; endDay: string };
 export const PENDING_MAX_MS = 6 * 3_600_000;
@@ -169,6 +169,23 @@ export type HistoryState = { pausedUntil?: string; tier?: HistoryTier; pending?:
 /** PURE: the last day of the month before `now` (UTC) — the fixed end date of every history request this month. */
 export function lastMonthEnd(now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
+}
+
+/** PURE: a short description of an unusable answer, for the run log (status, per-formula errors, or the payload's shape). */
+export function describeUnusable(status: string, result: unknown, parsed: ParsedHistory): string {
+  const parts = [status];
+  const errs = Object.entries(parsed.series).map(([f, v]) => (v.error ? `${f}: ${v.error}` : `${f}: ${v.values.filter((x) => x != null).length} values`));
+  if (errs.length) parts.push(errs.slice(0, 4).join(" | "));
+  else if (result != null) {
+    let shape = "";
+    try {
+      shape = JSON.stringify(result).slice(0, 260);
+    } catch {
+      shape = typeof result;
+    }
+    parts.push(`answer: ${shape}`);
+  }
+  return parts.join("; ").slice(0, 600);
 }
 
 /** PURE: what a request's status means for the run. */
@@ -219,6 +236,7 @@ export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: n
       let lastChecks = 0;
       let lastSubmittedAt = new Date().toISOString();
       let parsed: ParsedHistory = { dates: null, series: {} };
+      let rawResult: unknown = null;
       try {
         // A job for this name and request that was still queued last run is waited on by its id; nothing is submitted again.
         const pend = state.pending;
@@ -228,6 +246,7 @@ export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: n
         lastJobId = got.jobId ?? "";
         lastChecks = got.checks ?? 0;
         lastSubmittedAt = resume?.submittedAt ?? new Date().toISOString();
+        rawResult = got.result;
         parsed = parseHistoryPayload(got.result, formulas);
       } catch (e) {
         status = (e instanceof Error ? e.message : String(e)).slice(0, 200);
@@ -265,12 +284,23 @@ export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: n
         if (i > tierIdx) tierIdx = i;
         continue outer;
       }
-      // Finished but unusable at this tier (FactSet refused a formula in it): try the next, smaller request.
+      // Nothing usable at this tier: record what FactSet answered, then try the next, smaller request.
+      (run.why ??= []).push(`${t.ticker} ${TIERS[i]}: ${describeUnusable(status, rawResult, parsed)}`);
       if (i === TIERS.length - 1) {
         run.refused.push(t.ticker);
-        store.names[t.ticker] = { at: new Date().toISOString(), id: t.id, tier: TIERS[i], reads: computeNameHistory({ parsed, endDay, financial: t.financial }) };
-        await redis.set(SIGNAL_HISTORY_KEY, JSON.stringify(store)).catch(() => undefined);
-        done++;
+        // Only a request that FINISHED with no P/E is saved as "no history" (asked again in a day).
+        // A request that failed outright saves nothing, so the name stays due.
+        if (kind === "ok") {
+          store.names[t.ticker] = { at: new Date().toISOString(), id: t.id, tier: TIERS[i], reads: computeNameHistory({ parsed, endDay, financial: t.financial }) };
+          await redis.set(SIGNAL_HISTORY_KEY, JSON.stringify(store)).catch(() => undefined);
+          done++;
+        }
+        // Every request for this name failed and nothing has worked in this run: stop rather than
+        // repeat the same failure for the next names.
+        if (!run.pulled.length) {
+          run.stopped = `${t.ticker} gave nothing usable at any request size; stopped so the same failure is not repeated (see "why")`;
+          break outer;
+        }
       }
     }
   }
