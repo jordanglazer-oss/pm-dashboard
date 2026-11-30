@@ -54,6 +54,7 @@ const STILL_SENT = [
   "backup-failed-", // safety alarm: the nightly backup did not run
   "backup-stale-", // safety alarm: no backup for over 30 hours
   "provider-", // a request the PM sends by pressing a button, not a notification
+  "health-report-", // the weekly health check (backups, storage, jobs, report filing) — the PM asked for it back, 2026-11-29
   "fund-reports-", // the monthly "send updated Morningstar fund reports" reminder — the PM asked for it, 2026-11-29
 ];
 

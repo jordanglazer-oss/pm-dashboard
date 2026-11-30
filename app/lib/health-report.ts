@@ -5,6 +5,9 @@ import { enqueueMail } from "./mail-outbox";
 import { listFlags } from "./agents/flags";
 import { STOP_USD, monthKey } from "./agents/spend";
 import type { PimPerformanceData } from "./pim-types";
+import { list } from "@vercel/blob";
+import { blobConfigured } from "./blob-store";
+import { listStrategistReports, RETENTION_DAYS } from "./strategist-reports";
 
 /**
  * Weekly health check — "are the safety nets actually working?"
@@ -435,6 +438,67 @@ async function checkOutbox(redis: Redis, now: Date): Promise<HealthLine[]> {
   ];
 }
 
+// ── file storage + report filing ──────────────────────────────────────
+
+/** Amber / red marks for total file storage. PLACEHOLDERS: the plan's real allowance is on Vercel's Usage page. */
+export const FILE_STORAGE_AMBER_BYTES = 2 * 1024 ** 3;
+export const FILE_STORAGE_RED_BYTES = 4 * 1024 ** 3;
+const size = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
+
+/** PURE: the file-storage line from a list of stored files. */
+export function fileStorageLine(blobs: { pathname: string; size: number }[]): HealthLine {
+  const total = blobs.reduce((a, b) => a + b.size, 0);
+  const byFolder = new Map<string, { bytes: number; files: number }>();
+  for (const b of blobs) {
+    const folder = b.pathname.includes("/") ? b.pathname.split("/")[0] : "(top level)";
+    const cur = byFolder.get(folder) ?? { bytes: 0, files: 0 };
+    byFolder.set(folder, { bytes: cur.bytes + b.size, files: cur.files + 1 });
+  }
+  const folders = [...byFolder.entries()].sort((a, b) => b[1].bytes - a[1].bytes);
+  const status: HealthStatus = total >= FILE_STORAGE_RED_BYTES ? "red" : total >= FILE_STORAGE_AMBER_BYTES ? "amber" : "green";
+  return {
+    id: "file-storage",
+    title: "File storage",
+    status,
+    summary: `${size(total)} in ${blobs.length} files.${status !== "green" ? " Check it against the plan's allowance on Vercel's Usage page." : ""}`,
+    details: folders.slice(0, 8).map(([f, v]) => `${f}: ${size(v.bytes)} in ${v.files} files`),
+    data: { totalBytes: total, files: blobs.length, folders: Object.fromEntries(folders) },
+  };
+}
+
+async function checkFileStorage(): Promise<HealthLine[]> {
+  if (!blobConfigured()) return [{ id: "file-storage", title: "File storage", status: "amber", summary: "File storage is not set up on this copy of the site." }];
+  const blobs: { pathname: string; size: number }[] = [];
+  let cursor: string | undefined;
+  do {
+    const res = await list({ cursor, token: process.env.BLOB_READ_WRITE_TOKEN });
+    for (const b of res.blobs) blobs.push({ pathname: b.pathname, size: b.size });
+    cursor = res.hasMore ? res.cursor : undefined;
+  } while (cursor);
+  return [fileStorageLine(blobs)];
+}
+
+type ReportLite = { id: string; date: string; receivedAt: string; title: string; source: string; firm: string; summary?: unknown; summaryError?: string };
+
+/** PURE: were the strategist reports filed in the last 14 days read properly? */
+export function reportFilingLine(reports: ReportLite[], now: Date): HealthLine {
+  const emailed = reports.filter((r) => r.source !== "note");
+  const cutoff = now.getTime() - 14 * 86_400_000;
+  const recent = emailed.filter((r) => Date.parse(r.receivedAt) >= cutoff);
+  const unread = recent.filter((r) => !r.summary);
+  const newest = emailed.map((r) => r.receivedAt).sort().pop() ?? null;
+  return {
+    id: "report-filing",
+    title: "Strategist reports",
+    status: unread.length ? "amber" : "green",
+    summary: recent.length
+      ? `${recent.length} filed in the last 14 days; ${unread.length ? `${unread.length} stored WITHOUT a summary (the reading failed or was refused).` : "all were read and summarised."} ${emailed.length} on file, kept ${RETENTION_DAYS} days.`
+      : `None filed in the last 14 days. ${emailed.length} on file${newest ? `, newest received ${newest.slice(0, 10)}` : ""}.`,
+    ...(unread.length ? { details: unread.slice(0, 8).map((r) => `${r.date} ${r.firm}: ${r.title}${r.summaryError ? ` (${r.summaryError.slice(0, 120)})` : ""}`) } : {}),
+    data: { onFile: emailed.length, recent: recent.length, withoutSummary: unread.length, newest },
+  };
+}
+
 // ── build / format / send ─────────────────────────────────────────────
 
 export async function buildHealthReport(now = new Date()): Promise<HealthReport> {
@@ -452,6 +516,8 @@ export async function buildHealthReport(now = new Date()): Promise<HealthReport>
     safe("jobs", "Scheduled jobs", () => checkJobs(redis, now, perf, newestBackupAt)),
     safe("series", "Performance series", async () => checkSeries(perf, now, seriesGroups)),
     safe("flags", "Open watcher flags", () => checkFlags()),
+    safe("file-storage", "File storage", () => checkFileStorage()),
+    safe("report-filing", "Strategist reports", async () => reportFilingLine(await listStrategistReports(), now)),
     safe("outbox", "Email sending", () => checkOutbox(redis, now)),
   ]);
   const lines = [...backupLines, ...groups.flat()];
