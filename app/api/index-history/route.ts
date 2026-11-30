@@ -74,7 +74,7 @@ async function fetchLocalHistory(yahooSymbol: string): Promise<Bar[]> {
   }
 }
 
-/** S&P 500 in C$: each index close × the last USD/CAD close on or before it. */
+/** A US-dollar index in C$: each index close × the last USD/CAD close on or before it. */
 function inCad(index: Bar[], fx: Bar[]): Bar[] {
   const out: Bar[] = [];
   let j = -1;
@@ -93,6 +93,8 @@ export async function GET(req: Request) {
         { key: "sp500", label: "S&P 500", symbol: "^GSPC", currency: "USD", history: sp },
         { key: "sp500cad", label: "S&P 500 (C$)", symbol: "^GSPC × USDCAD", currency: "CAD", history: inCad(sp, fx) },
         { key: "nasdaq", label: "Nasdaq Composite", symbol: "^IXIC", currency: "USD", history: ndq },
+        // Nasdaq Composite in C$: the same USD/CAD series as the S&P 500 (C$) line. Empty when that series did not arrive.
+        { key: "nasdaqcad", label: "Nasdaq Composite (C$)", symbol: "^IXIC × USDCAD", currency: "CAD", history: inCad(ndq, fx) },
         { key: "tsx", label: "S&P/TSX Composite", symbol: "^GSPTSE", currency: "CAD", history: tsx },
       ],
     });

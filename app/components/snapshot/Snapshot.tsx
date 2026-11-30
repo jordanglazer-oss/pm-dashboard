@@ -25,6 +25,8 @@ import { useStocks } from "@/app/lib/StockContext";
 import { useReportData, type ReportAllocationSlice } from "@/app/lib/useReportData";
 import type { PimProfileType } from "@/app/lib/pim-types";
 import { useBenchmarkHistory } from "@/app/lib/useBenchmarkHistory";
+import { usePersistedOpen } from "@/app/lib/useCollapsed";
+import { holdingsEarnings, withinWindow } from "@/app/lib/holdings-earnings";
 import { yahooClassShare } from "@/app/lib/yahoo-symbol";
 import { tickerMatch } from "@/app/lib/rebalance";
 import { Explain } from "@/app/components/Explain";
@@ -424,14 +426,22 @@ export default function Snapshot() {
   const modelSeries: Pt[] = useMemo(() => (data?.tracker?.history ?? []).map((h) => ({ date: h.date, value: h.value })), [data]);
   const inception = modelSeries[0]?.date ?? null;
   const perfRows = useMemo(() => {
-    const b = (k: "sp500cad" | "tsx" | "sp500") => (bench?.[k] ?? []).map((p) => ({ date: p.date, value: p.value }));
+    const b = (k: "sp500cad" | "tsx" | "sp500" | "nasdaq" | "nasdaqcad") => (bench?.[k] ?? []).map((p) => ({ date: p.date, value: p.value }));
+    // Once the LIVE benchmarks have answered, an index with no series reads "source pending" (never a guess).
+    // Judged on the live answer, not the copy saved in this browser, which may predate a newly added index.
+    const row = (label: string, k: Parameters<typeof b>[0]) => {
+      const series = b(k);
+      return { label, series, model: false, pending: benchLive != null && series.length < 2 };
+    };
     return [
-      { label: `${data?.profileLabel ?? "Model"} model`, series: modelSeries, model: true },
-      { label: "S&P 500 (C$)", series: b("sp500cad") },
-      { label: "S&P 500 (US$)", series: b("sp500") },
-      { label: "S&P/TSX", series: b("tsx") },
+      { label: `${data?.profileLabel ?? "Model"} model`, series: modelSeries, model: true, pending: false },
+      row("S&P 500 (C$)", "sp500cad"),
+      row("S&P 500 (US$)", "sp500"),
+      row("Nasdaq (C$)", "nasdaqcad"),
+      row("Nasdaq (US$)", "nasdaq"),
+      row("S&P/TSX", "tsx"),
     ];
-  }, [modelSeries, bench, data]);
+  }, [modelSeries, bench, benchLive, data]);
 
   // As-of dates of the fund holdings behind the look-through (provider data is often a month old).
   const fundAsOf = useMemo(() => {
@@ -443,6 +453,12 @@ export default function Snapshot() {
       .sort();
     return dates.length ? { oldest: dates[0], newest: dates[dates.length - 1], n: dates.length } : null;
   }, [held, stocks]);
+
+  // Earnings dates on file for the stocks held directly (read-only; no fetch).
+  const [earnAll, toggleEarnAll] = usePersistedOpen("snapshot.earnings.all", false);
+  const earnings = useMemo(() => holdingsEarnings(held, stocks, dayOf(Date.now()), tickerMatch), [held, stocks]);
+  const earnSoon = useMemo(() => withinWindow(earnings), [earnings]);
+  const earnShown = earnAll ? earnings : earnSoon;
 
   const xrayTop = useMemo(() => (data?.xray ?? []).slice(0, 20), [data]);
   const day = useDayMoves(useMemo(() => [...symbols, ...xrayTop.map((r) => r.symbol)], [symbols, xrayTop]));
@@ -582,14 +598,18 @@ export default function Snapshot() {
                 {perfRows.map((row) => (
                   <tr key={row.label}>
                     <td className={`${TDc} whitespace-nowrap ${row.model ? "text-[17px] font-semibold" : "text-[15px]"}`} style={{ borderColor: T.rule, color: row.model ? T.navy : T.ink, fontFamily: row.model ? SERIF : undefined }}>{row.label}</td>
-                    {PERIODS.map((p) => {
-                      const v = periodReturn(row.series, p.id, inception);
-                      return (
-                        <td key={p.id} className={`${TDc} text-right tabular-nums ${row.model ? "text-[19px] font-semibold" : "text-[15px]"}`} style={{ borderColor: T.rule, color: tone(v) }}>
-                          {signed(v)}
-                        </td>
-                      );
-                    })}
+                    {row.pending ? (
+                      <td colSpan={PERIODS.length} className={`${TDc} text-right text-[14px]`} style={{ borderColor: T.rule, color: T.muted }}>source pending</td>
+                    ) : (
+                      PERIODS.map((p) => {
+                        const v = periodReturn(row.series, p.id, inception);
+                        return (
+                          <td key={p.id} className={`${TDc} text-right tabular-nums ${row.model ? "text-[19px] font-semibold" : "text-[15px]"}`} style={{ borderColor: T.rule, color: tone(v) }}>
+                            {signed(v)}
+                          </td>
+                        );
+                      })
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -598,6 +618,60 @@ export default function Snapshot() {
           <p className="mt-2 text-[12.5px]" style={{ color: T.muted }}>
             {inception ? `Since inception = from ${fmtDay(inception)}, the model's first recorded day; the indices are measured from the same day.` : "No recorded model history yet."}
           </p>
+          <Explain prefKey="explain.snapshot.performance" label="Which indices these are" className="mt-1">
+            <p className="text-[13px]">S&amp;P 500 = the S&amp;P 500 index. Nasdaq = the Nasdaq Composite (not the Nasdaq-100). S&amp;P/TSX = the S&amp;P/TSX Composite. All are price indices: dividends are not included.</p>
+            <p className="mt-1 text-[13px]">The US$ lines are the index&apos;s own move. The C$ lines are each day&apos;s index close multiplied by that day&apos;s US dollar to Canadian dollar rate, so they include the currency move over the same period. If that rate is not available the C$ line reads &ldquo;source pending&rdquo;.</p>
+          </Explain>
+        </CardBox>
+
+        {/* Earnings dates for the stocks held directly */}
+        <CardBox eyebrow="Upcoming earnings" right={<span className="text-[13px]" style={{ color: T.muted }}>stocks held directly · {earnSoon.length} in the next 6 weeks</span>}>
+          {(loading || ctxLoading) && !data ? (
+            <p className="animate-pulse py-2 text-[14.5px]" style={{ color: T.muted }}>Loading holdings…</p>
+          ) : !earnings.length ? (
+            <p className="py-1 text-[14.5px]" style={{ color: T.muted }}>No individual stocks held directly in this mandate.</p>
+          ) : (
+            <>
+              {!earnShown.length ? (
+                <p className="py-1 text-[14.5px]" style={{ color: T.muted }}>None in the next 6 weeks.</p>
+              ) : (
+                <div className="-mx-2 overflow-x-auto">
+                  <table className="w-full min-w-[420px] border-collapse">
+                    <thead>
+                      <tr style={{ color: T.muted }}>
+                        <th className={`${TH} text-left`}>Date</th>
+                        <th className={`${TH} text-left`}>Holding</th>
+                        <th className={`${TH} text-right`}>Days away</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {earnShown.map((r) => (
+                        <tr key={r.symbol}>
+                          <td className={`${TDc} whitespace-nowrap text-[15px] tabular-nums`} style={{ borderColor: T.rule, color: r.date ? T.ink : T.muted }}>
+                            {r.date ? fmtDay(r.date) : r.lastOnFile ? `no date on file (last ${fmtDay(r.lastOnFile)})` : "no date on file"}
+                          </td>
+                          <td className={`${TDc} text-[15px]`} style={{ borderColor: T.rule, color: T.ink }}>
+                            <span className="font-semibold">{r.name}</span> <span style={{ color: T.muted }}>{r.symbol}</span>
+                          </td>
+                          <td className={`${TDc} text-right text-[15px] tabular-nums`} style={{ borderColor: T.rule, color: r.daysAway == null ? T.muted : T.ink }}>
+                            {r.daysAway == null ? "" : r.daysAway === 0 ? "today" : r.daysAway}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {earnings.length > earnSoon.length && (
+                <button type="button" onClick={toggleEarnAll} aria-expanded={earnAll} className="mt-2 self-start text-[14px] font-semibold underline" style={{ color: T.navy }}>
+                  {earnAll ? "Show the next 6 weeks only" : `Show all ${earnings.length} holdings`}
+                </button>
+              )}
+              <Explain prefKey="explain.snapshot.earnings" label="Where these dates come from" className="mt-1">
+                <p className="text-[13px]">The next earnings date on file for each individual stock in this mandate, as last refreshed on that stock&apos;s record. Funds, ETFs and the stocks inside them are not listed. A date that has already passed is not shown as upcoming; that holding reads &ldquo;no date on file&rdquo; until its data is refreshed. Dates can change when a company reschedules.</p>
+              </Explain>
+            </>
+          )}
         </CardBox>
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">

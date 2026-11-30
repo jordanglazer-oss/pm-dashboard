@@ -10,9 +10,12 @@ import { useEffect, useState } from "react";
  * model does. Read-only; null until loaded, {} if the fetch failed.
  */
 
+/** Every series the route returns. `nasdaqcad` (Nasdaq Composite in C$) is read by the Portfolio Snapshot only. */
+export type BenchSeriesKey = "sp500" | "sp500cad" | "nasdaq" | "nasdaqcad" | "tsx";
+/** The benchmarks the performance panels list (BENCHMARKS below). */
 export type BenchKey = "sp500" | "sp500cad" | "nasdaq" | "tsx";
 export type BenchPoint = { date: string; value: number };
-export type BenchHistory = Partial<Record<BenchKey, BenchPoint[]>>;
+export type BenchHistory = Partial<Record<BenchSeriesKey, BenchPoint[]>>;
 
 export const BENCHMARKS: { key: BenchKey; label: string; note: string }[] = [
   { key: "sp500cad", label: "S&P 500 (C$)", note: "the alpha yardstick" },
@@ -31,7 +34,7 @@ export function useBenchmarkHistory(): BenchHistory | null {
         if (!alive) return;
         const out: BenchHistory = {};
         for (const ix of d?.indexes ?? []) {
-          if (Array.isArray(ix.history) && ix.history.length > 1) out[ix.key as BenchKey] = ix.history.map((b) => ({ date: b.date, value: b.close }));
+          if (Array.isArray(ix.history) && ix.history.length > 1) out[ix.key as BenchSeriesKey] = ix.history.map((b) => ({ date: b.date, value: b.close }));
         }
         setHist(out);
       })
