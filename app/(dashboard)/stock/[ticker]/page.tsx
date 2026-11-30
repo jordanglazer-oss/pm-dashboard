@@ -31,6 +31,8 @@ import { AppIcon } from "@/app/components/AppIcon";
 import { usePrevPage } from "@/app/lib/nav-history";
 import { ScoreDelta } from "@/app/components/ScoreDelta";
 import { CollapsibleSection } from "@/app/components/CollapsibleSection";
+import type { FundDataWithReport } from "@/app/lib/fund-report-shared";
+import { FundReportUpload } from "@/app/components/intake/ReportUpload";
 import { ThesisVerdictChip, useThesisVerdicts } from "@/app/components/ThesisVerdictChip";
 import { colorForSector } from "@/app/lib/sectorColors";
 import { useNotifications } from "@/app/lib/NotificationsContext";
@@ -882,6 +884,32 @@ function FundDataPanels({ fundData, ticker, onHoldingsUpdate }: { fundData: Fund
         </section>
 
         {/* Sector Breakdown */}
+        {/* Morningstar report: what is on file from it, and the upload. */}
+        {(() => {
+          const fdr = fundData as FundDataWithReport;
+          return (
+        <section className="panel">
+          <div className="panel-h">
+            <span className="t">Morningstar report</span>
+            <span className="m">{fdr.morningstar ? `filed ${fdr.morningstar.filedAt.slice(0, 10)}${fdr.holdingsAsOf ? ` · holdings as of ${fdr.holdingsAsOf}` : ""}` : "none on file"}</span>
+          </div>
+          <div className="flex flex-col gap-2.5 p-3.5">
+            {fdr.morningstar && (
+              <div className="flex flex-wrap gap-x-8 gap-y-2 text-[12.5px]">
+                <div><div className="text-ink-3">Stars</div><div className="text-[16px] font-semibold tabular-nums text-ink">{fundData.starRating ?? "—"}</div></div>
+                <div><div className="text-ink-3">Medalist</div><div className="text-[16px] font-semibold text-ink">{fdr.morningstar.medalist ?? "—"}</div></div>
+                <div><div className="text-ink-3">Fee (MER)</div><div className="text-[16px] font-semibold tabular-nums text-ink">{fundData.expenseRatio != null ? `${fundData.expenseRatio}%` : "—"}</div>{fdr.morningstar.merAsOf && <div className="text-[11.5px] text-ink-3">as of {fdr.morningstar.merAsOf}</div>}</div>
+                <div><div className="text-ink-3">Manager</div><div className="text-[16px] font-semibold text-ink">{fdr.morningstar.manager ?? "—"}</div>{fdr.morningstar.managerSince && <div className="text-[11.5px] text-ink-3">since {fdr.morningstar.managerSince}</div>}</div>
+                <div><div className="text-ink-3">Sectors as of</div><div className="text-[16px] font-semibold tabular-nums text-ink">{fdr.morningstar.sectorsAsOf ?? "—"}</div></div>
+              </div>
+            )}
+            {fdr.morningstar?.summary && <p className="text-[12.5px] text-ink-2"><span className="font-semibold text-ink">Morningstar&apos;s summary (their view): </span>{fdr.morningstar.summary}</p>}
+            <FundReportUpload code={fundData.fundservCode || ticker} onFiled={() => window.location.reload()} />
+          </div>
+        </section>
+          );
+        })()}
+
         {fundData.sectorWeightings && fundData.sectorWeightings.length > 0 && (() => {
           // Normalize provider sector names (Yahoo / Morningstar / Globe
           // and Mail all emit their own variants) so e.g. "Financial

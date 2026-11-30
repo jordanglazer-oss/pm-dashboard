@@ -54,6 +54,7 @@ const STILL_SENT = [
   "backup-failed-", // safety alarm: the nightly backup did not run
   "backup-stale-", // safety alarm: no backup for over 30 hours
   "provider-", // a request the PM sends by pressing a button, not a notification
+  "fund-reports-", // the monthly "send updated Morningstar fund reports" reminder — the PM asked for it, 2026-11-29
 ];
 
 /** True when this mail is held by the pause (decided by its id prefix). */

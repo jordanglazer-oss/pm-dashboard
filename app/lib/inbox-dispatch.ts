@@ -53,7 +53,8 @@ import { appendStrategistNote } from "./forward-looking";
 import { fileStrategistReport, parseReportSubject } from "./strategist-reports";
 import { syncCoreListsFromLeeNote, describeCoreSync } from "./fundstrat-core-from-note";
 import { easternToday } from "./date-eastern";
-import { extractPdfText } from "./pdf-text";
+import { extractPdfPageTexts, extractPdfText } from "./pdf-text";
+import { describeFundReport, fileFundReport } from "./fund-report";
 import {
   appendStreetTakeaway,
   describeTakeaway,
@@ -87,6 +88,7 @@ export type InboxKind =
   | "newton-note"
   | "lee-note"
   | "strategy-report"
+  | "fund-report"
   | "unknown"
   | ResearchKind;
 
@@ -145,6 +147,8 @@ export function classifySubject(subject: string): InboxKind {
   // "Strategist …" (the attachment dropbox) and before the "News: TICKER"
   // convention further down, which would otherwise read "FX: RBC" as a ticker.
   if (parseReportSubject(s)) return "strategy-report";
+  // "Fund: FID5982" / "Fund report: FID5982" — a Morningstar fund report (PDF attached).
+  if (fundReportCode(s)) return "fund-report";
   if (/^strategist\b/i.test(s)) return "strategist";
   // Strategist NOTES — the daily Fundstrat reports. Preferred shape is the
   // report PDF forwarded unedited (text layer read locally, last 2 disclosure
@@ -440,7 +444,7 @@ export function stripEmailFooter(text: string): { text: string; stripped: boolea
  * short and the full summary; the text goes to Blob and the record to its own
  * Redis key, kept a year. Writes nothing else — no score, no model, no brief.
  */
-async function handleStrategyReport(subject: string, bodyText: string, dataUrl?: string): Promise<DispatchResult> {
+export async function handleStrategyReport(subject: string, bodyText: string, dataUrl?: string): Promise<DispatchResult> {
   const kind: InboxKind = "strategy-report";
   const parsed = parseReportSubject(subject.trim().replace(/^(?:\s*(?:fw|fwd|re|tr|wg|aw|rv)\s*:\s*)+/i, ""));
   if (!parsed) return { ok: false, kind, status: 400, message: "Subject is not a Strategy: / Technical: / FX: report" };
@@ -448,6 +452,7 @@ async function handleStrategyReport(subject: string, bodyText: string, dataUrl?:
   let text = "";
   let source: "pdf" | "body" = "body";
   let pdfForModel: string | undefined;
+  let pageTexts: string[] = [];
   const detail: Record<string, unknown> = { firm: parsed.firm, reportKind: parsed.kind };
 
   if (dataUrl && isPdfDataUrl(dataUrl)) {
@@ -456,14 +461,15 @@ async function handleStrategyReport(subject: string, bodyText: string, dataUrl?:
       const pdf = await extractPdfText(dataUrl, 0);
       text = pdf.text;
       detail.pages = pdf.totalPages;
+      pageTexts = await extractPdfPageTexts(dataUrl).catch(() => []);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       return { ok: false, kind, status: 400, message: `Report PDF could not be parsed: ${msg}` };
     }
-    // No text layer (a scanned or image-only PDF): let the model read the PDF itself.
+    // The model reads the PDF as pages (text AND charts); the text layer is kept for the archive and as the fallback.
+    pdfForModel = dataUrl;
     if (text.length < 200) {
       text = "";
-      pdfForModel = dataUrl;
       detail.imageOnly = true;
     }
   } else {
@@ -474,15 +480,42 @@ async function handleStrategyReport(subject: string, bodyText: string, dataUrl?:
     }
   }
 
-  const res = await fileStrategistReport({ parsed, subject, text, source, today: easternToday(), pdfDataUrl: pdfForModel });
+  const res = await fileStrategistReport({
+    parsed, subject, text, source, today: easternToday(), pdfDataUrl: pdfForModel,
+    ...(typeof detail.pages === "number" ? { pages: detail.pages } : {}),
+    tailText: (fromPage) => pageTexts.slice(fromPage).map((t) => t.trim()).filter(Boolean).join("\n\n"),
+  });
   if (!res.ok) return { ok: false, kind, status: 500, message: res.error };
   const r = res.report;
   const who = [r.firm === "Other" ? r.firmName || "Other" : r.firm, r.author].filter(Boolean).join(" · ");
   detail.id = r.id;
   detail.date = r.date;
   if (res.duplicate) return { ok: true, kind, message: `${who}: already on file (${r.date}, "${r.title}") — not stored twice`, detail };
+  if (r.summary?.charts?.length) detail.charts = r.summary.charts.length;
+  if (r.readPages && r.pages && r.readPages < r.pages) detail.readAsPages = `${r.readPages} of ${r.pages}`;
   const tail = r.summary ? `stance: ${r.summary.stance}` : `stored WITHOUT a summary (${r.summaryError ?? "summary unavailable"})`;
   return { ok: true, kind, message: `${who} ${r.kind} report filed for ${r.date} — "${r.title}" · ${tail}`, detail };
+}
+
+/** "Fund: FID5982" / "Fund report: FID5982 – Morningstar" → the fund code; null when the subject is not one. */
+export function fundReportCode(subject: string): string | null {
+  const m = /^fund(?:\s+report)?\s*[:\-–—]\s*([A-Za-z0-9.\-]{2,14})\b/i.exec(subject.trim());
+  return m ? m[1].toUpperCase() : null;
+}
+
+/**
+ * A Morningstar fund report for one fund (PDF). Read as page images, checked,
+ * then filed onto that fund's record (pm:stocks, one record) with the full
+ * extraction kept in pm:fund-reports. Refused when it is for another fund or
+ * its holdings do not add up. Never touches a model, a position or a score.
+ */
+export async function handleFundReport(code: string, dataUrl: string | undefined, filename?: string): Promise<DispatchResult> {
+  const kind: InboxKind = "fund-report";
+  if (!code) return { ok: false, kind, status: 400, message: "No fund code in the subject. Use \"Fund: <CODE>\", e.g. \"Fund: FID5982\"." };
+  if (!dataUrl || !isPdfDataUrl(dataUrl)) return { ok: false, kind, status: 400, message: "A fund report needs the Morningstar PDF attached." };
+  const res = await fileFundReport({ code, pdfDataUrl: dataUrl, fileName: filename, confirm: true });
+  if (!res.ok) return { ok: false, kind, status: 400, message: res.error, detail: { code, issues: res.issues ?? [] } };
+  return { ok: true, kind, message: describeFundReport(res), detail: { code, ticker: res.ticker, mode: res.mode, holdingsAsOf: res.report.holdingsAsOf ?? null, unresolved: res.unresolved } };
 }
 
 /** Fundstrat's daily notes always end with the SAME two disclosure pages.
@@ -1131,6 +1164,7 @@ export async function dispatchInbox(args: {
     case "strategist":   return await handleStrategist(att, label);
     case "street-takeaways": return await handleStreetTakeaways(args.bodyText ?? "", args.subject);
     case "strategy-report": return await handleStrategyReport(args.subject, args.bodyText ?? "", args.dataUrl);
+    case "fund-report": return await handleFundReport(fundReportCode(args.subject.trim().replace(/^(?:\s*(?:fw|fwd|re|tr|wg|aw|rv)\s*:\s*)+/i, "")) ?? "", args.dataUrl, args.filename);
     case "newton-note":  return await handleStrategistNote("newton", args.bodyText ?? "", args.subject, args.dataUrl);
     case "lee-note":     return await handleStrategistNote("lee", args.bodyText ?? "", args.subject, args.dataUrl);
     case "analyst-report": return null;  // existing flow handles this

@@ -4,6 +4,7 @@ import { runManagerWatch } from "@/app/lib/agents/manager-watch";
 import { listFlags } from "@/app/lib/agents/flags";
 import { runPortfolioAudit } from "@/app/lib/agents/portfolio-audit";
 import { sendAuditEmail } from "@/app/lib/agents/flag-mail";
+import { sendFundReportReminderIfDue } from "@/app/lib/fund-report-reminder";
 
 /**
  * GET /api/cron/stance-watch — weekday after-close stance watch + hedge
@@ -39,6 +40,9 @@ export async function GET(req: NextRequest) {
     // Rule audits ($0) run before the email so tonight's email carries them.
     const audit = await runPortfolioAudit();
     console.log(`[cron/stance-watch] portfolio audit: ${audit.skipped ?? audit.error ?? `${audit.findings.length} findings, ${audit.raised.length} new`}`);
+    // Monthly reminder to send updated Morningstar fund reports (once a month, never throws).
+    const fundReminder = await sendFundReportReminderIfDue(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date()));
+    console.log(`[cron/stance-watch] fund report reminder: ${fundReminder.queued ? "queued" : fundReminder.reason}`);
     const mail = await sendAuditEmail(await listFlags());
     console.log(`[cron/stance-watch] audit email: ${mail.queued ? "queued" : mail.reason ?? "not queued"}`);
     return NextResponse.json({ ...out, manager, portfolioAudit: { ok: audit.ok, skipped: audit.skipped, error: audit.error, findings: audit.findings.length, raised: audit.raised.length }, auditEmail: { ok: mail.ok, queued: mail.queued, reason: mail.reason, newCount: mail.email?.newCount } });

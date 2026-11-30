@@ -65,6 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: "ranked", label: "Ranked", href: "/research", icon: "list" },
       { key: "sources", label: "Sources", href: "/research/sources", icon: "inbox" },
+      { key: "strategists", label: "Strategists", href: "/strategists", icon: "book" },
       { key: "inbox", label: "Inbox", href: "/inbox", icon: "mail" },
     ],
   },

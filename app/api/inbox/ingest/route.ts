@@ -17,7 +17,7 @@ import {
 import { canonicalTicker, tickersEqual } from "@/app/lib/ticker";
 import { blobConfigured, putDataUrl, getDataUrl, deleteBlob } from "@/app/lib/blob-store";
 import { appendInboxEvent } from "@/app/lib/inbox-log";
-import { classifySubject, dispatchInbox, isFactsetAlertSender, isFactsetAlertBody } from "@/app/lib/inbox-dispatch";
+import { classifySubject, dispatchInbox, handleFundReport, isFactsetAlertSender, isFactsetAlertBody } from "@/app/lib/inbox-dispatch";
 
 // Post-response work (earnings comparison + thesis review via after()) runs
 // inside this function's lifetime.
@@ -76,6 +76,19 @@ const SUBJECT_RE = /^analyst report:\s*([a-z0-9.\-]+)(?:\s+(rbc|jpm|morn|morning
 const FILENAME_RE = /([a-z0-9.\-]+)[_\s\-]+(rbc|jpm|morn|morningstar)(?:[._\s\-].*)?\.pdf$/i;
 
 type Stock = { ticker: string; price?: number };
+
+/** Is this code a fund or ETF we track (pm:stocks, read-only)? False on any doubt, so a stock report is never misrouted. */
+async function isFundOnFile(code: string): Promise<boolean> {
+  try {
+    const raw = await (await getRedis()).get("pm:stocks");
+    const list = raw ? (JSON.parse(raw) as { ticker: string; instrumentType?: string; fundData?: { fundservCode?: string } }[]) : [];
+    const root = (t: string) => t.toUpperCase().replace(/(\.TO|-T)$/, "");
+    const hit = list.find((s) => root(s.ticker) === root(code) || root(s.fundData?.fundservCode ?? "") === root(code));
+    return Boolean(hit && (hit.instrumentType === "etf" || hit.instrumentType === "mutual-fund"));
+  } catch {
+    return false;
+  }
+}
 
 async function readJson<T>(key: string, fallback: T): Promise<T> {
   try {
@@ -174,6 +187,7 @@ async function persistReportToRedis(args: {
   }
   const nextSnapshots = setSnapshotForTicker(snapshots, args.ticker, nextSnapshot);
   await writeJson("pm:analyst-snapshots", nextSnapshots);
+
 }
 
 export async function POST(request: NextRequest) {
@@ -364,6 +378,15 @@ export async function POST(request: NextRequest) {
   }
 
   const ticker = canonicalTicker(rawTicker);
+
+  // A Morningstar report for a FUND or ETF is a different document from a
+  // stock report: it goes to the fund reader (holdings, sectors, asset mix,
+  // stars, fee, as-of dates), not the analyst-report extractor.
+  if (source === "morningstar" && (await isFundOnFile(rawTicker))) {
+    const result = await handleFundReport(rawTicker.toUpperCase(), dataUrl, filename);
+    await appendInboxEvent({ status: result.ok ? "success" : "error", subject, sender, ticker, source, filename, size: dataUrl.length, message: result.message });
+    return NextResponse.json({ ok: result.ok, kind: result.kind, message: result.message, detail: result.detail ?? {} }, { status: result.ok ? 200 : (result.status ?? 400) });
+  }
 
   // ── Extract ─────────────────────────────────────────────────────────
   let extractRes;
