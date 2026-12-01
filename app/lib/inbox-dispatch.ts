@@ -486,6 +486,8 @@ export async function handleStrategyReport(subject: string, bodyText: string, da
   const who = [r.firm === "Other" ? r.firmName || "Other" : r.firm, r.author].filter(Boolean).join(" · ");
   detail.id = r.id;
   detail.date = r.date;
+  if (res.repaired) return { ok: true, kind, message: `${who}: summary added to the report already on file (${r.date}, "${r.title}") · stance: ${r.summary?.stance ?? "not stated"}`, detail };
+  if (res.duplicate && !r.summary) return { ok: true, kind, message: `${who}: on file WITHOUT a summary, and reading it failed again (${r.summaryError ?? "summary unavailable"})`, detail };
   if (res.duplicate) return { ok: true, kind, message: `${who}: already on file (${r.date}, "${r.title}") — not stored twice`, detail };
   if (r.summary?.charts?.length) detail.charts = r.summary.charts.length;
   if (r.readPages && r.pages && r.readPages < r.pages) detail.readAsPages = `${r.readPages} of ${r.pages}`;

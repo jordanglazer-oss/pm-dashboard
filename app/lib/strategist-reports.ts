@@ -352,7 +352,99 @@ async function saveText(id: string, text: string): Promise<{ textRef?: string; t
   }
 }
 
-export type FileResult = { ok: true; report: StrategistReport; duplicate: boolean } | { ok: false; error: string };
+export type FileResult = { ok: true; report: StrategistReport; duplicate: boolean; /** A report on file WITHOUT a summary got one on this pass. */ repaired?: boolean } | { ok: false; error: string };
+
+/** A report stored without a summary (the reading failed when it was filed) is not finished: a re-send, or the retry, reads it again. */
+export const needsSummary = (r: Pick<StrategistReport, "source" | "summary">): boolean => r.source !== "note" && !r.summary;
+
+/** The same source's most recent report with a summary, so a new summary can say what changed. Null when there is none (never guessed). */
+async function priorFor(parsed: ParsedSubject, subject: string, text: string, notId?: string): Promise<PriorForPrompt | null> {
+  try {
+    const all = await listStrategistReports();
+    const source = sourceForFiling(parsed.firm, parsed.kind, `${parsed.title} ${subject}`, text.slice(0, 4000));
+    const hit = source
+      ? all
+          .filter((r) => r.id !== notId && r.source !== "note" && r.summary && sourceOf(r)?.id === source.id)
+          .sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0]
+      : undefined;
+    return hit?.summary ? { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary } : null;
+  } catch (e) {
+    log.warn("could not look up the prior report:", e);
+    return null;
+  }
+}
+
+/**
+ * Read a report that is on file WITHOUT a summary and add the summary to that
+ * same record (same id, same expiry, same stored text). A reading that fails
+ * again leaves the record as it was, with the new reason. Nothing else on the
+ * record changes, and a record that already has a summary is never touched.
+ */
+async function addSummary(key: string, onFile: StrategistReport, text: string, pdf: { dataUrl: string; tailText?: (fromPage: number) => string } | null, parsed: ParsedSubject, subject: string): Promise<FileResult> {
+  const redis = await getRedis();
+  const prior = await priorFor(parsed, subject, text, onFile.id);
+  try {
+    const got = await extract(text, pdf, prior);
+    const ex = got.ex;
+    if (prior && ex.summary.changeVsPrior) ex.summary.priorId = prior.id;
+    let pdfRef = onFile.pdfRef;
+    if (pdf && ex.summary.charts?.length && blobConfigured() && !pdfRef) {
+      try {
+        pdfRef = `strategist-reports/${onFile.id}.pdf`;
+        await putDataUrl(pdfRef, pdf.dataUrl);
+      } catch (e) {
+        pdfRef = undefined;
+        log.warn("could not keep the PDF; the charts are listed without a page view:", e);
+      }
+    }
+    if (!pdfRef) delete ex.summary.charts; // a chart can only be shown from a kept PDF
+    const { summaryError: _was, ...rest } = onFile;
+    void _was;
+    const report: StrategistReport = {
+      ...rest,
+      ...(ex.author && !onFile.author ? { author: ex.author } : {}),
+      title: ex.title || onFile.title,
+      ...(pdfRef ? { pdfRef } : {}),
+      ...(got.readAs.mode === "pages" ? { readPages: got.readAs.readPages } : {}),
+      summary: ex.summary,
+    };
+    // Re-read right before the write: if another pass already added a summary, keep that one.
+    const now = await redis.get(key);
+    if (now) {
+      try {
+        const cur = JSON.parse(now) as StrategistReport;
+        if (!needsSummary(cur)) return { ok: true, report: cur, duplicate: true };
+      } catch {
+        /* unreadable: the write below replaces it with a readable record */
+      }
+    }
+    await redis.set(key, JSON.stringify(report), { KEEPTTL: true });
+    return { ok: true, report, duplicate: true, repaired: true };
+  } catch (e) {
+    const summaryError = e instanceof Error ? e.message : String(e);
+    log.warn("summary failed again:", summaryError);
+    return { ok: true, report: { ...onFile, summaryError }, duplicate: true };
+  }
+}
+
+/**
+ * Retry the summary of ONE report on file without one, from its stored text
+ * (no email needed; charts are not read, because the PDF was not kept). A
+ * report whose PDF had no text layer cannot be retried this way: re-send it.
+ */
+export async function retrySummary(id: string): Promise<{ id: string; ok: boolean; message: string }> {
+  const r = await getStrategistReport(id);
+  if (!r) return { id, ok: false, message: "not found" };
+  if (!needsSummary(r)) return { id, ok: true, message: "already has a summary" };
+  const text = r.fullText ?? "";
+  if (text.length < 200) return { id, ok: false, message: "no stored text to read (a scanned PDF): re-send the email" };
+  const { fullText: _t, ...onFile } = r;
+  void _t;
+  const parsed: ParsedSubject = { kind: r.kind, firm: r.firm, ...(r.firmName ? { firmName: r.firmName } : {}), title: r.title, date: r.date };
+  const res = await addSummary(`${REPORT_KEY_PREFIX}${id}`, onFile, text, null, parsed, r.subject);
+  if (!res.ok) return { id, ok: false, message: res.error };
+  return res.repaired ? { id, ok: true, message: `summary added (${res.report.summary?.stance ?? "no stance"})` } : { id, ok: false, message: res.report.summaryError ?? "no summary" };
+}
 
 /**
  * File one emailed report: summarise (best effort), store the text in Blob,
@@ -384,7 +476,10 @@ export async function fileStrategistReport(input: {
     const prior = await redis.get(first);
     if (prior) {
       try {
-        return { ok: true, report: JSON.parse(prior) as StrategistReport, duplicate: true };
+        const onFile = JSON.parse(prior) as StrategistReport;
+        // On file WITH a summary: nothing to do. On file WITHOUT one: read it again and add the summary to that record.
+        if (!needsSummary(onFile)) return { ok: true, report: onFile, duplicate: true };
+        return await addSummary(first, onFile, text, input.pdfDataUrl ? { dataUrl: input.pdfDataUrl, tailText: input.tailText } : null, parsed, input.subject);
       } catch {
         /* unreadable: carry on and file it afresh under its own id */
       }
@@ -392,20 +487,7 @@ export async function fileStrategistReport(input: {
   }
 
   // The same source's most recent report with a summary, so the new summary can say what changed.
-  let prior: PriorForPrompt | null = null;
-  try {
-    const all = await listStrategistReports();
-    // The source is read from the subject and the opening of the document; with no match there is no prior (never guessed).
-    const source = sourceForFiling(parsed.firm, parsed.kind, `${parsed.title} ${input.subject}`, text.slice(0, 4000));
-    const hit = source
-      ? all
-          .filter((r) => r.source !== "note" && r.summary && sourceOf(r)?.id === source.id)
-          .sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0]
-      : undefined;
-    if (hit?.summary) prior = { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary };
-  } catch (e) {
-    log.warn("could not look up the prior report:", e);
-  }
+  const prior = await priorFor(parsed, input.subject, text);
 
   let ex: Extracted | null = null;
   let readPages: number | undefined;
@@ -426,7 +508,14 @@ export async function fileStrategistReport(input: {
   const existing = await redis.get(key);
   if (existing) {
     try {
-      return { ok: true, report: JSON.parse(existing) as StrategistReport, duplicate: true };
+      const onFile = JSON.parse(existing) as StrategistReport;
+      // The same record, filed earlier without a summary, and this pass read it: add the summary to it.
+      if (needsSummary(onFile) && ex) {
+        const report: StrategistReport = { ...onFile, summaryError: undefined, title: ex.title || onFile.title, ...(ex.author && !onFile.author ? { author: ex.author } : {}), ...(readPages ? { readPages } : {}), summary: { ...ex.summary, charts: undefined } };
+        await redis.set(key, JSON.stringify(report), { KEEPTTL: true });
+        return { ok: true, report, duplicate: true, repaired: true };
+      }
+      return { ok: true, report: onFile, duplicate: true };
     } catch {
       /* unreadable record: fall through and leave it alone (NX below will not overwrite) */
     }
