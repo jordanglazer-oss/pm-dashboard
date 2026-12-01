@@ -381,7 +381,7 @@ const CLASS_HEX: Record<"equity" | "fixedIncome" | "alternatives" | "cash", stri
  *  holdings tables), so the slice labels, the Live column and the per-holding
  *  columns can never disagree by a rounding step. Pure render: the weights are
  *  handed in, nothing here computes or persists allocation. */
-function AllocationPanel({ live, target }: { live: ClassWeights; target: ClassWeights }) {
+function AllocationPanel({ live, target, stacked = false }: { live: ClassWeights; target: ClassWeights; /** In the side rail: the chart above the rows, never beside them. */ stacked?: boolean }) {
   const rows = ([
     { key: "equity", label: "Equity" },
     { key: "fixedIncome", label: "Fixed income" },
@@ -455,7 +455,7 @@ function AllocationPanel({ live, target }: { live: ClassWeights; target: ClassWe
       {/* Chart + legend on the left, the target/live/drift rows on the right.
           Both columns are min-w-0 so a long class name wraps rather than
           pushing its neighbour; nothing here can scroll sideways. */}
-      <div className="grid grid-cols-1 items-start gap-x-6 gap-y-4 px-3.5 pb-3.5 pt-3 lg:grid-cols-[minmax(0,auto)_minmax(0,1fr)]">
+      <div className={`grid grid-cols-1 items-start gap-x-6 gap-y-4 px-3.5 pb-3.5 pt-3 ${stacked ? "" : "lg:grid-cols-[minmax(0,auto)_minmax(0,1fr)]"}`}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3">
           <svg
             viewBox="0 0 140 140"
@@ -3652,6 +3652,177 @@ export function PimPortfolio({ groups }: Props) {
     </th>
   );
 
+  // The rebalance step. In the side rail while it is a summary; full width below once "Rebalance" opens the
+  // execution form, which needs the room for its trade rows.
+  const rebalancePanel = (
+    <>
+          {/* Rebalance — the ACTION and its summary. The per-trade PREVIEW
+              table is deliberately gone: per-name drift is read off the
+              Positions table above, and listing the same names again here only
+              stole width from it. The trade rows still appear once "Queue
+              trades" opens the execution form, because that is where the
+              execution price per name is entered for ACB tracking — every
+              confirmation step, both Execute paths and all of the underlying
+              math are untouched. */}
+          <section className="panel animate-panel-in min-w-0">
+            <div className="panel-h flex-wrap gap-y-1.5 py-1.5">
+              <span className="t-mark bg-hub-portfolio" aria-hidden />
+              <span className="t">Rebalance to {PROFILE_LABELS[activeProfile]}</span>
+              <span className="m min-w-0 break-words">
+                {showRebalance ? "execute" : "summary"} · {rebalanceTrades.length} trade{rebalanceTrades.length === 1 ? "" : "s"} · {totalValueCadSummary > 0 ? fmtPct2(rebalanceGross / totalValueCadSummary) : "—"} turnover
+              </span>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {showRebalance && (
+                  <div className="seg">
+                    <button onClick={() => { if (rebalanceDetail) toggleRebalanceDetail(); }} className={rebalanceDetail ? "" : "on"}>Trades</button>
+                    <button onClick={() => { if (!rebalanceDetail) toggleRebalanceDetail(); }} className={rebalanceDetail ? "on" : ""}>Detail</button>
+                  </div>
+                )}
+                {showRebalance ? (
+                  <button onClick={() => { setShowRebalance(false); setRebalancePrices({}); }} className={BTN_SECONDARY}>Cancel</button>
+                ) : (
+                  <button onClick={() => setShowRebalance(true)} className={BTN_PRIMARY}>Queue trades</button>
+                )}
+              </div>
+            </div>
+            {/* Resting state: the size of the job, not the list of names. */}
+            {!showRebalance && (
+              rebalanceRows.length === 0 ? (
+                <div className="px-3.5 py-3 text-[12px] text-ink-3">No model targets to rebalance against.</div>
+              ) : rebalanceTrades.length === 0 ? (
+                <div className="px-3.5 py-3 text-[12px] text-ink-3">Every position is on target at previous close.</div>
+              ) : (
+                <div className="grid grid-cols-2 gap-x-5 gap-y-2.5 px-3.5 pb-3.5 pt-3 sm:grid-cols-4">
+                  {[
+                    { label: "Buys", value: `${rebalanceBuyCount}`, cls: "text-pos" },
+                    { label: "Sells", value: `${rebalanceSellCount}`, cls: "text-neg" },
+                    { label: "Turnover", value: totalValueCadSummary > 0 ? fmtPct2(rebalanceGross / totalValueCadSummary) : "—", cls: "text-ink" },
+                    { label: "On target", value: `${rebalanceRows.length - rebalanceTrades.length} of ${rebalanceRows.length}`, cls: "text-ink-2" },
+                  ].map((d) => (
+                    <span key={d.label} className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-[11px] text-ink-3">{d.label}</span>
+                      <span className={`break-words font-mono text-[13px] font-medium ${d.cls}`}>{d.value}</span>
+                    </span>
+                  ))}
+                  <p className="col-span-full text-[11.5px] leading-[1.5] text-ink-3">
+                    Sized from <span className="text-ink-2">previous close</span> to match the trading desk. Queue the
+                    trades to review each name and enter execution prices. Per-name drift is in the Positions table above.
+                  </p>
+                </div>
+              )
+            )}
+            {showRebalance && (
+              <p className="border-b border-line-soft px-3.5 py-2 text-[11.5px] leading-[1.5] text-ink-3">
+                Target units are calculated from <span className="text-ink-2">previous close</span> prices to match the trading desk.
+                Enter the actual execution price for ACB tracking. Mutual funds are recorded as pending and settled when NAV is available.
+                Prices are shared across profiles.
+              </p>
+            )}
+            {showRebalance && (rebalanceVisible.length === 0 ? (
+              <div className="px-3.5 py-3 text-[12px] text-ink-3">
+                {rebalanceRows.length === 0 ? "No model targets to rebalance against." : "Every position is on target at previous close."}
+              </div>
+            ) : (
+              <div className="tbl-wrap min-w-0">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th className="pl-3.5">Symbol</th>
+                      <th>Action</th>
+                      <th className="n" title="Weight change, percentage points of the book">Δ Weight</th>
+                      <th className="n">Exec</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rebalanceVisible.map((r) => (
+                      <React.Fragment key={r.symbol}>
+                      <tr className="row-link">
+                        <td className="pl-3.5">
+                          <Link href={`/stock/${symbolToTicker(r.symbol).toLowerCase()}?from=positioning`} className="font-mono font-medium text-ink hover:text-accent">
+                            {displayTicker(r.symbol)}
+                          </Link>
+                          {r.isMF && <span className="ml-1.5 text-[11px] text-ink-3">fund</span>}
+                          {fundMissingMer(r.symbol) && (
+                            <Link
+                              href={`/stock/${symbolToTicker(r.symbol).toLowerCase()}?from=positioning`}
+                              title="No MER on file for this fund/ETF — click to add a manual override. Missing MERs are treated as 0% in the blended-fee calc, understating total fees."
+                              className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] text-warn hover:underline"
+                            >
+                              <AppIcon name="warn" size={11} /> no MER
+                            </Link>
+                          )}
+                        </td>
+                        <td className={`text-[12px] font-medium ${r.action === "SELL" ? "text-neg" : r.action === "BUY" ? "text-pos" : "text-ink-3"}`}>
+                          {r.action === "SELL" ? "Sell" : r.action === "BUY" ? "Buy" : "—"}
+                        </td>
+                        <td className={`n ${r.action === "BUY" ? "text-pos" : r.action === "SELL" ? "text-neg" : "text-ink-3"}`}>
+                          {r.action === "HOLD" ? "—" : `${-r.pcDrift > 0 ? "+" : ""}${(-r.pcDrift * 100).toFixed(2)}pp`}
+                        </td>
+                        <td className="n text-ink-3">
+                          {r.isMF ? (
+                            <span className="text-[11px]">pending</span>
+                          ) : showRebalance && r.action !== "HOLD" ? (
+                            <input type="number" step="0.01" placeholder={r.pcPrice > 0 ? r.pcPrice.toFixed(2) : "Price"}
+                              value={rebalancePrices[r.symbol] || ""}
+                              onChange={(e) => setRebalancePrices((p) => ({ ...p, [r.symbol]: e.target.value }))}
+                              className={`${INPUT} w-[72px] text-right font-mono`} />
+                          ) : r.pcPrice > 0 ? r.pcPrice.toFixed(2) : "—"}
+                        </td>
+                      </tr>
+                      {/* Detail view keeps every figure it always showed, but
+                          as a labelled grid under the row instead of five more
+                          columns — the panel sits in a ~390px column, where
+                          ten columns could only scroll sideways. */}
+                      {rebalanceDetail && (
+                        <tr className="bg-surface-2">
+                          <td colSpan={5} className="!h-auto py-1.5 pl-3.5 pr-2.5">
+                            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11.5px] sm:grid-cols-3">
+                              {[
+                                { label: "Target", value: pct(r.modelPct), cls: "text-ink-2" },
+                                { label: "Current", value: pct(r.pcCurrentPct), cls: "text-ink-2", title: "Based on previous close" },
+                                {
+                                  label: "Drift",
+                                  value: `${r.pcDrift > 0 ? "+" : ""}${(r.pcDrift * 10000).toFixed(0)}bp`,
+                                  cls: r.pcDrift > 0 ? "text-pos" : r.pcDrift < 0 ? "text-neg" : "text-ink-3",
+                                },
+                                { label: "Prev close", value: r.pcPrice > 0 ? r.pcPrice.toFixed(2) : "—", cls: "text-ink-2" },
+                              ].map((d) => (
+                                <span key={d.label} className="min-w-0" title={d.title}>
+                                  <span className="block text-[11px] text-ink-3">{d.label}</span>
+                                  <span className={`block break-words font-mono ${d.cls}`}>{d.value}</span>
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+            {showRebalance && (
+              <div className="flex min-h-[32px] flex-wrap items-center gap-2 border-t border-line-soft px-3.5 py-1.5 text-[11.5px] text-ink-3">
+                <button onClick={handleExecuteRebalance} className={BTN_PRIMARY}>
+                  Execute ({PROFILE_LABELS[activeProfile]})
+                </button>
+                {availableProfiles.length > 1 && (
+                  <button onClick={handleExecuteAllProfiles} className={BTN_SECONDARY}>Execute all profiles</button>
+                )}
+                {rebalanceHasMF && (
+                  <span className="min-w-0 break-words">Mutual fund trades are recorded as pending — settle tomorrow when NAV is available.</span>
+                )}
+                {!rebalanceDetail && rebalanceRows.length > rebalanceTrades.length && (
+                  <span className="ml-auto shrink-0">{rebalanceRows.length - rebalanceTrades.length} on target hidden</span>
+                )}
+              </div>
+            )}
+          </section>
+
+    </>
+  );
+
   return (
     <div className="flex flex-col gap-3.5">
       {/* ── Row 1 · toolbar: profile seg · meta · actions ── */}
@@ -3665,11 +3836,7 @@ export function PimPortfolio({ groups }: Props) {
         </div>
         {/* Labelled values rather than one inline run — the sentence used to
             bunch up against the profile picker and the action buttons. */}
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px]">
-          <span className="inline-flex items-baseline gap-1.5">
-            <span className="text-ink-3">Last rebalanced</span>
-            <span className="font-mono text-ink-2">{lastRebalancedLabel}</span>
-          </span>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px]">
           <span className="inline-flex items-baseline gap-1.5">
             <span className="text-ink-3">Sleeve drift</span>
             <span className={`font-mono ${sleeveDrift >= 2 ? "text-warn" : "text-ink-2"}`}>{sleeveDrift.toFixed(2)}%</span>
@@ -3753,53 +3920,10 @@ export function PimPortfolio({ groups }: Props) {
         </div>
       </div>
 
-      {/* ── Row 2 · one hairline strip (all CAD) ── */}
-      {/* Cash is deliberately NOT a cell here — the book never holds a
-          meaningful cash weight, and the sixth cell squeezed the others hard
-          enough to truncate the Gain figure mid-number. The cash balance is
-          still shown in full on its own row in the Positions table below. */}
-      <StatStrip
-        cols={3}
-        items={[
-          {
-            label: "Gain",
-            title: "Unrealized gain of the book's positions against their average cost (weights-only: no dollar figures).",
-            value: totalGainPct != null
-              ? <span className={totalGainPct >= 0 ? "text-pos" : "text-neg"}>{fmtGainLoss(totalGainPct)}</span>
-              : <span className="text-ink-faint">—</span>,
-          },
-          {
-            label: "Today",
-            value: todayReturn != null
-              ? <span className={todayReturn >= 0 ? "text-pos" : "text-neg"}>{fmtGainLoss(todayReturn)}</span>
-              : <span className="text-ink-faint">—</span>,
-          },
-          {
-            label: "Blended MER",
-            title: "Weighted-average management expense ratio across the current positions. Updates live as weights drift. Cash and direct equities contribute 0%. Funds without an MER on the Dashboard are excluded from the denominator — check the coverage % if the number looks low.",
-            value: (
-              <span className="block whitespace-normal break-words">
-                {blendedMerTile.blended != null ? `${blendedMerTile.blended.toFixed(2)}%` : <span className="text-ink-faint">—</span>}
-                {blendedMerTile.coveragePct < 99.5 && (
-                  <span className="ml-1.5 font-sans text-[11px] font-normal text-ink-3">{blendedMerTile.coveragePct.toFixed(0)}% covered</span>
-                )}
-              </span>
-            ),
-          },
-        ]}
-      />
-
-      {/* ── Row 3 · Allocation — donut + target/live/drift, full width, top of
-          the page so the current asset-class mix is the first thing read. ── */}
-      {allocationBreakdown && (
-        <AllocationPanel live={allocationBreakdown.live} target={allocationBreakdown.target} />
-      )}
-
-      {/* ── Row 4 · Positions — the FULL content width in every view. It used
-          to share a two-up band with the rebalance/allocation stack, which cut
-          the Drift column off inside `.panel { overflow: hidden }` with no way
-          to reach it. Everything that shared the band now sits below. ── */}
-      <div className="flex flex-col gap-3.5">
+      {/* ── Layout B (Dec 2026): positions on the left; a side rail with the day's read, the mix and the next step.
+          One column below 1280px, where the rail's tiles come first. ── */}
+      <div className="grid grid-cols-1 items-start gap-3.5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-3.5">
         {/* Positions panel */}
         <section className="panel animate-panel-in flex min-w-0 flex-col">
           <div className="panel-h flex-wrap gap-y-1.5 py-1.5">
@@ -4045,176 +4169,62 @@ export function PimPortfolio({ groups }: Props) {
           </div>
         </section>
 
-        {/* ── Band under the positions table: the rebalance action (left) and
-            the recent-trade log (right). Collapses to one column below lg, and
-            the rebalance panel takes the whole band when there is no trade
-            history to sit beside it. ── */}
-        <div className={`grid grid-cols-1 items-start gap-3.5 ${settledTransactions.length > 0 ? "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" : ""}`}>
-          {/* Rebalance — the ACTION and its summary. The per-trade PREVIEW
-              table is deliberately gone: per-name drift is read off the
-              Positions table above, and listing the same names again here only
-              stole width from it. The trade rows still appear once "Queue
-              trades" opens the execution form, because that is where the
-              execution price per name is entered for ACB tracking — every
-              confirmation step, both Execute paths and all of the underlying
-              math are untouched. */}
-          <section className="panel animate-panel-in min-w-0">
-            <div className="panel-h flex-wrap gap-y-1.5 py-1.5">
-              <span className="t-mark bg-hub-portfolio" aria-hidden />
-              <span className="t">Rebalance to {PROFILE_LABELS[activeProfile]}</span>
-              <span className="m min-w-0 break-words">
-                {showRebalance ? "execute" : "summary"} · {rebalanceTrades.length} trade{rebalanceTrades.length === 1 ? "" : "s"} · {totalValueCadSummary > 0 ? fmtPct2(rebalanceGross / totalValueCadSummary) : "—"} turnover
-              </span>
-              <div className="ml-auto flex flex-wrap items-center gap-2">
-                {showRebalance && (
-                  <div className="seg">
-                    <button onClick={() => { if (rebalanceDetail) toggleRebalanceDetail(); }} className={rebalanceDetail ? "" : "on"}>Trades</button>
-                    <button onClick={() => { if (!rebalanceDetail) toggleRebalanceDetail(); }} className={rebalanceDetail ? "on" : ""}>Detail</button>
-                  </div>
-                )}
-                {showRebalance ? (
-                  <button onClick={() => { setShowRebalance(false); setRebalancePrices({}); }} className={BTN_SECONDARY}>Cancel</button>
-                ) : (
-                  <button onClick={() => setShowRebalance(true)} className={BTN_PRIMARY}>Queue trades</button>
-                )}
-              </div>
-            </div>
-            {/* Resting state: the size of the job, not the list of names. */}
-            {!showRebalance && (
-              rebalanceRows.length === 0 ? (
-                <div className="px-3.5 py-3 text-[12px] text-ink-3">No model targets to rebalance against.</div>
-              ) : rebalanceTrades.length === 0 ? (
-                <div className="px-3.5 py-3 text-[12px] text-ink-3">Every position is on target at previous close.</div>
-              ) : (
-                <div className="grid grid-cols-2 gap-x-5 gap-y-2.5 px-3.5 pb-3.5 pt-3 sm:grid-cols-4">
-                  {[
-                    { label: "Buys", value: `${rebalanceBuyCount}`, cls: "text-pos" },
-                    { label: "Sells", value: `${rebalanceSellCount}`, cls: "text-neg" },
-                    { label: "Turnover", value: totalValueCadSummary > 0 ? fmtPct2(rebalanceGross / totalValueCadSummary) : "—", cls: "text-ink" },
-                    { label: "On target", value: `${rebalanceRows.length - rebalanceTrades.length} of ${rebalanceRows.length}`, cls: "text-ink-2" },
-                  ].map((d) => (
-                    <span key={d.label} className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[11px] text-ink-3">{d.label}</span>
-                      <span className={`break-words font-mono text-[13px] font-medium ${d.cls}`}>{d.value}</span>
-                    </span>
-                  ))}
-                  <p className="col-span-full text-[11.5px] leading-[1.5] text-ink-3">
-                    Sized from <span className="text-ink-2">previous close</span> to match the trading desk. Queue the
-                    trades to review each name and enter execution prices. Per-name drift is in the Positions table above.
-                  </p>
-                </div>
-              )
-            )}
-            {showRebalance && (
-              <p className="border-b border-line-soft px-3.5 py-2 text-[11.5px] leading-[1.5] text-ink-3">
-                Target units are calculated from <span className="text-ink-2">previous close</span> prices to match the trading desk.
-                Enter the actual execution price for ACB tracking. Mutual funds are recorded as pending and settled when NAV is available.
-                Prices are shared across profiles.
-              </p>
-            )}
-            {showRebalance && (rebalanceVisible.length === 0 ? (
-              <div className="px-3.5 py-3 text-[12px] text-ink-3">
-                {rebalanceRows.length === 0 ? "No model targets to rebalance against." : "Every position is on target at previous close."}
-              </div>
-            ) : (
-              <div className="tbl-wrap min-w-0">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th className="pl-3.5">Symbol</th>
-                      <th>Action</th>
-                      <th className="n" title="Weight change, percentage points of the book">Δ Weight</th>
-                      <th className="n">Exec</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rebalanceVisible.map((r) => (
-                      <React.Fragment key={r.symbol}>
-                      <tr className="row-link">
-                        <td className="pl-3.5">
-                          <Link href={`/stock/${symbolToTicker(r.symbol).toLowerCase()}?from=positioning`} className="font-mono font-medium text-ink hover:text-accent">
-                            {displayTicker(r.symbol)}
-                          </Link>
-                          {r.isMF && <span className="ml-1.5 text-[11px] text-ink-3">fund</span>}
-                          {fundMissingMer(r.symbol) && (
-                            <Link
-                              href={`/stock/${symbolToTicker(r.symbol).toLowerCase()}?from=positioning`}
-                              title="No MER on file for this fund/ETF — click to add a manual override. Missing MERs are treated as 0% in the blended-fee calc, understating total fees."
-                              className="ml-1.5 inline-flex items-center gap-0.5 text-[11px] text-warn hover:underline"
-                            >
-                              <AppIcon name="warn" size={11} /> no MER
-                            </Link>
-                          )}
-                        </td>
-                        <td className={`text-[12px] font-medium ${r.action === "SELL" ? "text-neg" : r.action === "BUY" ? "text-pos" : "text-ink-3"}`}>
-                          {r.action === "SELL" ? "Sell" : r.action === "BUY" ? "Buy" : "—"}
-                        </td>
-                        <td className={`n ${r.action === "BUY" ? "text-pos" : r.action === "SELL" ? "text-neg" : "text-ink-3"}`}>
-                          {r.action === "HOLD" ? "—" : `${-r.pcDrift > 0 ? "+" : ""}${(-r.pcDrift * 100).toFixed(2)}pp`}
-                        </td>
-                        <td className="n text-ink-3">
-                          {r.isMF ? (
-                            <span className="text-[11px]">pending</span>
-                          ) : showRebalance && r.action !== "HOLD" ? (
-                            <input type="number" step="0.01" placeholder={r.pcPrice > 0 ? r.pcPrice.toFixed(2) : "Price"}
-                              value={rebalancePrices[r.symbol] || ""}
-                              onChange={(e) => setRebalancePrices((p) => ({ ...p, [r.symbol]: e.target.value }))}
-                              className={`${INPUT} w-[72px] text-right font-mono`} />
-                          ) : r.pcPrice > 0 ? r.pcPrice.toFixed(2) : "—"}
-                        </td>
-                      </tr>
-                      {/* Detail view keeps every figure it always showed, but
-                          as a labelled grid under the row instead of five more
-                          columns — the panel sits in a ~390px column, where
-                          ten columns could only scroll sideways. */}
-                      {rebalanceDetail && (
-                        <tr className="bg-surface-2">
-                          <td colSpan={5} className="!h-auto py-1.5 pl-3.5 pr-2.5">
-                            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11.5px] sm:grid-cols-3">
-                              {[
-                                { label: "Target", value: pct(r.modelPct), cls: "text-ink-2" },
-                                { label: "Current", value: pct(r.pcCurrentPct), cls: "text-ink-2", title: "Based on previous close" },
-                                {
-                                  label: "Drift",
-                                  value: `${r.pcDrift > 0 ? "+" : ""}${(r.pcDrift * 10000).toFixed(0)}bp`,
-                                  cls: r.pcDrift > 0 ? "text-pos" : r.pcDrift < 0 ? "text-neg" : "text-ink-3",
-                                },
-                                { label: "Prev close", value: r.pcPrice > 0 ? r.pcPrice.toFixed(2) : "—", cls: "text-ink-2" },
-                              ].map((d) => (
-                                <span key={d.label} className="min-w-0" title={d.title}>
-                                  <span className="block text-[11px] text-ink-3">{d.label}</span>
-                                  <span className={`block break-words font-mono ${d.cls}`}>{d.value}</span>
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                      </React.Fragment>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-            {showRebalance && (
-              <div className="flex min-h-[32px] flex-wrap items-center gap-2 border-t border-line-soft px-3.5 py-1.5 text-[11.5px] text-ink-3">
-                <button onClick={handleExecuteRebalance} className={BTN_PRIMARY}>
-                  Execute ({PROFILE_LABELS[activeProfile]})
-                </button>
-                {availableProfiles.length > 1 && (
-                  <button onClick={handleExecuteAllProfiles} className={BTN_SECONDARY}>Execute all profiles</button>
-                )}
-                {rebalanceHasMF && (
-                  <span className="min-w-0 break-words">Mutual fund trades are recorded as pending — settle tomorrow when NAV is available.</span>
-                )}
-                {!rebalanceDetail && rebalanceRows.length > rebalanceTrades.length && (
-                  <span className="ml-auto shrink-0">{rebalanceRows.length - rebalanceTrades.length} on target hidden</span>
-                )}
-              </div>
-            )}
-          </section>
+        </div>
 
-          {/* Recent trades: last settled transactions from the group's
+        <aside className="order-first flex min-w-0 flex-col gap-3.5 xl:order-none">
+      {/* ── Row 2 · one hairline strip (all CAD) ── */}
+      {/* Cash is deliberately NOT a cell here — the book never holds a
+          meaningful cash weight, and the sixth cell squeezed the others hard
+          enough to truncate the Gain figure mid-number. The cash balance is
+          still shown in full on its own row in the Positions table below. */}
+      <StatStrip
+        cols={2}
+        items={[
+          {
+            label: "Today",
+            value: todayReturn != null
+              ? <span className={todayReturn >= 0 ? "text-pos" : "text-neg"}>{fmtGainLoss(todayReturn)}</span>
+              : <span className="text-ink-faint">—</span>,
+          },
+          {
+            label: "Last rebalanced",
+            value: lastRebalancedLabel,
+          },
+          {
+            label: "Gain",
+            title: "Unrealized gain of the book's positions against their average cost (weights-only: no dollar figures).",
+            value: totalGainPct != null
+              ? <span className={totalGainPct >= 0 ? "text-pos" : "text-neg"}>{fmtGainLoss(totalGainPct)}</span>
+              : <span className="text-ink-faint">—</span>,
+          },
+          {
+            label: "Blended MER",
+            title: "Weighted-average management expense ratio across the current positions. Updates live as weights drift. Cash and direct equities contribute 0%. Funds without an MER on the Dashboard are excluded from the denominator — check the coverage % if the number looks low.",
+            value: (
+              <span className="block whitespace-normal break-words">
+                {blendedMerTile.blended != null ? `${blendedMerTile.blended.toFixed(2)}%` : <span className="text-ink-faint">—</span>}
+                {blendedMerTile.coveragePct < 99.5 && (
+                  <span className="ml-1.5 font-sans text-[11px] font-normal text-ink-3">{blendedMerTile.coveragePct.toFixed(0)}% covered</span>
+                )}
+              </span>
+            ),
+          },
+        ]}
+      />
+
+      {/* ── Row 3 · Allocation — donut + target/live/drift, full width, top of
+          the page so the current asset-class mix is the first thing read. ── */}
+      {allocationBreakdown && (
+        <AllocationPanel live={allocationBreakdown.live} target={allocationBreakdown.target} stacked />
+      )}
+
+          {!showRebalance && rebalancePanel}
+        </aside>
+      </div>
+
+      {showRebalance && rebalancePanel}
+
+      {/* Recent trades: last settled transactions from the group's
               persisted log. Read-only — we don't store per-trade share counts,
               so execution price is shown instead of "+N sh". */}
           {settledTransactions.length > 0 && (() => {
@@ -4254,8 +4264,7 @@ export function PimPortfolio({ groups }: Props) {
               </CollapsibleSection>
             );
           })()}
-        </div>
-      </div>
+
 
       {/* Settle pending mutual-fund trades — a full-width task panel (it was
           in the ~390px right stack, where seven columns could only scroll
