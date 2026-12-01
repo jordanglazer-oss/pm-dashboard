@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanName, routeForFile, routeFromText } from "@/app/lib/intake-route";
+import { classifySubject } from "@/app/lib/inbox-dispatch";
 import { NAMING } from "@/app/lib/intake-destinations";
 
 describe("drop box: where a file belongs, from its name", () => {
@@ -65,6 +66,7 @@ describe("the naming table shown on the drop box", () => {
   it("every example is placed by the real rules, in the place the table says", () => {
     for (const g of NAMING) {
       for (const r of g.rules) {
+        if (!r.example) continue; // an email, not a file
         const route = routeForFile(r.example);
         expect(route, `${r.example} was not placed`).not.toBeNull();
         if (expected[r.goesTo]) expect(route!.subject, r.example).toMatch(expected[r.goesTo]);
@@ -73,5 +75,20 @@ describe("the naming table shown on the drop box", () => {
         if (r.goesTo === "RBC Equate rankings") expect(route!.label).toBe("RBC Equate rankings");
       }
     }
+  });
+});
+
+describe("the email subjects shown in the same guide", () => {
+  it("every subject is one the email intake recognises", () => {
+    for (const g of NAMING) {
+      for (const r of g.rules) {
+        if (r.keepSubject) continue; // forwarded as it arrived: recognised by its sender, its footer or its attachments
+        expect(classifySubject(r.email), `${r.goesTo}: "${r.email}"`).not.toBe("unknown");
+      }
+    }
+  });
+  it("a row that cannot be dropped says so by having no file name", () => {
+    const emailOnly = NAMING.flatMap((g) => g.rules).filter((r) => !r.example).map((r) => r.goesTo);
+    expect(emailOnly).toEqual(["FactSet alerts", "News about a stock"]);
   });
 });

@@ -32,55 +32,64 @@ export const DESTINATIONS: { id: string; label: string; subject: string; needs?:
 ];
 
 /**
- * How to name a file so the drop box places it without asking. Shown on the
- * page, and every `example` is checked by a test against the real rules
+ * ONE guide for both ways in (Dec 2026): for each thing the dashboard takes,
+ * how to NAME the file to drop it on the page, and the SUBJECT to type to
+ * email it. Shown on the Inbox. Every `example` is checked by a test against
+ * the real file-name rules, and every `email` against the real subject rules
  * (tests/intake-route.test.ts), so this table cannot drift from them.
+ *
+ * `rule` / `example` absent = it cannot be dropped (it is an email, not a file).
+ * `keepSubject` = forward the email as it arrived, subject untouched.
  */
-export type NamingRule = { goesTo: string; rule: string; example: string };
+export type NamingRule = { goesTo: string; rule?: string; example?: string; email: string; keepSubject?: boolean; attach: string };
+const REPORT = "PDF or screenshot";
+const LIST = "Screenshot or PDF";
 export const NAMING: { group: string; note?: string; rules: NamingRule[] }[] = [
   {
     group: "Strategists and technicians",
-    note: "the words can be anywhere in the name",
+    note: "file name: the words can be anywhere",
     rules: [
-      { goesTo: "Sara Mahaffy · RBC Canadian Compass", rule: "includes Canadian Compass", example: "RBCCM_Canadian_Compass_11.27.26.pdf" },
-      { goesTo: "Lori Calvasina · RBC The Pulse of the Market", rule: "includes Pulse of the Market", example: "RBCCM_The_Pulse_of_the_Market_11.27.26.pdf" },
-      { goesTo: "Michael Cembalest · J.P. Morgan", rule: "includes Eye on the Market", example: "JPM - Eye on the Market.pdf" },
-      { goesTo: "Dubravko Lakos-Bujas · J.P. Morgan", rule: "includes JPM and US Equity Strategy", example: "JPM_US_Equity_Strategy_Outlook.pdf" },
-      { goesTo: "Robert Sluymer · RBC technical and PAG", rule: "includes Trend & Cycle, The Long View or Sluymer", example: "Trend & Cycle Roadmap Nov 25.pdf" },
-      { goesTo: "SIA equity action call", rule: "includes Asset Class Rank", example: "SIA Asset Class Rank.png" },
-      { goesTo: "Tom Lee daily note", rule: "starts with Lee, or keep Fundstrat's own name", example: "Lee 2026-12-01.pdf" },
-      { goesTo: "Mark Newton daily note", rule: "starts with Newton, or keep Fundstrat's own name", example: "Newton 2026-12-01.pdf" },
-      { goesTo: "RBC currency forecast", rule: "includes RBC and Currency", example: "RBC Currency Report Card.pdf" },
-      { goesTo: "Any other strategy report", rule: "starts with Strategy - then the firm (RBC, JPM or Other)", example: "Strategy - Other - BCA - 2027 Outlook.pdf" },
-      { goesTo: "Any other technical report", rule: "starts with Technical - then the firm", example: "Technical - JPM - Chart Book.pdf" },
+      { goesTo: "Sara Mahaffy · RBC Canadian Compass", rule: "includes Canadian Compass", example: "RBCCM_Canadian_Compass_11.27.26.pdf", email: "Strategy: RBC – Canadian Compass", attach: REPORT },
+      { goesTo: "Lori Calvasina · RBC The Pulse of the Market", rule: "includes Pulse of the Market", example: "RBCCM_The_Pulse_of_the_Market_11.27.26.pdf", email: "Strategy: RBC – The Pulse of the Market", attach: REPORT },
+      { goesTo: "Michael Cembalest · J.P. Morgan", rule: "includes Eye on the Market", example: "JPM - Eye on the Market.pdf", email: "Strategy: JPM – Eye on the Market", attach: REPORT },
+      { goesTo: "Dubravko Lakos-Bujas · J.P. Morgan", rule: "includes JPM and US Equity Strategy", example: "JPM_US_Equity_Strategy_Outlook.pdf", email: "Strategy: JPM – US Equity Strategy", attach: REPORT },
+      { goesTo: "Robert Sluymer · RBC technical and PAG", rule: "includes Trend & Cycle, The Long View or Sluymer", example: "Trend & Cycle Roadmap Nov 25.pdf", email: "Technical: RBC", attach: REPORT },
+      { goesTo: "SIA equity action call", rule: "includes Asset Class Rank", example: "SIA Asset Class Rank.png", email: "Strategy: Other – SIA – Equity Action Call", attach: "Screenshot of the rank table" },
+      { goesTo: "Tom Lee daily note", rule: "starts with Lee, or keep Fundstrat's own name", example: "Lee 2026-12-01.pdf", email: "Lee", attach: "The note's PDF, or its text in the email" },
+      { goesTo: "Mark Newton daily note", rule: "starts with Newton, or keep Fundstrat's own name", example: "Newton 2026-12-01.pdf", email: "Newton", attach: "The note's PDF, or its text in the email" },
+      { goesTo: "RBC currency forecast", rule: "includes RBC and Currency", example: "RBC Currency Report Card.pdf", email: "FX: RBC", attach: REPORT },
+      { goesTo: "Any other strategy report", rule: "starts with Strategy - then the firm (RBC, JPM or Other)", example: "Strategy - Other - BCA - 2027 Outlook.pdf", email: "Strategy: Other – Firm – Title", attach: REPORT },
+      { goesTo: "Any other technical report", rule: "starts with Technical - then the firm", example: "Technical - JPM - Chart Book.pdf", email: "Technical: JPM – Title", attach: REPORT },
     ],
   },
   {
     group: "Stocks and funds",
     rules: [
-      { goesTo: "RBC report on a stock", rule: "TICKER_RBC", example: "AVGO_RBC.pdf" },
-      { goesTo: "J.P. Morgan report on a stock", rule: "TICKER_JPM", example: "AVGO_JPM.pdf" },
-      { goesTo: "Morningstar report on a stock or fund", rule: "TICKER_MORN, or CODE - Morningstar", example: "FID5982 - Morningstar.pdf" },
-      { goesTo: "SIA rankings", rule: "keep SIA's own file name, or start with SIA", example: "SIAChartsTableExport-15.csv" },
-      { goesTo: "MarketEdge", rule: "keep the ChartScout file name", example: "ChartScout Likes-7.csv" },
-      { goesTo: "RBC Equate rankings", rule: "keep RBC's own file name", example: "RBC EQUATE Model Ranks - Canada All Cap - 20261127.xlsx" },
+      { goesTo: "RBC report on a stock", rule: "TICKER_RBC", example: "AVGO_RBC.pdf", email: "Analyst Report: AVGO", attach: "PDF named as in the example" },
+      { goesTo: "J.P. Morgan report on a stock", rule: "TICKER_JPM", example: "AVGO_JPM.pdf", email: "Analyst Report: AVGO", attach: "PDF named as in the example" },
+      { goesTo: "Morningstar report on a stock or fund", rule: "TICKER_MORN, or CODE - Morningstar", example: "FID5982 - Morningstar.pdf", email: "Analyst Report: FID5982", attach: "PDF named as in the example" },
+      { goesTo: "SIA rankings", rule: "keep SIA's own file name, or start with SIA", example: "SIAChartsTableExport-15.csv", email: "SIA", attach: "The SIA CSV exports" },
+      { goesTo: "MarketEdge", rule: "keep the ChartScout file name", example: "ChartScout Likes-7.csv", email: "MarketEdge", attach: "The ChartScout Likes CSV" },
+      { goesTo: "RBC Equate rankings", rule: "keep RBC's own file name", example: "RBC EQUATE Model Ranks - Canada All Cap - 20261127.xlsx", email: "RBC's weekly email", keepSubject: true, attach: "Its spreadsheets, as sent" },
+      { goesTo: "FactSet alerts", email: "The alert email", keepSubject: true, attach: "Nothing: forward it unchanged" },
+      { goesTo: "News about a stock", email: "News: AVGO then the headline", attach: "Nothing: paste the text; ticker in CAPITALS" },
     ],
   },
   {
     group: "Research lists",
-    note: "the name must START with these words",
+    note: "file name: must START with these words",
     rules: [
-      { goesTo: "Fundstrat Large-Cap Top Ideas", rule: "Fundstrat Top", example: "Fundstrat Top.png" },
-      { goesTo: "Fundstrat Large-Cap Bottom Ideas", rule: "Fundstrat Bottom", example: "Fundstrat Bottom.png" },
-      { goesTo: "Fundstrat SMID Top Ideas", rule: "Fundstrat SMID Top", example: "Fundstrat SMID Top.png" },
-      { goesTo: "Fundstrat SMID Bottom Ideas", rule: "Fundstrat SMID Bottom", example: "Fundstrat SMID Bottom.png" },
-      { goesTo: "RBC Canadian Focus List", rule: "RBC Canadian", example: "RBC Canadian Dec.png" },
-      { goesTo: "RBC US Focus List", rule: "RBC US", example: "RBC US Dec.png" },
-      { goesTo: "RBC Canadian Small Cap Conviction List", rule: "RBC Small Cap", example: "RBC Small Cap Dec.pdf" },
-      { goesTo: "RBCCM Canadian FEW Portfolio", rule: "RBCCM FEW", example: "RBCCM FEW.png" },
-      { goesTo: "J.P. Morgan US Analyst Focus List", rule: "JPM Focus", example: "JPM Focus.png" },
-      { goesTo: "Veritas V-List", rule: "V-List", example: "V-List Dec.pdf" },
-      { goesTo: "Seeking Alpha: Alpha Picks", rule: "Alpha Picks", example: "Alpha Picks.png" },
+      { goesTo: "Fundstrat Large-Cap Top Ideas", rule: "Fundstrat Top", example: "Fundstrat Top.png", email: "Fundstrat Top", attach: LIST },
+      { goesTo: "Fundstrat Large-Cap Bottom Ideas", rule: "Fundstrat Bottom", example: "Fundstrat Bottom.png", email: "Fundstrat Bottom", attach: LIST },
+      { goesTo: "Fundstrat SMID Top Ideas", rule: "Fundstrat SMID Top", example: "Fundstrat SMID Top.png", email: "Fundstrat SMID Top", attach: LIST },
+      { goesTo: "Fundstrat SMID Bottom Ideas", rule: "Fundstrat SMID Bottom", example: "Fundstrat SMID Bottom.png", email: "Fundstrat SMID Bottom", attach: LIST },
+      { goesTo: "RBC Canadian Focus List", rule: "RBC Canadian", example: "RBC Canadian Dec.png", email: "RBC Canadian", attach: LIST },
+      { goesTo: "RBC US Focus List", rule: "RBC US", example: "RBC US Dec.png", email: "RBC US", attach: LIST },
+      { goesTo: "RBC Canadian Small Cap Conviction List", rule: "RBC Small Cap", example: "RBC Small Cap Dec.pdf", email: "RBC Small Cap", attach: LIST },
+      { goesTo: "RBCCM Canadian FEW Portfolio", rule: "RBCCM FEW", example: "RBCCM FEW.png", email: "RBCCM FEW", attach: LIST },
+      { goesTo: "J.P. Morgan US Analyst Focus List", rule: "JPM Focus", example: "JPM Focus.png", email: "JPM Focus", attach: LIST },
+      { goesTo: "Veritas V-List", rule: "V-List", example: "V-List Dec.pdf", email: "V-List", attach: LIST },
+      { goesTo: "Seeking Alpha: Alpha Picks", rule: "Alpha Picks", example: "Alpha Picks.png", email: "Alpha Picks", attach: LIST },
     ],
   },
 ];

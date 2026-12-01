@@ -1,7 +1,11 @@
 "use client";
 
 /**
- * The drop box (Dec 2026): drag any files onto it, or click to choose. Each
+ * The one place a file comes in (Dec 2026): the drop box, and under it ONE
+ * guide for both ways in — how to name a file to drop it, and the subject to
+ * type to email it (NAMING in intake-destinations.ts, checked by tests).
+ *
+ * The drop box: drag any files onto it, or click to choose. Each
  * file is placed by its NAME and filed through the same intake as an email
  * (POST /api/intake/drop). A file whose name does not say where it belongs is
  * never guessed: the row asks where it goes.
@@ -15,8 +19,11 @@ import React, { useCallback, useRef, useState } from "react";
 import { put } from "@vercel/blob/client";
 import { DESTINATIONS, NAMING } from "@/app/lib/intake-destinations";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
+import { Explain } from "@/app/components/Explain";
 
 const MAX_BYTES = 30 * 1024 * 1024;
+const INBOX_ADDRESS = "dfwreports123@gmail.com";
+const CHIP = "inline-block break-words rounded-control border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[12.5px] text-ink";
 const BTN = "inline-flex h-8 items-center rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover disabled:opacity-50";
 const BTN_P = "inline-flex h-8 items-center rounded-control border border-accent bg-accent px-3 text-[13px] font-semibold !text-white hover:opacity-90 disabled:opacity-50";
 const FIELD = "h-8 rounded-control border border-line bg-surface px-2 text-[13px] text-ink";
@@ -102,7 +109,7 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
     <section className="panel">
       <div className="panel-h">
         <span className="t">Add files</span>
-        <span className="m">placed by file name</span>
+        <span className="m">drop them here, or send them by email</span>
       </div>
       <div className="px-3.5 py-3">
         <div
@@ -122,15 +129,22 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
         </div>
         <input ref={input} type="file" multiple className="hidden" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.tsv,.xlsx,.xls,application/pdf,image/*,text/csv" onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
 
-        <div className="mt-3">
+        <div className="mt-4">
           <button type="button" onClick={toggleNames} aria-expanded={namesOpen} className="text-[13.5px] font-semibold text-accent underline">
-            {namesOpen ? "Hide the file names" : "How to name a file so it goes to the right place"}
+            {namesOpen ? "Hide the guide" : "How to name a file or send it by email"}
           </button>
           {namesOpen && (
             <div className="mt-2 flex flex-col gap-4">
-              <p className="text-[13.5px] text-ink-2">
-                Name the file as shown and it is filed with no questions. Capitals do not matter, and a date or anything else after the words is fine. A file with any other name is not guessed: the box asks where it goes.
-              </p>
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="rounded-card border border-line-soft bg-surface-2 px-4 py-3">
+                  <div className="text-[12.5px] font-semibold uppercase tracking-[0.1em] text-accent">To drop a file here</div>
+                  <p className="mt-1 text-[13.5px] text-ink-2">Name it as shown under &ldquo;File name&rdquo;, then drop it in the box above. Capitals do not matter, and a date after the words is fine. A file with any other name is not guessed: the box asks where it goes.</p>
+                </div>
+                <div className="rounded-card border border-line-soft bg-surface-2 px-4 py-3">
+                  <div className="text-[12.5px] font-semibold uppercase tracking-[0.1em] text-accent">To send it by email</div>
+                  <p className="mt-1 text-[13.5px] text-ink-2">Email <span className="font-semibold text-ink">{INBOX_ADDRESS}</span> from any account with the subject shown under &ldquo;Email subject&rdquo;. A leading &ldquo;FW:&rdquo; or &ldquo;RE:&rdquo; is ignored. It shows under Recent ingestion events within about 5 minutes.</p>
+                </div>
+              </div>
               {NAMING.map((g) => (
                 <div key={g.group}>
                   <div className="mb-1 flex flex-wrap items-baseline gap-x-3">
@@ -138,20 +152,31 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
                     {g.note && <span className="text-[12.5px] text-ink-3">{g.note}</span>}
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[720px] border-collapse text-[13px]">
+                    <table className="w-full min-w-[760px] border-collapse text-[13px]">
                       <thead>
                         <tr className="text-left text-[11.5px] uppercase tracking-wide text-ink-3">
-                          <th className="w-[32%] border-b border-line py-1.5 pr-4 font-semibold">Goes to</th>
-                          <th className="w-[34%] border-b border-line py-1.5 pr-4 font-semibold">File name</th>
-                          <th className="border-b border-line py-1.5 font-semibold">Example</th>
+                          <th className="w-[24%] border-b border-line py-1.5 pr-4 font-semibold">Goes to</th>
+                          <th className="w-[32%] border-b border-line py-1.5 pr-4 font-semibold">File name (to drop it)</th>
+                          <th className="w-[24%] border-b border-line py-1.5 pr-4 font-semibold">Email subject</th>
+                          <th className="border-b border-line py-1.5 font-semibold">Attach</th>
                         </tr>
                       </thead>
                       <tbody>
                         {g.rules.map((r) => (
                           <tr key={r.goesTo} className="align-top">
                             <td className="border-b border-line-soft py-1.5 pr-4 font-medium text-ink">{r.goesTo}</td>
-                            <td className="border-b border-line-soft py-1.5 pr-4 text-ink-2">{r.rule}</td>
-                            <td className="border-b border-line-soft py-1.5"><span className="break-all rounded-control border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[12.5px] text-ink">{r.example}</span></td>
+                            <td className="border-b border-line-soft py-1.5 pr-4 text-ink-2">
+                              {r.example ? (
+                                <>
+                                  {r.rule}
+                                  <div className="mt-0.5"><span className={CHIP}>{r.example}</span></div>
+                                </>
+                              ) : (
+                                <span className="text-ink-3">Email only</span>
+                              )}
+                            </td>
+                            <td className="border-b border-line-soft py-1.5 pr-4">{r.keepSubject ? <span className="text-ink-2">Forward {r.email.charAt(0).toLowerCase() + r.email.slice(1)} unchanged</span> : <span className={CHIP}>{r.email}</span>}</td>
+                            <td className="border-b border-line-soft py-1.5 text-ink-2">{r.attach}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -159,6 +184,12 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
                   </div>
                 </div>
               ))}
+              <Explain prefKey="explain.inbox.intake" label="Details and limits">
+                <p>A dropped file can be up to 30 MB; an emailed attachment about 15 MB. One email can carry several files.</p>
+                <p className="mt-1">A report subject has three parts: the type (<span className="font-mono">Strategy:</span>, <span className="font-mono">Technical:</span> or <span className="font-mono">FX:</span>), the firm (<span className="font-mono">RBC</span>, <span className="font-mono">JPM</span> or <span className="font-mono">Other</span>) and a title. The first page of the report is read for the author, so <span className="font-mono">Strategy: RBC</span> on its own is enough.</p>
+                <p className="mt-1">A Fundstrat daily note keeps its own file name (FND and a long code): its first page says whether it is Newton&rsquo;s or Lee&rsquo;s. The two Fundstrat core lists update themselves from Tom Lee&rsquo;s note; to correct one by hand, use <span className="font-mono">Fundstrat Large-Cap Core</span> or <span className="font-mono">Fundstrat SMID Core</span>.</p>
+                <p className="mt-1">RBC, J.P. Morgan and Morningstar reports on a stock or fund must be the PDF. No longer filed: Boosted.ai files, and the RBC Equate PDF sent as &ldquo;Equate CAD&rdquo; or &ldquo;Equate USD&rdquo;.</p>
+              </Explain>
             </div>
           )}
         </div>

@@ -28,7 +28,6 @@ const FACTSET_COLS: { kind: string; head: string; title: string }[] = [
 ];
 import Link from "next/link";
 import { PageHeading } from "@/app/components/PageHeading";
-import { EmailGuide } from "@/app/components/inbox/EmailGuide";
 import { DropBox } from "@/app/components/intake/DropBox";
 
 type Status = {
@@ -1060,8 +1059,6 @@ export default function InboxPage() {
         ))}
       </section>
 
-      {/* ── How to send by email ── the one way anything reaches the dashboard. */}
-      <EmailGuide />
     </div>
   );
 }
