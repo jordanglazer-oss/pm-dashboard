@@ -18,7 +18,7 @@
  */
 
 import { StrategyReportUpload } from "@/app/components/intake/ReportUpload";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { ReportKind, StrategistReport } from "@/app/lib/strategist-reports";
 import type { FundstratView, StrategistView } from "@/app/api/fundstrat-view/route";
 import {
@@ -36,7 +36,6 @@ import {
   type StanceOverrides,
   type StrategistSource,
 } from "@/app/lib/strategist-sources";
-import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { useStocks } from "@/app/lib/StockContext";
 import { Explain } from "@/app/components/Explain";
 import { useGet } from "@/app/components/redesign/data";
@@ -204,8 +203,45 @@ function ReportList({ reports, overrides, showFirm }: { reports: StrategistRepor
   );
 }
 
+/**
+ * The detail of one source, in a window over the page: it scrolls inside
+ * itself, the page behind stays where it was. Closes on Close, Escape or a
+ * click outside (the same pattern as the Snapshot's "Why" pop-up).
+ */
+function DetailWindow({ title, sub, tag, onClose, children }: { title: string; sub: string; tag?: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    // The page behind does not scroll while the window is open.
+    const was = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = was;
+    };
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label={`${title}: the detail`}>
+      <div className="flex max-h-[88vh] w-full max-w-[980px] flex-col overflow-hidden rounded-[12px] bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b border-line-soft px-5 py-3.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="text-[19px] font-bold leading-tight tracking-tight text-ink">{title}</span>
+              {tag}
+            </div>
+            <div className="text-[13.5px] text-ink-3">{sub}</div>
+          </div>
+          <button type="button" onClick={onClose} className="inline-flex h-8 shrink-0 items-center rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover" aria-label="Close">Close</button>
+        </div>
+        <div className="flex flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 function SourceCard({ source, reports, view, overrides, onSaved }: { source: StrategistSource; reports: StrategistReport[]; view: StrategistView | null; overrides: StanceOverrides; onSaved: (o: StanceOverrides) => void }) {
-  const [open, toggle] = usePersistedOpen(`strategists.card.${source.id}`, false);
+  // The detail opens in a window over the page (a modal: not saved between visits).
+  const [open, setOpen] = useState(false);
   const emailed = reports.filter((r) => r.source !== "note");
   const notes = reports.length - emailed.length;
   const fs = source.fundstrat && view ? view : null;
@@ -251,12 +287,20 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
       )}
 
       {(has || earlier.length > 0 || notes > 0) && (
-        <button type="button" onClick={toggle} aria-expanded={open} className={`self-start pt-1 ${LINK}`}>
-          {open ? "Hide the detail" : `Show the detail${latest?.summary?.charts?.length ? `, ${latest.summary.charts.length} key ${latest.summary.charts.length === 1 ? "chart" : "charts"}` : ""}${earlier.length ? ` and ${earlier.length} earlier ${earlier.length === 1 ? "report" : "reports"}` : ""}`}
+        <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className={`self-start pt-1 ${LINK}`}>
+          {`Show the detail${latest?.summary?.charts?.length ? `, ${latest.summary.charts.length} key ${latest.summary.charts.length === 1 ? "chart" : "charts"}` : ""}${earlier.length ? ` and ${earlier.length} earlier ${earlier.length === 1 ? "report" : "reports"}` : ""}`}
         </button>
       )}
       {open && (
-        <div className="flex flex-col gap-3 border-t border-line-soft pt-3">
+        <DetailWindow title={source.name} sub={`${source.firm}${date ? ` · ${fmtAsOf(date)}` : ""}`} tag={has ? <StanceTag stance={st.stance} byHand={st.byHand} /> : null} onClose={() => setOpen(false)}>
+          {has && (
+            <div className="text-[15px] leading-snug text-ink-2">
+              <span className="text-ink-3">In their words: </span>
+              <span className="font-semibold capitalize text-ink">{stanceText || "no stance stated"}</span>
+              {headline ? <span> — {headline}</span> : null}
+              {latest && <div className="mt-0.5 text-[13.5px] text-ink-3">{latest.title}</div>}
+            </div>
+          )}
           {fs && (
             <div className="flex flex-col gap-2 rounded-control bg-surface-2 px-4 py-3.5">
               <Bullets items={fs.bullets} />
@@ -272,7 +316,7 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
               <ReportList reports={earlier} overrides={overrides} />
             </div>
           )}
-        </div>
+        </DetailWindow>
       )}
       {notes > 0 && <div className="text-[13px] text-ink-3">{notes} daily {notes === 1 ? "note" : "notes"} in the one-year archive</div>}
     </section>
