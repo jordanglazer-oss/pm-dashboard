@@ -53,27 +53,32 @@ const changeTone = (v: number | null) => (v == null || v === 0 ? "text-ink-2" : 
 
 function MarketLine({ items, asOf, loading }: { items: MarketLineItem[] | null; asOf: string | null; loading: boolean }) {
   return (
-    <Card pad={false}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 pt-3.5">
-        <span className="text-[13px] font-semibold uppercase tracking-wide text-ink-3">Markets</span>
+    <section className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
+        <span className="text-[12.5px] font-semibold uppercase tracking-[0.14em] text-accent">Markets</span>
         <span className="text-[13px] text-ink-3">{asOf ? `as of ${fmtQuoteTime(asOf)}` : loading ? "loading" : "no quotes"}</span>
       </div>
       {!items ? (
-        <div className="px-5 py-3.5">{loading ? <Loading what="Loading markets" /> : <Empty>Market quotes are not available right now.</Empty>}</div>
+        <Card>{loading ? <Loading what="Loading markets" /> : <Empty>Market quotes are not available right now.</Empty>}</Card>
       ) : (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-3 px-5 pb-4 pt-2.5 sm:grid-cols-4 xl:grid-cols-8">
+        // One tile per market: four across, two rows, so no figure is squeezed.
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {items.map((i) => (
-            <div key={i.key} title={i.pending ? `Source pending: ${i.pending}` : i.asOf ? `Quote from ${fmtQuoteTime(i.asOf)}` : "No quote returned"}>
-              <div className="text-[12.5px] text-ink-3">{i.label}</div>
-              <div className={`text-[19px] font-bold leading-tight tabular-nums ${i.value == null ? "text-ink-3" : "text-ink"}`}>{fmtLineValue(i)}</div>
-              <div className={`text-[13.5px] font-semibold tabular-nums ${changeTone(i.change)}`}>{i.value == null ? (i.pending ? "" : "no quote") : fmtLineChange(i) || "no change on file"}</div>
+            <div key={i.key} className="flex min-w-0 flex-col gap-0.5 rounded-card border border-line bg-surface px-4 py-3" title={i.pending ? `Source pending: ${i.pending}` : i.asOf ? `Quote from ${fmtQuoteTime(i.asOf)}` : "No quote returned"}>
+              <div className="truncate text-[12.5px] font-semibold uppercase tracking-[0.08em] text-ink-3">{i.label}</div>
+              {i.value == null ? (
+                <div className="text-[15px] font-semibold leading-[34px] text-ink-3">{i.pending ? "source pending" : "no quote"}</div>
+              ) : (
+                <div className="figure text-[26px] leading-[34px] tabular-nums">{fmtLineValue(i)}</div>
+              )}
+              <div className={`text-[14px] font-semibold tabular-nums ${changeTone(i.change)}`}>{i.value == null ? "" : fmtLineChange(i) || "no change on file"}</div>
               {/* A market that closed on another day says so (Europe, Japan). */}
               {i.asOf && asOf && i.asOf.slice(0, 10) !== asOf.slice(0, 10) ? <div className="text-[11.5px] text-ink-3">{fmtQuoteTime(i.asOf)}</div> : null}
             </div>
           ))}
         </div>
       )}
-    </Card>
+    </section>
   );
 }
 

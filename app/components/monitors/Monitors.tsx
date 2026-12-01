@@ -18,7 +18,7 @@ import HedgingDashboard from "@/app/components/HedgingDashboard";
 import type { StrategistReport } from "@/app/lib/strategist-reports";
 import { useFacts, useGet, usePrices } from "@/app/components/redesign/data";
 import { FactCard, StaleBanner } from "@/app/components/redesign/Market";
-import { Bullets, Card, Empty, fmtAsOf, fmtNum, Loading, Page, Table, TD } from "@/app/components/redesign/ui";
+import { Bullets, Card, Empty, fmtAsOf, fmtNum, Loading, Page } from "@/app/components/redesign/ui";
 
 type Tab = "hedging" | "sentiment" | "currency";
 const TABS: { id: Tab; label: string }[] = [
@@ -86,18 +86,25 @@ export function Currency({ onStrategists = false }: { onStrategists?: boolean })
             />
           </div>
         ) : (
-          <Table head={[{ label: "Pair" }, { label: "View" }, { label: "Forecast" }, { label: "Horizon" }, { label: "Source" }, { label: "Report date" }]} minWidth={820}>
+          // One compact block per view: the pair and the view, the forecast under it, then who said it and when. Nothing scrolls sideways.
+          <div className="flex flex-col">
             {views.map((v, i) => (
-              <tr key={`${v.r.id}-${i}`}>
-                <td className={`${TD} whitespace-nowrap font-bold`}>{v.pair}</td>
-                <td className={`${TD} max-w-[300px] text-[14.5px]`}>{v.view || "—"}</td>
-                <td className={`${TD} whitespace-nowrap`}>{v.forecast ?? "—"}</td>
-                <td className={`${TD} whitespace-nowrap text-ink-2`}>{v.horizon ?? "—"}</td>
-                <td className={`${TD} whitespace-nowrap`}>{firmLabel(v.r)}{v.r.author ? <span className="text-ink-3"> · {v.r.author}</span> : null}</td>
-                <td className={`${TD} whitespace-nowrap text-ink-2`}>{fmtAsOf(v.r.date)}</td>
-              </tr>
+              <div key={`${v.r.id}-${i}`} className="grid gap-x-5 gap-y-0.5 border-b border-line-soft px-5 py-3 last:border-b-0 sm:grid-cols-[170px_minmax(0,1fr)]">
+                <div className="text-[15px] font-bold text-ink">{v.pair}</div>
+                <div className="min-w-0">
+                  <div className="text-[15px] leading-snug text-ink">{v.view || "No view stated"}</div>
+                  {(v.forecast || v.horizon) && (
+                    <div className="mt-0.5 text-[14px] tabular-nums text-ink-2">
+                      {v.forecast ? <span className="font-semibold text-ink">{v.forecast}</span> : null}
+                      {v.forecast && v.horizon ? " · " : ""}
+                      {v.horizon ?? ""}
+                    </div>
+                  )}
+                  <div className="mt-0.5 text-[13px] text-ink-3">{firmLabel(v.r)}{v.r.author ? ` · ${v.r.author}` : ""} · {fmtAsOf(v.r.date)}</div>
+                </div>
+              </div>
             ))}
-          </Table>
+          </div>
         )}
       </Card>
 
