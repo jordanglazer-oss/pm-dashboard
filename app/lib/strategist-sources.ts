@@ -52,7 +52,7 @@ export const STRATEGIST_SOURCES: StrategistSource[] = [
   { id: "calvasina", name: "Lori Calvasina", firm: "RBC Capital Markets · The Pulse of the Market", group: "strategists", region: "us", match: { firm: "RBC", author: "calvasina", title: "pulse of the market|calvasina" }, subject: "Strategy: RBC – The Pulse of the Market" },
   { id: "mahaffy", name: "Sara Mahaffy", firm: "RBC Capital Markets · Canadian Compass", group: "strategists", region: "canada", match: { firm: "RBC", author: "mahaffy", title: "canadian compass|mahaffy" }, subject: "Strategy: RBC – Canadian Compass" },
   { id: "timmer", name: "Jurrien Timmer", firm: "Fidelity", group: "strategists", region: "us", match: { author: "timmer", title: "timmer" }, pending: "no feed yet", subject: "Strategy: Other – Fidelity – Timmer" },
-  { id: "sia-action", name: "SIA equity action call", firm: "SIA Charts", group: "strategists", region: "us", match: { title: "SIA.*equity action" }, pending: "no report on file yet", subject: "Strategy: Other – SIA – Equity Action Call" },
+  { id: "sia-action", name: "SIA equity action call", firm: "SIA Charts", group: "strategists", region: "us", match: { title: "SIA.*equity action|equity action call|asset class rank" }, pending: "no report on file yet", subject: "Strategy: Other – SIA – Equity Action Call" },
   { id: "rbc-fx", name: "RBC FX forecast", firm: "RBC · Currency Outlook", group: "strategists", region: "canada", match: { firm: "RBC", kind: "fx" }, subject: "FX: RBC – …" },
   // ── Technicals ──
   { id: "newton", name: "Mark Newton", firm: "Fundstrat", group: "technicals", region: "us", match: { firm: "Fundstrat", author: "newton" }, fundstrat: "newton", subject: "Newton (forward the daily note)" },

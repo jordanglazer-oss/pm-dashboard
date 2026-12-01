@@ -26,7 +26,7 @@ const Subject = ({ children }: { children: React.ReactNode }) => <span className
 function strategistLine(s: StrategistSource): Line {
   // The two Fundstrat dailies are forwarded as they arrive; every other source is a report with a typed subject.
   if (s.fundstrat) return { what: s.name, who: s.firm, subject: s.fundstrat === "lee" ? "Lee" : "Newton", attach: "The daily note: the PDF, or its text pasted into the email" };
-  return { what: s.name, who: s.firm, subject: s.subject ?? "", attach: "The report PDF, or its text pasted into the email" };
+  return { what: s.name, who: s.firm, subject: s.subject ?? "", attach: s.id === "sia-action" ? "A screenshot of the Asset Class Rank table" : "The report PDF or a screenshot, or its text pasted into the email" };
 }
 
 const STOCK_LINES: Line[] = [
@@ -90,7 +90,7 @@ function Group({ title, note, lines, first = "Sending" }: { title: string; note?
 export function EmailGuide() {
   const [open, toggle] = usePersistedOpen("inbox.emailGuide", true);
   const byGroup = (g: StrategistSource["group"]) => STRATEGIST_SOURCES.filter((s) => s.group === g).map(strategistLine);
-  const other: Line = { what: "Anyone else", who: "A firm not listed above", subject: "Strategy: Other – Firm name – Title", attach: "The report PDF, or its text pasted into the email" };
+  const other: Line = { what: "Anyone else", who: "A firm not listed above", subject: "Strategy: Other – Firm name – Title", attach: "The report PDF or a screenshot, or its text pasted into the email" };
   return (
     <section className="panel">
       <div className={`panel-h ${open ? "" : "!border-b-0"}`}>
@@ -108,6 +108,7 @@ export function EmailGuide() {
             <li>Email <span className="font-semibold">{INBOX_ADDRESS}</span> from any account.</li>
             <li>Type the subject line shown for that item below. Forwarding is fine: a leading “FW:” or “RE:” is ignored.</li>
             <li>Attach the file shown. It appears under Recent ingestion events within about 5 minutes.</li>
+            <li>At a computer, you can skip the email: drop the file on &ldquo;Add files&rdquo; at the top of this page.</li>
           </ol>
 
           <Group title={GROUP_LABEL.strategists} note="one subject line each; filed on the Strategists page" lines={[...byGroup("strategists"), other]} first="Strategist" />

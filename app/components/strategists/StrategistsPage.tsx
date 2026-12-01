@@ -19,7 +19,7 @@
 
 import { StrategyReportUpload } from "@/app/components/intake/ReportUpload";
 import React, { useEffect, useMemo, useState } from "react";
-import type { ReportKind, StrategistReport } from "@/app/lib/strategist-reports";
+import type { ReportKind, ReportRank, StrategistReport } from "@/app/lib/strategist-reports";
 import type { FundstratView, StrategistView } from "@/app/api/fundstrat-view/route";
 import {
   GROUP_LABEL,
@@ -47,6 +47,40 @@ const STANCES: Stance[] = ["Positive", "Neutral", "Negative"];
 
 const firmLabel = (r: StrategistReport) => (r.firm === "Other" ? r.firmName || "Other" : r.firm === "JPM" ? "J.P. Morgan" : r.firm);
 const LINK = "text-[14px] font-semibold text-accent underline";
+
+const ORDINAL = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+
+/** A ranked list as the report prints it (SIA's Asset Class Rank): place, name, and the move in rank. */
+function RankTable({ ranks, title, date }: { ranks: ReportRank[]; title?: string; date?: string }) {
+  return (
+    <div className="w-full max-w-[460px]">
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <span className="text-[14px] font-bold text-ink">{title || "Ranking"}</span>
+        {date && <span className="text-[13px] text-ink-3">{fmtAsOf(date)}</span>}
+      </div>
+      <table className="w-full border-collapse text-[14.5px]">
+        <thead>
+          <tr className="bg-ink text-[11.5px] uppercase tracking-wide">
+            <th className="px-3 py-1.5 text-left font-semibold"><span className="text-white">Rank</span></th>
+            <th className="px-3 py-1.5 text-left font-semibold"><span className="text-white">Asset class</span></th>
+            <th className="px-3 py-1.5 text-right font-semibold"><span className="text-white">Change</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {ranks.map((r) => (
+            <tr key={r.rank} className="border-b border-line-soft">
+              <td className="px-3 py-1.5 font-bold tabular-nums text-ink">{ORDINAL(r.rank)}</td>
+              <td className="px-3 py-1.5 font-semibold text-ink">{r.name}</td>
+              <td className="px-3 py-1.5 text-right tabular-nums">
+                {r.change ? <span className={r.change > 0 ? "font-semibold text-pos" : "font-semibold text-neg"}>{r.change > 0 ? `+${r.change} ▲` : `${r.change} ▼`}</span> : <span className="text-ink-3">no change</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function StanceTag({ stance, byHand }: { stance: Stance | null; byHand: boolean }) {
   return (
@@ -136,6 +170,7 @@ function FullSummary({ r }: { r: StrategistReport }) {
           {!pdf && <p className="mt-1 text-[13px] text-ink-3">The report file was not kept, so the pages cannot be shown here.</p>}
         </div>
       )}
+      {s?.ranks?.length ? <RankTable ranks={s.ranks} title={s.ranksTitle} date={r.date} /> : null}
       {r.readPages && r.pages && r.readPages < r.pages ? <p className="text-[13px] text-ink-3">Charts read on pages 1 to {r.readPages} of {r.pages}; the remaining pages were read as text.</p> : null}
       {s?.full.length ? (
         s.full.map((sec, i) => (
@@ -167,9 +202,13 @@ function FullSummary({ r }: { r: StrategistReport }) {
         ) : text?.id === r.id ? (
           <Empty>The original text is not available.</Empty>
         ) : (
-          <button type="button" onClick={loadText} className={LINK}>
-            Show the original report text ({r.chars.toLocaleString()} characters)
-          </button>
+          r.chars > 0 ? (
+            <button type="button" onClick={loadText} className={LINK}>
+              Show the original report text ({r.chars.toLocaleString()} characters)
+            </button>
+          ) : (
+            <Empty>{r.source === "image" ? "Filed from a picture: there is no text to show." : "No original text on file."}</Empty>
+          )
         )}
       </div>
     </div>
@@ -256,6 +295,8 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
   const change = fs ? null : latest?.summary?.changeVsPrior;
   const bullets = fs ? fs.bullets : (latest?.summary?.bullets ?? []);
   const date = fs ? fs.date : latest?.date;
+  // A report that is itself a ranked list (SIA's Asset Class Rank) is shown as that list.
+  const ranks = fs ? null : latest?.summary?.ranks;
   const earlier = fs ? emailed : emailed.slice(1);
 
   return (
@@ -276,7 +317,13 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
           </div>
           {!fs && latest?.summary?.viewBasis ? <div className="text-[13.5px] text-ink-3">Based on: &ldquo;{latest.summary.viewBasis}&rdquo;</div> : null}
           {latest && <div className="text-[13.5px] text-ink-3">{latest.title}</div>}
-          {bullets.length ? <Bullets items={bullets.slice(0, 4)} className="mt-1" /> : <Empty>{latest?.summaryError ? `No summary: ${latest.summaryError}` : "No summary on file."}</Empty>}
+          {ranks?.length ? (
+            <RankTable ranks={ranks} title={latest?.summary?.ranksTitle} />
+          ) : bullets.length ? (
+            <Bullets items={bullets.slice(0, 4)} className="mt-1" />
+          ) : (
+            <Empty>{latest?.summaryError ? `No summary: ${latest.summaryError}` : "No summary on file."}</Empty>
+          )}
           {change ? <p className="text-[14.5px] text-ink-2"><span className="font-semibold text-ink">Change from the prior report: </span>{change}</p> : null}
         </>
       ) : (
