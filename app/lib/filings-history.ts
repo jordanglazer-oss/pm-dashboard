@@ -213,7 +213,18 @@ export function buildFilingsDetail(c: Concepts, prices: MonthPrice[], splits: Sp
     // Diluted shares: as reported for the latest period ending this day (shortest period = the quarter), else net income ÷ EPS.
     let shares: QuarterDetail["shares"] = null;
     const sh = P.shares.flat().filter((p) => p.end === end).sort((a, b) => a.len - b.len)[0];
-    if (sh && sh.value > 0) shares = { value: sh.value, basis: "reported diluted shares (restated for later splits)", part: { label: "Diluted shares", ...sh.part } };
+    if (sh && sh.value > 0) {
+      shares = { value: sh.value, basis: "reported diluted shares (restated for later splits)", part: { label: "Diluted shares", ...sh.part } };
+      // At a year end only the FULL-YEAR average is reported. The last quarter's own average follows from it:
+      // 4 × the year's average − the three earlier quarters' averages. Used only when all three are on file
+      // and the answer is believable; otherwise the full-year average stands.
+      if (isYear(sh.len)) {
+        const earlier = P.shares.flat().filter((p) => p.len >= 80 && p.len <= 100 && p.start >= addDays(sh.start, -6) && p.end < sh.end);
+        const byEnd = new Map(earlier.map((p) => [p.end, p.value]));
+        const q4 = 4 * sh.value - [...byEnd.values()].reduce((a, b) => a + b, 0);
+        if (byEnd.size === 3 && q4 > 0 && Math.abs(q4 / sh.value - 1) <= 0.15) shares = { value: q4, basis: "last quarter's diluted shares: 4 × the full-year average − the three earlier quarters (restated for later splits)", part: { label: "Diluted shares, full-year average", ...sh.part } };
+      }
+    }
     else if (eps && ni && Math.abs(eps.value) >= 0.05 && ni.value / eps.value > 0) shares = { value: ni.value / eps.value, basis: "net income ÷ diluted EPS (no share count reported)" };
     const operatingIncome = firstTtm(P.operatingIncome, end);
     let da = firstTtm(P.da, end);

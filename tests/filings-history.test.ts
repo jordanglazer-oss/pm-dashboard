@@ -116,6 +116,25 @@ describe("buildFilingsDetail", () => {
   });
 });
 
+describe("year-end share count", () => {
+  it("uses the last quarter's shares, not the full-year average (Apple, fiscal 2020)", () => {
+    const sh = (start: string, end: string, val: number, filed: string, form = "10-Q"): Fact => f(start, end, val, filed, form);
+    const c: Concepts = {
+      EarningsPerShareDiluted: { units: { "USD/shares": [sh("2019-09-29", "2020-09-26", 3.28, "2020-10-30", "10-K")] } },
+      WeightedAverageNumberOfDilutedSharesOutstanding: { units: { shares: [
+        sh("2019-09-29", "2019-12-28", 17818417, "2020-10-30"), sh("2019-12-29", "2020-03-28", 17618765, "2020-10-30"),
+        sh("2020-03-29", "2020-06-27", 17419154, "2020-10-30"), sh("2019-09-29", "2020-06-27", 17618779, "2020-10-30"),
+        sh("2019-09-29", "2020-09-26", 17528214, "2020-10-30", "10-K"),
+      ] } },
+    };
+    const d = buildFilingsDetail(c, [{ month: "2020-11", day: "2020-11-30", close: 100 }], []);
+    expect(d.quarters[0].shares?.value).toBe(4 * 17528214 - 17818417 - 17618765 - 17419154); // 17,256,520 (reported: 17,256,521)
+    // With a quarter missing, the full-year average stands.
+    c.WeightedAverageNumberOfDilutedSharesOutstanding!.units.shares.shift();
+    expect(buildFilingsDetail(c, [{ month: "2020-11", day: "2020-11-30", close: 100 }], []).quarters[0].shares?.value).toBe(17528214);
+  });
+});
+
 describe("dueForFilings", () => {
   const t = (ticker: string) => ({ ticker, id: ticker, financial: false });
   const stat = { median: 1, average: 1, months: 30, dropped: 0, first: "a", last: "b" };
