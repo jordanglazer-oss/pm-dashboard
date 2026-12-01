@@ -49,7 +49,12 @@ export const HISTORY_LABEL: Record<HistoryMetric, string> = { trailingPe: "Trail
 /** A 5-year monthly history, summarised. `months` = months used; `dropped` = months left out (a loss, a near-zero denominator, or no value). */
 export type HistoryStat = { median: number; average: number; months: number; dropped: number; first: string; last: string };
 /** One metric's history for one name: the summary and the formula that produced it, or why there is none. */
-export type HistoryRead = { stat?: HistoryStat; source?: string; pending?: string };
+/**
+ * `basis: "filings"` = computed by the dashboard from SEC filings and month-end prices
+ * (filings-history.ts) because FactSet refuses dated requests; `current` is then today's
+ * multiple worked out the SAME way, so the comparison is like for like.
+ */
+export type HistoryRead = { stat?: HistoryStat; source?: string; pending?: string; basis?: "filings"; current?: number };
 export type NameHistory = { at: string; reads: Partial<Record<HistoryMetric, HistoryRead>> };
 
 export type NameFundamentals = {

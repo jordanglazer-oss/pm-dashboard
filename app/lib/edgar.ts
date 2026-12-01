@@ -304,6 +304,19 @@ export async function getCompanyFacts(ticker: string): Promise<EdgarCompanyFacts
   return data;
 }
 
+/**
+ * The same company facts, fetched fresh and NOT cached. For jobs that walk many
+ * names (the valuation-history fill): a facts file is several MB, so caching
+ * one per name in Redis would fill the 250 MB tier. Null on 404; throws on any
+ * other failure so the caller can stop instead of hammering the SEC.
+ */
+export async function fetchCompanyFactsUncached(paddedCik: string): Promise<EdgarCompanyFacts | null> {
+  const res = await secFetch(FACTS_URL(paddedCik));
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`SEC companyfacts fetch failed (CIK ${paddedCik}): HTTP ${res.status}`);
+  return (await res.json()) as EdgarCompanyFacts;
+}
+
 // ─── Convenience accessors ──────────────────────────────────────────
 
 /**

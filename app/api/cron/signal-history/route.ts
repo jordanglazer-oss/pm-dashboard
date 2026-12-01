@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createLogger } from "@/app/lib/logger";
 import { loadHistoryTargets } from "@/app/lib/signal-fundamentals";
 import { refreshHistoriesSlow } from "@/app/lib/signal-history";
+import { refreshFilingsHistories } from "@/app/lib/filings-history-load";
 
 /**
  * GET /api/cron/signal-history — the slow overnight pull of the 5-year monthly
@@ -21,8 +22,12 @@ export async function GET(req: NextRequest) {
   if (req.headers.get("authorization") !== `Bearer ${cronSecret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const targets = await loadHistoryTargets();
-    const run = await refreshHistoriesSlow(targets, Date.now() + 240_000);
-    return NextResponse.json({ ok: true, names: targets.length, run });
+    // First the histories built from SEC filings (works today), then one FactSet step (refused until
+    // FactSet enables dated requests on our account; it stops after its first failure).
+    const started = Date.now();
+    const filings = await refreshFilingsHistories(targets, started + 150_000);
+    const run = await refreshHistoriesSlow(targets, started + 270_000);
+    return NextResponse.json({ ok: true, names: targets.length, filings, run });
   } catch (e) {
     const error = e instanceof Error ? e.message : "failed";
     log.error("failed:", error);

@@ -171,7 +171,7 @@ export function metricRead(value: number, m: { better: string; band?: boolean; p
 
 type MetricRow = SignalRow & { id: string; group: "valuation" | "quality"; v: number | null };
 
-const SRC = { factset: "FactSet", history: "FactSet, 5-year monthly history", unconfirmed: "FactSet (currency not confirmed)" } as const;
+const SRC = { factset: "FactSet", history: "FactSet, 5-year monthly history", unconfirmed: "FactSet (currency not confirmed)", filings: "SEC filings and month-end prices, computed by the dashboard (estimate)" } as const;
 
 function metricRows(i: SignalInput, cfg: SignalConfig): MetricRow[] {
   const fundStale = isStale(i.fundamentalsAsOf, i.today, cfg.staleAfterDays);
@@ -182,6 +182,13 @@ function metricRows(i: SignalInput, cfg: SignalConfig): MetricRow[] {
   // One "vs its own 5-year average" row: today's multiple against the median of its monthly history.
   const own = (current: number | null | undefined, metric: HistoryMetric, name: string, unconfirmed?: boolean, missingNow?: string | null): Entry => {
     const read = i.history?.[metric];
+    // A history built from SEC filings is compared with today's multiple worked out the same way.
+    if (read?.basis === "filings") {
+      const c = vsOwnHistory(read.current, read);
+      if (c) return { v: c.pct, text: c.text, asOf: i.historyAsOf, stale: isStale(i.historyAsOf, i.today, histLimit), source: SRC.filings };
+      if (read.stat) return { v: null, pendingText: `source pending: no usable ${name} today on reported figures (5-year median ${x(read.stat.median)}, ${read.stat.months} months)`, source: SRC.filings };
+      return { v: null, pendingText: read.pending ?? "source pending", source: SRC.filings };
+    }
     const cmp = vsOwnHistory(current, read);
     const source = unconfirmed ? `${SRC.history} (currency not confirmed)` : SRC.history;
     if (cmp) return { v: cmp.pct, text: cmp.text, asOf: i.historyAsOf, stale: isStale(i.historyAsOf, i.today, histLimit), source };

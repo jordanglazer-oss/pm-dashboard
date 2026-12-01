@@ -28,7 +28,9 @@ const REQUEST_WAIT_MS = 20_000;
 const SAVE_EVERY = 16;
 const TIERS: HistoryTier[] = ["full", "blocks", "peOnly"];
 
-export type HistoryStore = { at: string; tier?: HistoryTier; names: Record<string, NameHistory & { id: string; tier: HistoryTier }> };
+/** "filings" = built from SEC filings and prices (filings-history-load.ts), not pulled from FactSet. */
+export type EntryTier = HistoryTier | "filings";
+export type HistoryStore = { at: string; tier?: HistoryTier; names: Record<string, NameHistory & { id: string; tier: EntryTier }> };
 
 export async function readSignalHistory(): Promise<HistoryStore | null> {
   try {
@@ -75,7 +77,8 @@ export function dueForHistory(targets: HistoryTarget[], store: HistoryStore | nu
       const e = store?.names?.[t.ticker];
       const age = ageDays(e?.at, now);
       const failed = e && !e.reads?.trailingPe?.stat;
-      return { t, age, due: !e || age > refreshDays || (failed && age > 1) };
+      // A history built from SEC filings is a stand-in: FactSet's own is still wanted when it can be had.
+      return { t, age, due: !e || e.tier === "filings" || age > refreshDays || (failed && age > 1) };
     })
     .filter((x) => x.due)
     .sort((a, b) => b.age - a.age)
@@ -290,7 +293,7 @@ export async function refreshHistoriesSlow(targets: HistoryTarget[], deadline: n
         run.refused.push(t.ticker);
         // Only a request that FINISHED with no P/E is saved as "no history" (asked again in a day).
         // A request that failed outright saves nothing, so the name stays due.
-        if (kind === "ok") {
+        if (kind === "ok" && !store.names[t.ticker]?.reads?.trailingPe?.stat) {
           store.names[t.ticker] = { at: new Date().toISOString(), id: t.id, tier: TIERS[i], reads: computeNameHistory({ parsed, endDay, financial: t.financial }) };
           await redis.set(SIGNAL_HISTORY_KEY, JSON.stringify(store)).catch(() => undefined);
           done++;
