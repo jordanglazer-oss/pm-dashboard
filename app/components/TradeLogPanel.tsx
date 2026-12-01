@@ -13,6 +13,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from "react";
+import { displayTicker } from "@/app/lib/ticker";
 import { useStocks } from "@/app/lib/StockContext";
 import { tickerMatch } from "@/app/lib/rebalance";
 import { Explain } from "@/app/components/Explain";
@@ -138,7 +139,7 @@ export function TradeLogPanel() {
                   return (
                   <tr key={r.date + "-" + r.symbol + "-" + i}>
                     <td className="!pl-3.5 whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td><TickerLink ticker={r.symbol} className="font-medium text-ink hover:underline">{nameOf(r.symbol) || r.symbol}</TickerLink> <span className="text-ink-3">{nameOf(r.symbol) ? r.symbol : ""}</span></td>
+                    <td><TickerLink ticker={r.symbol} className="font-medium text-ink hover:underline">{nameOf(r.symbol) || displayTicker(r.symbol)}</TickerLink> <span className="text-ink-3">{nameOf(r.symbol) ? r.symbol : ""}</span></td>
                     <td><span>{r.kind}</span></td>
                     <td className="n">{r.units.toLocaleString("en-US", { maximumFractionDigits: 2 })}</td>
                     <td className="n">{r.price.toFixed(2)}</td>

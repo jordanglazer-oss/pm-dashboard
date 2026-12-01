@@ -791,7 +791,7 @@ export default function InboxPage() {
                   >
                     <td>
                       <Link href={`/stock/${r.displayTicker.toLowerCase()}`} className="font-mono font-semibold text-ink hover:underline">
-                        {r.displayTicker}
+                        {displayTicker(r.displayTicker)}
                       </Link>
                     </td>
                     <td className="break-words leading-[1.35] text-ink-2" title={r.name}>{r.name}</td>
