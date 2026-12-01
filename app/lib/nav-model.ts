@@ -74,6 +74,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "review", label: "Review", href: "/review", icon: "calendar" },
       { key: "inbox", label: "Inbox", href: "/inbox", icon: "inbox" },
       { key: "monitor", label: "Watchers", href: "/monitor", icon: "eye" },
+      // Kept at the bottom at the PM's request (Dec 2026): scoring is a smaller part of the process, but stays one click away.
+      { key: "scoring", label: "PIM Scoring", href: "/scoring", icon: "table" },
     ],
   },
   {
@@ -88,7 +90,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "pipeline", label: "Pipeline", href: "/funnel", icon: "branch", match: (p) => p === "/conviction", mergeInto: "Ideas" },
       { key: "risk", label: "Risk", href: "/risk", icon: "shield", mergeInto: "Portfolio Snapshot" },
       { key: "holdings-table", label: "Holdings table (old)", href: "/holdings-table", icon: "table", mergeInto: "Holdings" },
-      { key: "scoring", label: "PIM Scoring", href: "/scoring", icon: "table" },
       { key: "synthesis", label: "Synthesis", href: "/synthesis", icon: "spark" },
     ],
   },

@@ -200,13 +200,15 @@ const tabs = [
   { label: "Research", href: "/research" },
 ];
 
-const MORE_LINKS = [
-  { label: "Ask (Chat)", href: "/chat" },
-  { label: "Appendix", href: "/appendix" },
-  { label: "Client Report", href: "/client-report" },
-  { label: "Methodology", href: "/methodology" },
-  { label: "Health", href: "/admin/health" },
-];
+
+/**
+ * The phone's bottom bar (Dec 2026): the four pages opened most, by their
+ * sidebar names, then "More", which lists every other sidebar page by group.
+ * Built from NAV_GROUPS, so the phone and the sidebar can never disagree.
+ */
+const MOBILE_TAB_KEYS = ["snapshot", "market-brief", "holdings", "ideas"] as const;
+const MOBILE_TAB_LABEL: Record<string, string> = { snapshot: "Snapshot", "market-brief": "Brief", holdings: "Holdings", ideas: "Ideas" };
+const MOBILE_TABS = MOBILE_TAB_KEYS.map((k) => NAV_GROUPS.flatMap((g) => g.items).find((i) => i.key === k)).filter((i): i is NonNullable<typeof i> => Boolean(i));
 
 /** Routes that belong under a tab but aren't that tab's own href. */
 // Hub membership lives in app/lib/hubs.ts (shared with the back crumb).
@@ -217,6 +219,10 @@ function TabIcon({ tab, className }: { tab: string; className?: string }) {
   switch (tab) {
     case "Brief":
       return <svg {...common}><path d="M4 5h16v14H4z" /><path d="M8 9h8M8 13h5" /></svg>;
+    case "Snapshot":
+      return <svg {...common}><circle cx="12" cy="12" r="8.5" /><path d="M12 3.5V12h8.5" /></svg>;
+    case "Holdings":
+      return <svg {...common}><path d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14" /></svg>;
     case "Portfolio":
       return <svg {...common}><path d="M4 19V9M10 19V5M16 19v-7M22 19H2" /></svg>;
     case "Ideas":
@@ -354,14 +360,9 @@ export function Navigation() {
     return () => window.removeEventListener("keydown", onKey);
   }, [pathname, router]);
 
-  const isMoreRoute = MORE_LINKS.some((l) => l.href === pathname);
-  const activeTab = isMoreRoute
-    ? "More"
-    : pathname.startsWith("/stock/")
-      ? "Portfolio"
-      : TAB_ALIASES[pathname] ??
-        tabs.find((t) => t.href === pathname)?.label ??
-        "Portfolio";
+  // Phone bottom bar: which of its four pages is open; any other page lights "More".
+  const mobileActiveKey = activeNavKey(pathname);
+  const mobileOnMore = !MOBILE_TAB_KEYS.some((k) => k === mobileActiveKey);
 
   const crumb = navCrumb(pathname);
   const activeKey = activeNavKey(pathname);
@@ -520,26 +521,29 @@ export function Navigation() {
     {/* Mobile bottom tab bar. Fixed; content clearance comes from a body
         padding rule in globals.css (mobile only). */}
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-5 border-t border-line bg-surface print:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-      {tabs.map((tab) => {
-        const isActive = tab.label === activeTab;
+      {MOBILE_TABS.map((item) => {
+        const isActive = mobileActiveKey === item.key;
+        const label = MOBILE_TAB_LABEL[item.key] ?? item.label;
         return (
           <Link
-            key={tab.label}
-            href={tab.href}
+            key={item.key}
+            href={item.href}
+            aria-current={isActive ? "page" : undefined}
             className={`flex h-[60px] flex-col items-center justify-center gap-0.5 ${isActive ? "!text-accent" : "!text-ink-3"}`}
           >
-            <TabIcon tab={tab.label} className="w-5 h-5" />
-            <span className={`text-[10px] ${isActive ? "font-semibold" : ""}`}>{tab.label}</span>
+            <TabIcon tab={label} className="w-5 h-5" />
+            <span className={`text-[11px] ${isActive ? "font-semibold" : ""}`}>{label}</span>
           </Link>
         );
       })}
       <button
         onClick={() => setMobileMoreOpen(!mobileMoreOpen)}
-        className={`flex h-[60px] flex-col items-center justify-center gap-0.5 ${activeTab === "More" ? "text-accent" : "text-ink-3"}`}
-        aria-label="More"
+        aria-expanded={mobileMoreOpen}
+        className={`flex h-[60px] flex-col items-center justify-center gap-0.5 ${mobileOnMore ? "text-accent" : "text-ink-3"}`}
+        aria-label="More pages"
       >
         <TabIcon tab="More" className="w-5 h-5" />
-        <span className={`text-[10px] ${activeTab === "More" ? "font-semibold" : ""}`}>More</span>
+        <span className={`text-[11px] ${mobileOnMore ? "font-semibold" : ""}`}>More</span>
       </button>
     </nav>
 
@@ -552,18 +556,42 @@ export function Navigation() {
           onClick={(e) => e.stopPropagation()}
         >
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" />
-          {MORE_LINKS.map((l) => (
-            <Link
-              key={l.href}
-              href={l.href}
-              onClick={() => setMobileMoreOpen(false)}
-              className={`block rounded-control px-4 py-3 text-sm font-semibold transition-colors ${
-                pathname === l.href ? "bg-accent-soft text-accent-ink" : "text-ink-2 hover:text-ink hover:bg-surface-hover"
-              }`}
-            >
-              {l.label}
-            </Link>
-          ))}
+          <div className="max-h-[68vh] overflow-y-auto overscroll-contain">
+            {NAV_GROUPS.map((g) => {
+              const items = g.items.filter((i) => !MOBILE_TAB_KEYS.includes(i.key as (typeof MOBILE_TAB_KEYS)[number]));
+              if (!items.length) return null;
+              return (
+                <div key={g.label} className="mb-2">
+                  <div className="px-4 pb-1 pt-2 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">{g.label}</div>
+                  {items.map((i) => (
+                    <Link
+                      key={i.key}
+                      href={i.href}
+                      onClick={() => setMobileMoreOpen(false)}
+                      className={`block rounded-control px-4 py-3 text-[15px] font-semibold transition-colors ${
+                        mobileActiveKey === i.key ? "bg-accent-soft !text-accent-ink" : "!text-ink-2 hover:bg-surface-hover"
+                      }`}
+                    >
+                      {i.label}
+                    </Link>
+                  ))}
+                </div>
+              );
+            })}
+            <div className="px-4 pb-1 pt-2 text-[11.5px] font-semibold uppercase tracking-[0.12em] text-ink-3">System</div>
+            {SYSTEM_LINKS.map((l) => (
+              <Link
+                key={l.href}
+                href={l.href}
+                onClick={() => setMobileMoreOpen(false)}
+                className={`block rounded-control px-4 py-3 text-[15px] font-semibold transition-colors ${
+                  pathname === l.href ? "bg-accent-soft !text-accent-ink" : "!text-ink-2 hover:bg-surface-hover"
+                }`}
+              >
+                {l.label}
+              </Link>
+            ))}
+          </div>
         </div>
       </div>
     )}
