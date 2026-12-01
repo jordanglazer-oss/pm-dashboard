@@ -184,8 +184,13 @@ function metricRows(i: SignalInput, cfg: SignalConfig): MetricRow[] {
     const read = i.history?.[metric];
     // A history built from SEC filings is compared with today's multiple worked out the same way.
     if (read?.basis === "filings") {
-      const c = vsOwnHistory(read.current, read);
-      if (c) return { v: c.pct, text: c.text, asOf: i.historyAsOf, stale: isStale(i.historyAsOf, i.today, histLimit), source: SRC.filings };
+      // Trailing P/E: FactSet's figure for today is the same measure (Apple 38.99 vs 39.0 on 2026-12-01) and counts
+      // results from the day they are announced, so it is used as "today" (the team's call, 2026-12-02). The other
+      // two stay on the filings basis (FactSet counts leases as debt; this history does not) and name their quarter.
+      const useFactset = metric === "trailingPe" && num(current) && current > 0;
+      const c = vsOwnHistory(useFactset ? current : read.current, read);
+      const tail = useFactset ? "; today from FactSet" : read.currentQuarter ? `; today on the quarter ending ${read.currentQuarter}` : "";
+      if (c) return { v: c.pct, text: `${c.text}${tail}`, asOf: i.historyAsOf, stale: isStale(i.historyAsOf, i.today, histLimit), source: SRC.filings };
       if (read.stat) return { v: null, pendingText: `source pending: no usable ${name} today on reported figures (5-year median ${x(read.stat.median)}, ${read.stat.months} months)`, source: SRC.filings };
       return { v: null, pendingText: read.pending ?? "source pending", source: SRC.filings };
     }

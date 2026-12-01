@@ -54,7 +54,7 @@ export type HistoryStat = { median: number; average: number; months: number; dro
  * (filings-history.ts) because FactSet refuses dated requests; `current` is then today's
  * multiple worked out the SAME way, so the comparison is like for like.
  */
-export type HistoryRead = { stat?: HistoryStat; source?: string; pending?: string; basis?: "filings"; current?: number };
+export type HistoryRead = { stat?: HistoryStat; source?: string; pending?: string; basis?: "filings"; current?: number; /** The quarter `current` rests on (YYYY-MM-DD): filings lag an earnings release until the 10-Q / 10-K is filed. */ currentQuarter?: string };
 export type NameHistory = { at: string; reads: Partial<Record<HistoryMetric, HistoryRead>> };
 
 export type NameFundamentals = {

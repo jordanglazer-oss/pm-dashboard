@@ -74,7 +74,7 @@ export function readsFromDetail(d: FilingsDetail, financial: boolean): Partial<R
     }
     const now = series[series.length - 1];
     const lim = cfg.limits[metric];
-    out[metric] = { stat: read.stat, source: FILINGS_SOURCE, basis: "filings", ...(typeof now === "number" && Number.isFinite(now) && now > lim.above && now < lim.below ? { current: Math.round(now * 10) / 10 } : {}) };
+    out[metric] = { stat: read.stat, source: FILINGS_SOURCE, basis: "filings", ...(typeof now === "number" && Number.isFinite(now) && now > lim.above && now < lim.below ? { current: Math.round(now * 10) / 10 } : {}), ...(d.months[d.months.length - 1]?.quarterEnd ? { currentQuarter: d.months[d.months.length - 1].quarterEnd as string } : {}) };
   }
   return out;
 }

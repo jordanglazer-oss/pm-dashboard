@@ -95,6 +95,23 @@ describe("Signal grid — each multiple against its own 5-year history (computed
     expect(trailing.asOf).toBe("2026-11-28");
     expect(trailing.source).toBe("FactSet, 5-year monthly history");
   });
+  it("a history built from SEC filings: trailing P/E takes FactSet's figure as today, the others stay on the filings basis", () => {
+    const st = { median: 51, average: 55.9, months: 55, dropped: 5, first: "2021-12", last: "2026-12" };
+    const s = valuationSignal({ today: "2026-12-02", trailingPE: 16.9, evEbitda: 99, history: {
+      trailingPe: { stat: st, basis: "filings", current: 20, currentQuarter: "2026-07-26" },
+      evEbitda: { stat: { ...st, median: 43.5 }, basis: "filings", current: 19.1, currentQuarter: "2026-07-26" },
+    }, historyAsOf: "2026-12-01" });
+    const pe = s.rows.find((r) => r.label.startsWith("Trailing P/E vs its own"))!;
+    expect(pe.value).toContain("16.9x vs 5-year median 51.0x");
+    expect(pe.value).toContain("today from FactSet");
+    expect(pe.source).toMatch(/SEC filings/);
+    const ev = s.rows.find((r) => r.label.startsWith("EV/EBITDA vs its own"))!;
+    expect(ev.value).toContain("19.1x vs 5-year median 43.5x"); // not FactSet's 99
+    expect(ev.value).toContain("today on the quarter ending 2026-07-26");
+    // No FactSet P/E today: the filings-based figure stands.
+    const s2 = valuationSignal({ today: "2026-12-02", history: { trailingPe: { stat: st, basis: "filings", current: 20, currentQuarter: "2026-07-26" } }, historyAsOf: "2026-12-01" });
+    expect(s2.rows.find((r) => r.label.startsWith("Trailing P/E vs its own"))!.value).toContain("20.0x vs 5-year median");
+  });
   it("with no history on file the comparison is source pending, never filled in", () => {
     const s = valuationSignal({ trailingPE: 30, forwardPE: 22 });
     expect(s.rows.find((r) => r.label.startsWith("Trailing P/E vs its own"))).toMatchObject({ read: "pending" });
