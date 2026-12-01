@@ -50,6 +50,7 @@ import { mapSmaxToRelativeStrength, mapPowerRatingToMarketEdge, marketEdgeWarnin
 // can confirm it reflects real news rather than an AI artifact.
 const VARIANCE_ALERT_THRESHOLD = 5;
 import StockChart from "@/app/components/StockChart";
+import { StockSignals, TileGroup, WhyCard } from "@/app/components/stock/StockTop";
 import QuickStockView from "@/app/components/QuickStockView";
 
 // ── Helpers ──
@@ -1552,7 +1553,6 @@ export default function StockDetailPage() {
     stock.bucket,
   ].filter(Boolean).join(" · ");
 
-  const consensus = scoreable ? computeAnalystConsensus(getAnalystSnapshot(ticker), stock.price) : null;
   const factsetSnap = getAnalystSnapshot(ticker)?.factset;
 
   // Ticker rail group — a quiet strip of mono chips; the current name is
@@ -1570,7 +1570,7 @@ export default function StockDetailPage() {
               t === ticker ? "bg-accent-soft text-accent-ink" : "text-ink-2 hover:bg-surface-hover hover:text-ink"
             }`}
           >
-            {t}
+            {displayTicker(t)}
           </Link>
         ))}
       </React.Fragment>
@@ -1649,13 +1649,13 @@ export default function StockDetailPage() {
 
       {/* ── Identity row ── */}
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
-        <span className="font-mono text-[20px] font-semibold tracking-tight text-ink">{displayTicker(stock.ticker)}</span>
-        <span className="min-w-0 truncate text-[14px] text-ink-2">{stock.name}</span>
+        <h1 className="page-title min-w-0">{stock.name || displayTicker(stock.ticker)}</h1>
+        <span className="text-[15px] font-semibold tracking-wide text-ink-3">{displayTicker(stock.ticker)}</span>
         {stock.price != null && (
           <span className="inline-flex items-baseline gap-2">
-            <span className="font-mono text-[18px] font-semibold tabular-nums text-ink">{stock.price.toFixed(2)}</span>
+            <span className="figure text-[24px] tabular-nums">{stock.price.toFixed(2)}</span>
             {dayChangePct != null && (
-              <span className={`font-mono text-[13px] tabular-nums ${dayChangePct >= 0 ? "text-pos" : "text-neg"}`} title="Latest bar vs the prior close">
+              <span className={`text-[14.5px] font-semibold tabular-nums ${dayChangePct >= 0 ? "text-pos" : "text-neg"}`} title="Latest bar vs the prior close">
                 {dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(2)}%
               </span>
             )}
@@ -1727,22 +1727,34 @@ export default function StockDetailPage() {
       {/* ── Hairline stat strip ── */}
       {scoreable ? (
         <StatStrip
-          cols={8}
+          cols={6}
           items={[
-            { label: "Score", value: <>{Number(stock.adjusted.toFixed(1))}<span className="text-ink-faint">/{MAX_SCORE}</span></> },
-            { label: "Rating", value: stock.ratingLabel || stock.rating || "—" },
             { label: "Sector", value: stock.sector || "—", title: stock.sector || undefined },
             { label: "Weight", value: stock.bucket === "Portfolio" ? (stock.weights.portfolio > 0 ? `${stock.weights.portfolio}%` : "—") : "Watchlist" },
             { label: "Beta", value: typeof stock.beta === "number" ? stock.beta.toFixed(2) : "—" },
             { label: "Fwd P/E", value: stock.healthData?.forwardPE != null ? `${stock.healthData.forwardPE.toFixed(1)}x` : "—" },
             {
-              label: "Consensus",
-              value: consensus ? <>{Number(consensus.score.toFixed(2))}<span className="text-ink-faint">/3</span></> : "—",
-              title: factsetSnap
-                ? `FactSet${factsetSnap.analystCount != null ? ` · ${factsetSnap.analystCount} analysts` : ""}${factsetSnap.averageTarget != null ? ` · avg target ${factsetSnap.averageTarget}` : ""}`
-                : "Analyst-consensus category score (RBC / JPM ratings, FactSet target upside, estimate revisions, Morningstar stars).",
+              label: "Street target",
+              value: factsetSnap?.averageTarget != null ? (
+                <>
+                  {factsetSnap.averageTarget.toFixed(2)}
+                  {stock.price != null && stock.price > 0 ? (
+                    <span className={`ml-1.5 text-[12.5px] ${factsetSnap.averageTarget >= stock.price ? "text-pos" : "text-neg"}`}>
+                      {factsetSnap.averageTarget >= stock.price ? "+" : ""}{(((factsetSnap.averageTarget - stock.price) / stock.price) * 100).toFixed(0)}%
+                    </span>
+                  ) : null}
+                </>
+              ) : "—",
+              title: factsetSnap ? `FactSet average target${factsetSnap.analystCount != null ? ` · ${factsetSnap.analystCount} analysts` : ""}${factsetSnap.asOf ? ` · ${factsetSnap.asOf}` : ""}, in the stock's own currency` : "No street target on file",
             },
-            { label: "Last scored", value: fmtScoredAt(stock.lastScored), title: stock.lastScored || undefined },
+            {
+              label: "Next earnings",
+              // A date already passed is not an upcoming date.
+              value: stock.healthData?.earningsDate && stock.healthData.earningsDate.slice(0, 10) >= new Date().toISOString().slice(0, 10)
+                ? new Date(`${stock.healthData.earningsDate.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                : "no date on file",
+              title: "The date on file from the last data refresh",
+            },
           ]}
         />
       ) : (
@@ -1774,51 +1786,50 @@ export default function StockDetailPage() {
         />
       )}
 
-      {/* ── What they do / why we own it / bear case ── */}
-      {(stock.companySummary || stock.investmentThesis || stock.bearCase) && (
-        <div className="flex flex-col gap-2">
-          {stock.companySummary && (
-            <p className="text-[12.5px] leading-[1.5] text-ink-2">{stock.companySummary}</p>
-          )}
-          {stock.investmentThesis && (
-            <p className="text-[12.5px] leading-[1.5] text-ink-2">{stock.investmentThesis}</p>
-          )}
-          {stock.bearCase && (
-            <div className="rounded-card bg-neg-soft px-3 py-2">
-              <div className="text-[11px] text-neg">Bear case · thesis-breakers to watch</div>
-              <p className="mt-0.5 text-[12.5px] leading-[1.5] text-neg">{stock.bearCase}</p>
-            </div>
-          )}
+      {/* ── Key reads (Dec 2026 refresh): the four signals, why we own it, what the company does, the chart.
+          Everything else sits below in expandable tiles. ── */}
+      {scoreable && <StockSignals stock={stock} />}
+
+      {stock.bucket === "Portfolio" && <WhyCard symbol={stock.ticker} name={stock.name || displayTicker(stock.ticker)} />}
+
+      {stock.companySummary && <p className="max-w-[92ch] px-1 text-[14.5px] leading-[1.6] text-ink-2">{stock.companySummary}</p>}
+
+      {/* Price (not available for mutual funds) */}
+      {stock.instrumentType !== "mutual-fund" && (
+        <div className="min-w-0">
+          <StockChart ticker={stock.ticker} technicals={stock.technicals} onDayChange={setDayChangePct} />
         </div>
       )}
 
-      {/* ── Summary card: sleeve · thesis/plan status · score · setup · synthesis · evidence, each with its source. ── */}
-      <StockSummaryCard stock={stock} />
-
-      {/* ── Top row: the price chart, with the synthesis read beside it. ── */}
-      {(stock.instrumentType !== "mutual-fund" || scoreable) && (
-        <div
-          className={`grid grid-cols-1 items-start gap-3.5 ${
-            stock.instrumentType !== "mutual-fund" && scoreable ? "lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]" : ""
-          }`}
-        >
-          {/* Price (not available for mutual funds) */}
-          {stock.instrumentType !== "mutual-fund" && (
-            <div className="min-w-0">
-              <StockChart ticker={stock.ticker} technicals={stock.technicals} onDayChange={setDayChangePct} />
-            </div>
+      {/* A fund's key data: performance, holdings, sectors, its Morningstar report. */}
+          {/* Fund Data Panels (ETFs / Mutual Funds) */}
+          {!scoreable && stock.fundData && (
+            <FundDataPanels
+              fundData={stock.fundData}
+              ticker={stock.ticker}
+              onHoldingsUpdate={(holdings, sectors, url) => {
+                let sourceLabel = "Custom URL";
+                try {
+                  sourceLabel = new URL(url).hostname.replace(/^www\./, "");
+                } catch {
+                  /* fall through to default label */
+                }
+                updateFundData(stock.ticker, {
+                  ...stock.fundData!,
+                  topHoldings: holdings,
+                  sectorWeightings: sectors,
+                  holdingsUrl: url,
+                  holdingsLastUpdated: new Date().toISOString(),
+                  holdingsSource: sourceLabel,
+                });
+              }}
+            />
           )}
-          {scoreable && (
-            <div className="flex min-w-0 flex-col gap-3.5">
-              <StockSynthesisTile ticker={stock.ticker} />
-              {/* Unowned names: the Ready / Wait / Watch lane read and its checklist. */}
-              {stock.bucket !== "Portfolio" && <LaneTile ticker={stock.ticker} />}
-            </div>
-          )}
-        </div>
-      )}
 
-      {/* Thesis & kill conditions — pre-registered exit criteria, checked
+      {/* ── Expandable tiles: title and one line stay visible; the content loads when opened. ── */}
+      {(scoreable || (stock.bucket === "Portfolio" && stock.designation !== "core")) && (
+        <TileGroup prefKey="stock.tile.thesis" title="Thesis and breakers" summary="The long-term case, its pillars and what would break it">
+          {/* Thesis & kill conditions — pre-registered exit criteria, checked
           deterministically from data already on this page. Full width, below
           the chart row, so a long thesis reads across the page instead of
           stretching a narrow column downwards. */}
@@ -1848,11 +1859,29 @@ export default function StockDetailPage() {
         );
       })()}
 
-      {/* ── Two columns: the decision material left, the context right. ── */}
-      <div className="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        {/* LEFT */}
-        <div className="flex min-w-0 flex-col gap-3.5">
+        </TileGroup>
+      )}
 
+      {scoreable && (
+        <TileGroup prefKey="stock.tile.analysts" title="Analysts and news" summary={factsetSnap?.averageTarget != null ? `Street target ${factsetSnap.averageTarget}${factsetSnap.analystCount != null ? ` · ${factsetSnap.analystCount} analysts` : ""} · FactSet alerts, target history, RBC and J.P. Morgan reports` : "FactSet alerts, target history, RBC and J.P. Morgan reports"}>
+          {/* Street takeaways — the post-earnings street read. */}
+          {scoreable && <StreetTakeawaysTile ticker={stock.ticker} />}
+
+          {/* Analyst trend — consensus over time (read-only, not scored). */}
+          {scoreable && <AnalystTrendTile ticker={stock.ticker} />}
+
+          {/* Analyst Report History — RBC / JPM / Morningstar history (read-only, not scored). */}
+          {scoreable && <AnalystReportHistoryTile ticker={stock.ticker} />}
+
+        </TileGroup>
+      )}
+
+      {scoreable && (
+        <TileGroup
+          prefKey="stock.tile.scoring"
+          title="Scoring"
+          summary={<>{Number(stock.adjusted.toFixed(1))} of {MAX_SCORE}{stock.ratingLabel || stock.rating ? ` · ${stock.ratingLabel || stock.rating}` : ""} · last scored {fmtScoredAt(stock.lastScored)}</>}
+        >
           {/* ── Score: one row per group, each expanding to its categories ── */}
           {scoreable && (
             <section className="panel">
@@ -2456,6 +2485,77 @@ export default function StockDetailPage() {
             </section>
           )}
 
+          {/* Score History — append-only change log */}
+          {scoreable && (
+            <ScoreHistory
+              ticker={stock.ticker}
+              currentTotal={stock.adjusted}
+              currentRaw={stock.raw}
+            />
+          )}
+        </TileGroup>
+      )}
+
+      {scoreable && (
+        <TileGroup prefKey="stock.tile.aiRead" title="AI read" summary="Written by the model: the case, the bear case, base / bull / bear">
+          {(stock.investmentThesis || stock.bearCase) && (
+            <div className="flex flex-col gap-2 rounded-card border border-line-soft bg-surface px-4 py-3">
+              {stock.investmentThesis && <p className="text-[13.5px] leading-[1.55] text-ink-2">{stock.investmentThesis}</p>}
+              {stock.bearCase && (
+                <div className="rounded-card bg-neg-soft px-3 py-2">
+                  <div className="text-[12px] text-neg">Bear case · thesis-breakers to watch</div>
+                  <p className="mt-0.5 text-[13.5px] leading-[1.55] text-neg">{stock.bearCase}</p>
+                </div>
+              )}
+            </div>
+          )}
+          <StockSummaryCard stock={stock} />
+          <StockSynthesisTile ticker={stock.ticker} />
+          {/* Unowned names: the Ready / Wait / Watch lane read and its checklist. */}
+          {stock.bucket !== "Portfolio" && <LaneTile ticker={stock.ticker} />}
+        </TileGroup>
+      )}
+
+      {scoreable && (
+        <TileGroup prefKey="stock.tile.checks" title="Checks" summary={stock.bucket === "Watchlist" ? "Contrarian setup · devil's advocate" : "Contrarian setup"}>
+          {/* Contrarian setup — signs of a contrarian pick (read-only, not scored). */}
+          {scoreable && <ContrarianTile ticker={stock.ticker} />}
+          {/* Devil's advocate on demand — a watchlist name only (holdings get the monthly one on Monitor). */}
+          {stock.bucket === "Watchlist" && (
+            <CollapsibleSection prefKey="stock.devilsAdvocate" title="Devil's advocate" subtitle="Case against buying · on demand">
+              <DevilsAdvocateAdhoc ticker={stock.ticker} />
+            </CollapsibleSection>
+          )}
+
+        </TileGroup>
+      )}
+
+      {((stock.riskAlert && stock.technicals) || stock.healthData || scoreable) && (
+        <TileGroup prefKey="stock.tile.risk" title="Risk and health" summary="Technical risk alert and financial health">
+          {/* ── Risk & factors: three label/value reads, each with its full
+              content one persisted click away (inside the sub-components). ── */}
+          {((stock.riskAlert && stock.technicals) || stock.healthData || scoreable) && (
+            <section className="panel">
+              <div className="panel-h">
+                <span className="t">Risk &amp; factors</span>
+                <span className="m ml-auto">technicals · health · shadow model</span>
+              </div>
+              <div className="flex flex-col divide-y divide-line-soft">
+                {stock.riskAlert && stock.technicals && (
+                  <RiskAlertPanel riskAlert={stock.riskAlert} technicals={stock.technicals} className="px-3.5 py-3" />
+                )}
+                {stock.healthData && (
+                  <StockHealthMonitor healthData={stock.healthData} technicals={stock.technicals} className="px-3.5 py-3" />
+                )}
+              </div>
+            </section>
+          )}
+
+        </TileGroup>
+      )}
+
+      {!scoreable && (
+        <TileGroup prefKey="stock.tile.fundSettings" title="Fund settings" summary="Fee override, portfolio role, model eligibility and weights">
           {/* ── Fund details: load state, MER override, scrape warnings ── */}
           {!scoreable && (
             <section className="panel">
@@ -2523,70 +2623,6 @@ export default function StockDetailPage() {
                     </span>
                   </div>
                 </div>
-              </div>
-            </section>
-          )}
-
-          {/* Fund Data Panels (ETFs / Mutual Funds) */}
-          {!scoreable && stock.fundData && (
-            <FundDataPanels
-              fundData={stock.fundData}
-              ticker={stock.ticker}
-              onHoldingsUpdate={(holdings, sectors, url) => {
-                let sourceLabel = "Custom URL";
-                try {
-                  sourceLabel = new URL(url).hostname.replace(/^www\./, "");
-                } catch {
-                  /* fall through to default label */
-                }
-                updateFundData(stock.ticker, {
-                  ...stock.fundData!,
-                  topHoldings: holdings,
-                  sectorWeightings: sectors,
-                  holdingsUrl: url,
-                  holdingsLastUpdated: new Date().toISOString(),
-                  holdingsSource: sourceLabel,
-                });
-              }}
-            />
-          )}
-        </div>
-
-        {/* RIGHT */}
-        <div className="flex min-w-0 flex-col gap-3.5">
-          {/* Street takeaways — the post-earnings street read. */}
-          {scoreable && <StreetTakeawaysTile ticker={stock.ticker} />}
-
-          {/* Analyst trend — consensus over time (read-only, not scored). */}
-          {scoreable && <AnalystTrendTile ticker={stock.ticker} />}
-
-          {/* Analyst Report History — RBC / JPM / Morningstar history (read-only, not scored). */}
-          {scoreable && <AnalystReportHistoryTile ticker={stock.ticker} />}
-
-          {/* Contrarian setup — signs of a contrarian pick (read-only, not scored). */}
-          {scoreable && <ContrarianTile ticker={stock.ticker} />}
-          {/* Devil's advocate on demand — a watchlist name only (holdings get the monthly one on Monitor). */}
-          {stock.bucket === "Watchlist" && (
-            <CollapsibleSection prefKey="stock.devilsAdvocate" title="Devil's advocate" subtitle="Case against buying · on demand">
-              <DevilsAdvocateAdhoc ticker={stock.ticker} />
-            </CollapsibleSection>
-          )}
-
-          {/* ── Risk & factors: three label/value reads, each with its full
-              content one persisted click away (inside the sub-components). ── */}
-          {((stock.riskAlert && stock.technicals) || stock.healthData || scoreable) && (
-            <section className="panel">
-              <div className="panel-h">
-                <span className="t">Risk &amp; factors</span>
-                <span className="m ml-auto">technicals · health · shadow model</span>
-              </div>
-              <div className="flex flex-col divide-y divide-line-soft">
-                {stock.riskAlert && stock.technicals && (
-                  <RiskAlertPanel riskAlert={stock.riskAlert} technicals={stock.technicals} className="px-3.5 py-3" />
-                )}
-                {stock.healthData && (
-                  <StockHealthMonitor healthData={stock.healthData} technicals={stock.technicals} className="px-3.5 py-3" />
-                )}
               </div>
             </section>
           )}
@@ -2724,16 +2760,8 @@ export default function StockDetailPage() {
             </CollapsibleSection>
           )}
 
-          {/* Score History — append-only change log */}
-          {scoreable && (
-            <ScoreHistory
-              ticker={stock.ticker}
-              currentTotal={stock.adjusted}
-              currentRaw={stock.raw}
-            />
-          )}
-        </div>
-      </div>
+        </TileGroup>
+      )}
     </main>
   );
 }
