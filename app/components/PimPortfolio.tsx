@@ -308,11 +308,11 @@ const PROFILE_LABELS: Record<PimProfileType, string> = {
 };
 
 // ── Workspace control vocabulary (see design-pro/BUILD-BRIEF.md) ──
-const BTN_SECONDARY = "inline-flex h-7 items-center gap-1.5 rounded-control border border-line bg-surface px-2.5 text-[12.5px] text-ink-2 hover:bg-surface-hover disabled:opacity-50";
-const BTN_PRIMARY = "inline-flex h-7 items-center gap-1.5 rounded-control bg-ink px-2.5 text-[12.5px] font-medium !text-white hover:bg-ink-2 disabled:opacity-50";
-const BTN_ICON = "grid h-7 w-7 place-items-center rounded-control border border-line bg-surface text-ink-2 hover:bg-surface-hover";
-const INPUT = "h-7 rounded-control border border-line bg-surface px-2.5 text-[12.5px] text-ink outline-none focus:border-accent-border";
-const MENU_ITEM = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] text-ink-2 hover:bg-surface-hover hover:text-ink disabled:opacity-50";
+const BTN_SECONDARY = "inline-flex h-9 items-center gap-1.5 rounded-control border border-line bg-surface px-3.5 text-[13.5px] font-medium text-ink-2 hover:bg-surface-hover disabled:opacity-50";
+const BTN_PRIMARY = "inline-flex h-9 items-center gap-1.5 rounded-control bg-accent px-3.5 text-[13.5px] font-semibold !text-white hover:opacity-90 disabled:opacity-50";
+const BTN_ICON = "grid h-9 w-9 place-items-center rounded-control border border-line bg-surface text-ink-2 hover:bg-surface-hover";
+const INPUT = "h-9 rounded-control border border-line bg-surface px-3 text-[13.5px] text-ink outline-none focus:border-accent-border";
+const MENU_ITEM = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13.5px] text-ink-2 hover:bg-surface-hover hover:text-ink disabled:opacity-50";
 
 /** Display threshold for "outside tolerance" (0.5pp of portfolio weight):
  *  colours the drift bar/figure warn and feeds the footer count. Render-only —
