@@ -13,7 +13,8 @@
 
 import React, { useCallback, useRef, useState } from "react";
 import { put } from "@vercel/blob/client";
-import { DESTINATIONS } from "@/app/lib/intake-destinations";
+import { DESTINATIONS, NAMING } from "@/app/lib/intake-destinations";
+import { usePersistedOpen } from "@/app/lib/useCollapsed";
 
 const MAX_BYTES = 30 * 1024 * 1024;
 const BTN = "inline-flex h-8 items-center rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover disabled:opacity-50";
@@ -55,6 +56,7 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
   const [rows, setRows] = useState<Row[]>([]);
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [namesOpen, toggleNames] = usePersistedOpen("inbox.dropbox.names", true);
   const patch = useCallback((id: string, p: Partial<Row>) => setRows((cur) => cur.map((r) => (r.id === id ? { ...r, ...p } : r))), []);
 
   /** Upload one file and file it; `choice` is the person's own answer when the name could not place it. */
@@ -119,6 +121,47 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
           <span className="text-[12.5px] text-ink-3">PDFs, screenshots and pictures, CSV and Excel files</span>
         </div>
         <input ref={input} type="file" multiple className="hidden" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.tsv,.xlsx,.xls,application/pdf,image/*,text/csv" onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
+
+        <div className="mt-3">
+          <button type="button" onClick={toggleNames} aria-expanded={namesOpen} className="text-[13.5px] font-semibold text-accent underline">
+            {namesOpen ? "Hide the file names" : "How to name a file so it goes to the right place"}
+          </button>
+          {namesOpen && (
+            <div className="mt-2 flex flex-col gap-4">
+              <p className="text-[13.5px] text-ink-2">
+                Name the file as shown and it is filed with no questions. Capitals do not matter, and a date or anything else after the words is fine. A file with any other name is not guessed: the box asks where it goes.
+              </p>
+              {NAMING.map((g) => (
+                <div key={g.group}>
+                  <div className="mb-1 flex flex-wrap items-baseline gap-x-3">
+                    <span className="text-[13.5px] font-semibold text-ink">{g.group}</span>
+                    {g.note && <span className="text-[12.5px] text-ink-3">{g.note}</span>}
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] border-collapse text-[13px]">
+                      <thead>
+                        <tr className="text-left text-[11.5px] uppercase tracking-wide text-ink-3">
+                          <th className="w-[32%] border-b border-line py-1.5 pr-4 font-semibold">Goes to</th>
+                          <th className="w-[34%] border-b border-line py-1.5 pr-4 font-semibold">File name</th>
+                          <th className="border-b border-line py-1.5 font-semibold">Example</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {g.rules.map((r) => (
+                          <tr key={r.goesTo} className="align-top">
+                            <td className="border-b border-line-soft py-1.5 pr-4 font-medium text-ink">{r.goesTo}</td>
+                            <td className="border-b border-line-soft py-1.5 pr-4 text-ink-2">{r.rule}</td>
+                            <td className="border-b border-line-soft py-1.5"><span className="break-all rounded-control border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[12.5px] text-ink">{r.example}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {rows.length > 0 && (
           <div className="mt-3 flex flex-col">

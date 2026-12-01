@@ -73,6 +73,10 @@ export function routeForFile(filename: string): IntakeRoute | null {
   const name = cleanName(filename);
   if (!name) return null;
 
+  // "Strategy - RBC - …" / "Technical - JPM - …" / "FX - RBC - …": a report named the way its email subject would be.
+  // Checked first, so "Technical - JPM" is never read as a J.P. Morgan report on a stock called TECHNICAL.
+  if (classifySubject(name) === "strategy-report") return seriesIn(name, name) ?? { subject: name, label: KIND_LABEL["strategy-report"] };
+
   // A report on one stock or fund: "AVGO_RBC.pdf", "AVGO JPM.pdf", "FID5982 - Morningstar.pdf".
   const report = /^([A-Za-z0-9.\-]{1,12})[\s\-]+(rbc|jpm|morn|morningstar)\b/i.exec(name);
   if (report && /\.pdf$/i.test(filename)) {

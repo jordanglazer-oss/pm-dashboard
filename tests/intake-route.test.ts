@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanName, routeForFile, routeFromText } from "@/app/lib/intake-route";
+import { NAMING } from "@/app/lib/intake-destinations";
 
 describe("drop box: where a file belongs, from its name", () => {
   it("places the strategist reports the team sends, by the names the firms give them", () => {
@@ -39,5 +40,38 @@ describe("drop box: where a file belongs, from its name", () => {
   it("cleans a file name", () => {
     expect(cleanName("RBCCM_Canadian_Compass_11.27.26.pdf")).toBe("RBCCM Canadian Compass 11.27.26");
     expect(cleanName("x.pdf.pdf")).toBe("x");
+  });
+});
+
+describe("the naming table shown on the drop box", () => {
+  const expected: Record<string, RegExp> = {
+    "Sara Mahaffy · RBC Canadian Compass": /^Strategy: RBC – Canadian Compass$/,
+    "Lori Calvasina · RBC The Pulse of the Market": /^Strategy: RBC – The Pulse/,
+    "Michael Cembalest · J.P. Morgan": /^Strategy: JPM – Eye on the Market$/,
+    "Dubravko Lakos-Bujas · J.P. Morgan": /^Strategy: JPM – US Equity Strategy$/,
+    "Robert Sluymer · RBC technical and PAG": /^Technical: RBC/,
+    "SIA equity action call": /SIA – Equity Action Call$/,
+    "Tom Lee daily note": /^Lee/,
+    "Mark Newton daily note": /^Newton/,
+    "RBC currency forecast": /^FX: RBC/,
+    "Any other strategy report": /^Strategy - Other/,
+    "Any other technical report": /^Technical - JPM/,
+    "RBC report on a stock": /^Analyst Report: AVGO$/,
+    "J.P. Morgan report on a stock": /^Analyst Report: AVGO$/,
+    "Morningstar report on a stock or fund": /^Analyst Report: FID5982$/,
+    "SIA rankings": /^SIA$/,
+    "MarketEdge": /^MarketEdge$/,
+  };
+  it("every example is placed by the real rules, in the place the table says", () => {
+    for (const g of NAMING) {
+      for (const r of g.rules) {
+        const route = routeForFile(r.example);
+        expect(route, `${r.example} was not placed`).not.toBeNull();
+        if (expected[r.goesTo]) expect(route!.subject, r.example).toMatch(expected[r.goesTo]);
+        // A list is placed on the list the table names.
+        if (g.group === "Research lists") expect(route!.label, r.example).toBe(`Research list · ${r.goesTo}`);
+        if (r.goesTo === "RBC Equate rankings") expect(route!.label).toBe("RBC Equate rankings");
+      }
+    }
   });
 });
