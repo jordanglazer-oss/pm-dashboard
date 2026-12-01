@@ -60,7 +60,7 @@ export function Page({ title, lede, right, children }: { title: string; lede?: s
       <div className="mx-auto flex max-w-[1180px] flex-col gap-5">
         <header className="flex flex-wrap items-end gap-x-4 gap-y-2 px-1 pt-2">
           <div className="min-w-0">
-            <h1 className="text-[28px] font-bold leading-tight tracking-tight text-ink">{title}</h1>
+            <h1 className="page-title">{title}</h1>
             {lede && <p className="mt-1 text-[15px] text-ink-2">{lede}</p>}
           </div>
           {right && <div className="ml-auto flex flex-wrap items-center gap-2">{right}</div>}
@@ -119,7 +119,7 @@ export function Card({ title, sub, right, children, className = "", pad = true }
     <section className={`overflow-hidden rounded-card border border-line-soft bg-surface shadow-[var(--shadow-card)] ${className}`}>
       {(title || right) && (
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line-soft px-5 py-3">
-          {title && <h2 className="text-[17px] font-bold tracking-tight text-ink">{title}</h2>}
+          {title && <h2 className="text-[12.5px] font-semibold uppercase tracking-[0.14em] text-accent">{title}</h2>}
           {sub && <span className="text-[13px] text-ink-3">{sub}</span>}
           {right && <div className="ml-auto flex items-center gap-2 text-[13px]">{right}</div>}
         </div>

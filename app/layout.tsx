@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Manrope } from "next/font/google";
+import { Manrope, Playfair_Display } from "next/font/google";
 import "./globals.css";
 
 // Manrope for text AND numbers (numbers use tabular figures, set in
@@ -10,6 +10,16 @@ const bodySans = Manrope({
   variable: "--font-body",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
+  display: "swap",
+});
+
+// Playfair Display for page titles and headline figures only: the Portfolio
+// Snapshot's look, made the site-wide theme (Dec 2026). Exposed as --font-serif.
+const titleSerif = Playfair_Display({
+  variable: "--font-serif",
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+  weight: ["500", "600", "700"],
   display: "swap",
 });
 
@@ -24,7 +34,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={bodySans.variable}>
+    <html lang="en" className={`${bodySans.variable} ${titleSerif.variable}`}>
       <body className="antialiased overflow-x-hidden">
         {children}
       </body>

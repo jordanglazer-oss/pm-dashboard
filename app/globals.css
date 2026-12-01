@@ -12,33 +12,34 @@
  * Values are the authoritative palette from the redesign handoff (§1).
  */
 @theme {
-  /* "Private Office" palette (redesign/private-office): warm ivory ground,
-     white cards, deep-blue brand + rail, brass as the one warm accent. */
+  /* "Snapshot" palette (Dec 2026): the Portfolio Snapshot's look made the
+     theme of every page — cream ground, warm-white cards, a gold hairline,
+     navy ink, serif titles. Before it: "Private Office" (ivory / white). */
 
   /* Surfaces */
-  --color-ground: #f4f2ec;        /* page background (warm ivory) */
-  --color-surface: #ffffff;       /* cards / panels */
-  --color-surface-2: #faf8f3;     /* subtle zebra / inset / table head */
-  --color-surface-hover: #f5f2ea; /* row / control hover */
+  --color-ground: #fbf7ee;        /* page background (warm ivory) */
+  --color-surface: #fffdf8;       /* cards / panels */
+  --color-surface-2: #f8f1e1;     /* subtle zebra / inset / table head */
+  --color-surface-hover: #f4ecd9; /* row / control hover */
 
   /* Hairlines */
-  --color-line: #e5dfd2;          /* card + strong divider */
-  --color-line-soft: #efebe1;     /* row divider */
+  --color-line: #e6dac0;          /* card + strong divider */
+  --color-line-soft: #efe6d2;     /* row divider */
 
   /* Ink (text) */
-  --color-ink: #161b26;           /* primary */
-  --color-ink-2: #3f4652;         /* secondary */
-  --color-ink-3: #5d6573;         /* tertiary — still 4.5:1 on ivory */
-  --color-ink-faint: #c4bdae;     /* faint (rules, disabled) */
+  --color-ink: #1c2b44;           /* primary */
+  --color-ink-2: #3d4a61;         /* secondary */
+  --color-ink-3: #5f6b7e;         /* tertiary — still 4.5:1 on ivory */
+  --color-ink-faint: #cfc4ae;     /* faint (rules, disabled) */
 
   /* Accent (brand) */
-  --color-accent: #1d3f8a;
-  --color-accent-ink: #1d3f8a;    /* accent text on tint */
-  --color-accent-soft: #e8eefa;   /* accent tint bg */
+  --color-accent: #0a2a50;
+  --color-accent-ink: #0a2a50;    /* accent text on tint */
+  --color-accent-soft: #dce7f2;   /* accent tint bg */
   --color-accent-border: #c5d3f0;
 
   /* Brass — the warm counterpoint (Alpha bucket, highlights). */
-  --color-brass: #b8914a;
+  --color-brass: #b8893f;
   --color-brass-ink: #7a5c22;
   --color-brass-soft: #f6eedc;
 
@@ -50,10 +51,10 @@
   --color-rail-ink-3: #a9b8da;
 
   /* Semantic status */
-  --color-pos: #1e6b4b;
+  --color-pos: #2f7d5b;
   --color-pos-soft: #e3efe8;
   --color-pos-border: #bcdcca;
-  --color-neg: #9b2c2c;
+  --color-neg: #b4423c;
   --color-neg-soft: #fbeaea;
   --color-neg-border: #efc6c6;
   --color-warn: #8a6416;
@@ -78,13 +79,13 @@
   --color-violet-border: #d9d2f0;
 
   /* Radius — softer cards, pill buttons */
-  --radius-card: 12px;
+  --radius-card: 10px;
   --radius-control: 8px;
   --radius-pill: 999px;
 
   /* Elevation: cards lift softly off the ivory ground (tinted, never black). */
   --shadow-sm: 0 1px 2px rgb(22 27 38 / 0.05);
-  --shadow-card: 0 1px 2px rgb(22 27 38 / 0.04), 0 8px 24px -14px rgb(22 27 38 / 0.14);
+  --shadow-card: 0 1px 1px rgb(10 42 80 / 0.03);
   --shadow-pop: 0 1px 2px rgb(22 27 38 / 0.06), 0 12px 32px -10px rgb(22 27 38 / 0.24);
 
   /* Type — ONE family site-wide. `--font-mono` deliberately resolves to the
@@ -93,7 +94,7 @@
      The ~640 `font-mono` utilities stay as semantic "this is a number" markers. */
   --font-sans: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-display: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: var(--font-serif), Georgia, "Times New Roman", serif;
 }
 
 :root {
@@ -106,9 +107,9 @@
 
   /* Legacy aliases kept so any lingering var(--background)/var(--foreground)
      references resolve to the new palette during the migration. */
-  --background: #f4f2ec;
-  --foreground: #161b26;
-  --font-display: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --background: #fbf7ee;
+  --foreground: #1c2b44;
+  --font-display: var(--font-serif), Georgia, "Times New Roman", serif;
 }
 
 * {
@@ -251,8 +252,9 @@ body {
     background: var(--color-surface);
     border-bottom-color: var(--color-line-soft);
   }
-  .panel-h .t { font-size: 13.5px; font-weight: 700; color: var(--color-ink); letter-spacing: -0.005em; }
-  .panel-h .m { font-size: 11.5px; color: var(--color-ink-3); }
+  /* Snapshot look: a card's title is a small navy eyebrow in capitals. */
+  .panel-h .t { font-size: 12.5px; font-weight: 600; color: var(--color-accent); letter-spacing: 0.14em; text-transform: uppercase; }
+  .panel-h .m { font-size: 12.5px; color: var(--color-ink-3); }
   /* Inside a hued panel the table header picks the same tint up, so a table
      reads as part of its section rather than as a grey slab. */
 
@@ -275,15 +277,14 @@ body {
      stacking two fills reads muddy. Column names are legible colour, not grey. */
   .data-table th {
     height: 32px; padding: 0 12px; text-align: left; white-space: nowrap;
-    font-size: 11px; font-weight: 600; letter-spacing: 0.01em;
-    font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em;
+    font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em;
     color: var(--color-ink-3);
-    background: var(--color-surface-2);
+    background: transparent;
     border-bottom: 1px solid var(--color-line);
   }
   .data-table td {
-    height: 40px; padding: 0 12px;
-    font-size: 12.5px; color: var(--color-ink);
+    height: 42px; padding: 0 12px;
+    font-size: 13.5px; color: var(--color-ink);
     border-bottom: 1px solid var(--color-line-soft);
   }
   /* Numerics never wrap (a split figure is unreadable); text cells DO, because
@@ -298,15 +299,15 @@ body {
   /* Page heading (Private Office): small eyebrow line, title, and an
      optional plain-English summary sentence under it. One clean sans face
      site-wide — no display serif (PM's call, Oct 2026). */
-  .page-eyebrow { font-size: 12.5px; color: var(--color-ink-3); }
+  .page-eyebrow { font-size: 12.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-ink-3); }
   .page-title {
-    margin: 0; font-family: var(--font-display); font-weight: 700;
-    font-size: 28px; line-height: 1.15; letter-spacing: -0.02em; color: var(--color-ink);
+    margin: 0; font-family: var(--font-display); font-weight: 600;
+    font-size: 34px; line-height: 1.15; letter-spacing: 0; color: var(--color-accent);
   }
   @media (max-width: 767px) { .page-title { font-size: 24px; } }
   .page-lede { margin: 0; max-width: 68ch; font-size: 14.5px; line-height: 1.55; color: var(--color-ink-2); }
   /* Headline numbers (KPI tiles): same face as the text, tabular, semibold. */
-  .figure { font-family: var(--font-display); font-weight: 600; font-variant-numeric: lining-nums tabular-nums; letter-spacing: -0.02em; }
+  .figure { font-family: var(--font-display); font-weight: 600; font-variant-numeric: lining-nums tabular-nums; letter-spacing: 0; color: var(--color-accent); }
 
   /* Styled hover tip (TooltipLayer) — replaces the browser's grey `title`
      tooltip. Dark chip so it reads as a layer above the light workspace. */

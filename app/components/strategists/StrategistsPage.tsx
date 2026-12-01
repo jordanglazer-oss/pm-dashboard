@@ -18,6 +18,7 @@
  */
 
 import { StrategyReportUpload } from "@/app/components/intake/ReportUpload";
+import { Currency } from "@/app/components/monitors/Monitors";
 import React, { useEffect, useMemo, useState } from "react";
 import type { ReportKind, ReportRank, StrategistReport } from "@/app/lib/strategist-reports";
 import type { FundstratView, StrategistView } from "@/app/api/fundstrat-view/route";
@@ -427,6 +428,12 @@ export default function StrategistsPage() {
       </Card>
       {group("strategists")}
       {group("technicals")}
+
+      {/* Currency: every FX view or forecast stated in ANY report on file surfaces here on its own. */}
+      <div className="flex flex-col gap-3">
+        <h2 className="px-1 text-[20px] font-bold tracking-tight text-ink">Currency outlook</h2>
+        <Currency onStrategists />
+      </div>
 
       <Explain prefKey="explain.strategists.stance" label="How the stance is set" className="px-1">
         <p className="text-[13px]">For reports filed from Nov 27 2026 on, the three-way view is set when the report is read, from the author&apos;s own stated conclusion for the report&apos;s main horizon, with the phrase it rests on shown as &ldquo;Based on&rdquo;; a report with no overall conclusion reads &ldquo;Not stated&rdquo;. &ldquo;Change from the prior report&rdquo; compares it with the same source&apos;s previous report on file.</p>

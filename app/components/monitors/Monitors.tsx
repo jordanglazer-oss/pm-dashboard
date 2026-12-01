@@ -43,7 +43,8 @@ export function Sentiment() {
 
 const firmLabel = (r: StrategistReport) => (r.firm === "Other" ? r.firmName || "Other" : r.firm === "JPM" ? "J.P. Morgan" : r.firm);
 
-function Currency() {
+/** The currency outlook: USD/CAD today, and every currency view stated in a report on file. Also shown on Strategists. */
+export function Currency({ onStrategists = false }: { onStrategists?: boolean }) {
   const { prices, at } = usePrices(["USDCAD=X"]);
   const usdcad = prices["USDCAD=X"] ?? null;
   const reports = useGet<StrategistReport[]>("/api/strategist-reports", (raw) => (raw as { reports?: StrategistReport[] })?.reports ?? null);
@@ -103,7 +104,7 @@ function Currency() {
       {fxReports.length > 0 && (
         <Card title="Currency reports" sub={`${fxReports.length} on file`}>
           <Bullets items={fxReports.slice(0, 12).map((r) => <><span className="font-semibold">{firmLabel(r)}</span> · {fmtAsOf(r.date)} · {r.summary?.stance ?? r.title}</>)} />
-          <Link href="/strategists" className="mt-3 inline-block text-[14px] font-semibold !text-accent underline">Open on Strategists</Link>
+          {!onStrategists && <Link href="/strategists" className="mt-3 inline-block text-[14px] font-semibold !text-accent underline">Open on Strategists</Link>}
         </Card>
       )}
     </>

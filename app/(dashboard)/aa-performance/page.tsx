@@ -18,6 +18,8 @@ import { HoldingHistoryPanel } from "@/app/components/HoldingHistoryPanel";
 import { RealizedGainsPanel } from "@/app/components/RealizedGainsPanel";
 import { ReturnSourcesPanel } from "@/app/components/ReturnSourcesPanel";
 import { TradeLogPanel } from "@/app/components/TradeLogPanel";
+import { JournalPanel } from "@/app/components/JournalPanel";
+import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { PerformanceTracker } from "@/app/components/PerformanceTracker";
 import { displayTicker } from "@/app/lib/ticker";
 
@@ -579,6 +581,7 @@ function computePeriodReturns(rawHistory: ValuePoint[]): Record<PeriodKey, numbe
 
 /* ─── Main Page ─── */
 export default function AAPerformancePage() {
+  const [journalOpen, toggleJournal] = usePersistedOpen("perf.journal", false);
   const [data, setData] = useState<AAPerformanceData>(defaultData);
   const [loading, setLoading] = useState(true);
   const [pimData, setPimData] = useState<PimPerformanceData | null>(null);
@@ -1024,6 +1027,18 @@ export default function AAPerformancePage() {
       {/* Where returns came from: summary → sleeves and holdings → currency, one date range. */}
       <ReturnSourcesPanel />
       <TradeLogPanel />
+
+      {/* The decision journal (was its own page): every logged decision against its sector since. Loads when opened. */}
+      <section className="panel">
+        <div className={`panel-h ${journalOpen ? "" : "!border-b-0"}`}>
+          <button type="button" onClick={toggleJournal} aria-expanded={journalOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left">
+            <span className="t">Decision journal</span>
+            <span className="m">every logged buy and sell, against its sector since</span>
+            <span className="ml-auto text-[13px] font-semibold text-accent underline">{journalOpen ? "Hide" : "Show"}</span>
+          </button>
+        </div>
+        {journalOpen && <div className="px-3.5 py-3"><JournalPanel embedded /></div>}
+      </section>
 
       {/* What we did. */}
       <HoldingHistoryPanel />
