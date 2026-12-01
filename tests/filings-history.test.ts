@@ -116,6 +116,22 @@ describe("buildFilingsDetail", () => {
   });
 });
 
+describe("a company that changes label between filings", () => {
+  it("reads two labels for the same figure as one series", () => {
+    const a = flows(50, 10, 20, 30, 40, 10, 20);
+    const c: Concepts = {
+      EarningsPerShareDiluted: { units: { "USD/shares": flows(4, 1, 2.2, 3.4, 5, 1.5, 3.2) } },
+      NetCashProvidedByUsedInOperatingActivities: usd(flows(450, 100, 210, 330, 520, 130, 300)),
+      // Years under one label, the part-year figures under another.
+      PaymentsToAcquirePropertyPlantAndEquipment: usd(a.filter((x) => x.form === "10-K")),
+      PaymentsToAcquireProductiveAssets: usd(a.filter((x) => x.form !== "10-K")),
+    };
+    const d = buildFilingsDetail(c, [{ month: "2025-08", day: "2025-08-31", close: 100 }], []);
+    expect(d.quarters[0].fcf).toBe(520 + 300 - 210 - (40 + 20 - 20));
+    expect(d.notes.join(" ")).toMatch(/Newest period in the SEC data: ends 2025-06-30, filed 2025-08-01/);
+  });
+});
+
 describe("year-end share count", () => {
   it("uses the last quarter's shares, not the full-year average (Apple, fiscal 2020)", () => {
     const sh = (start: string, end: string, val: number, filed: string, form = "10-Q"): Fact => f(start, end, val, filed, form);

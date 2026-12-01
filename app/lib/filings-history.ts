@@ -163,16 +163,23 @@ export const MAX_QUARTER_AGE_DAYS = 200;
 export function buildFilingsDetail(c: Concepts, prices: MonthPrice[], splits: Split[], opts: { financial?: boolean } = {}): FilingsDetail {
   const notes: string[] = [];
   const flow = (tags: readonly string[], unit = "USD", adjust: Adjust = "none") => tags.map((t) => periodsOf(c, t, unit, splits, adjust));
+  // Labels that mean the same thing are read as ONE series (a company that changes label between
+  // filings would otherwise have no year-earlier figure); where two report the same period, the first wins.
+  const same = (tags: readonly string[], unit = "USD", adjust: Adjust = "none"): Period[][] => {
+    const by = new Map<string, Period>();
+    for (const l of flow(tags, unit, adjust)) for (const x of l) if (!by.has(`${x.start}|${x.end}`)) by.set(`${x.start}|${x.end}`, x);
+    return [[...by.values()]];
+  };
   const inst = (tags: readonly string[]) => tags.map((t) => instantsOf(c, t));
   const P = {
-    eps: flow(TAGS.eps, "USD/shares", "perShare"),
+    eps: same(TAGS.eps, "USD/shares", "perShare"),
     netIncome: flow(TAGS.netIncome),
     shares: flow(TAGS.shares, "shares", "shares"),
     operatingIncome: flow(TAGS.operatingIncome),
-    da: flow(TAGS.da),
+    da: same(TAGS.da),
     daSplit: flow(TAGS.daSplit),
-    ocf: flow(TAGS.ocf),
-    capex: flow(TAGS.capex),
+    ocf: same(TAGS.ocf),
+    capex: same(TAGS.capex),
   };
   const I = {
     cash: inst(TAGS.cash), shortInvestments: inst(TAGS.shortInvestments), debtCombined: inst(TAGS.debtCombined), debtNoncurrent: inst(TAGS.debtNoncurrent),
@@ -269,7 +276,19 @@ export function buildFilingsDetail(c: Concepts, prices: MonthPrice[], splits: Sp
   });
   // Only the quarters a month actually used are kept for checking.
   const used = new Set(months.map((m) => m.quarterEnd));
-  return { quarters: quarters.filter((q) => used.has(q.end)), months, splits, notes };
+  // What the SEC data holds, so a figure that looks behind can be told from one that is missing.
+  const newest = P.eps.flat().sort((a, b) => b.end.localeCompare(a.end))[0];
+  const lastUsed = months[months.length - 1]?.quarterEnd ?? null;
+  if (newest) {
+    if (lastUsed && newest.end > lastUsed) notes.push(`The period ending ${newest.end} (filed ${newest.availableAt}) is in the SEC data but could not be used: a figure it needs from a year earlier is missing. The latest quarter used ends ${lastUsed}.`);
+    else notes.push(`Newest period in the SEC data: ends ${newest.end}, filed ${newest.availableAt}. Results announced since then are not counted until the 10-Q or 10-K is filed.`);
+  }
+  const kept = quarters.filter((q) => used.has(q.end));
+  const invAt = (end: string) => I.shortInvestments.some((l) => l.some((i) => i.end === end));
+  for (let i = 1; i < kept.length; i++) {
+    if (invAt(kept[i - 1].end) && !invAt(kept[i].end)) notes.push(`Short-term investments are not in the SEC data for the quarter ending ${kept[i].end} (they were the quarter before); cash is understated from then, which lifts EV/EBITDA slightly.`);
+  }
+  return { quarters: kept, months, splits, notes };
 }
 
 /** Link to the filing a figure came from. */
