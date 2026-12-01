@@ -71,7 +71,7 @@ describe("Strategist sources — which card a report lands on", () => {
   });
   it("there are no economists and every source has a group", () => {
     expect(STRATEGIST_SOURCES.every((s) => s.group === "strategists" || s.group === "technicals")).toBe(true);
-    expect(STRATEGIST_SOURCES.map((s) => s.id)).toEqual(["lee", "cembalest", "lakos-bujas", "calvasina", "rbc-pag", "mahaffy", "timmer", "sia-action", "rbc-fx", "newton", "sluymer"]);
+    expect(STRATEGIST_SOURCES.map((s) => s.id)).toEqual(["lee", "cembalest", "lakos-bujas", "calvasina", "mahaffy", "timmer", "sia-action", "rbc-fx", "newton", "sluymer"]);
   });
   it("Newton and Lee read from the Fundstrat view, under the note's own id", () => {
     const src = STRATEGIST_SOURCES.find((s) => s.id === "newton")!;
@@ -119,8 +119,8 @@ describe("Strategist intake — Nov 27 2026 sources and the fixed view", () => {
     expect(sourceOf(r({ firm: "JPM", kind: "strategy", author: "Michael Cembalest", title: "The Icarus Files" }))?.id).toBe("cembalest");
     expect(sourceOf(r({ firm: "RBC", kind: "strategy", author: "Lori Calvasina", title: "Higher Ground, Harder Climb" }))?.id).toBe("calvasina");
     expect(sourceOf(r({ firm: "RBC", kind: "strategy", author: "Sara Mahaffy, CFA", title: "TSX Valuations Getting Close To Compelling" }))?.id).toBe("mahaffy");
-    expect(sourceOf(r({ firm: "RBC", kind: "technical", title: "Trend & Cycle Roadmap - November 25th, 2026" }))?.id).toBe("rbc-pag");
-    expect(sourceOf(r({ firm: "RBC", kind: "technical", title: "The Long View - November 2026" }))?.id).toBe("rbc-pag");
+    expect(sourceOf(r({ firm: "RBC", kind: "technical", title: "Trend & Cycle Roadmap - November 25th, 2026" }))?.id).toBe("sluymer");
+    expect(sourceOf(r({ firm: "RBC", kind: "technical", title: "The Long View - November 2026" }))?.id).toBe("sluymer");
   });
   it("at filing, the source is read from the subject or the opening text; an unknown RBC strategy report matches none", () => {
     expect(sourceForFiling("RBC", "strategy", "RBC strategy report", "INVESTMENT STRATEGY RESEARCH The Pulse of the Market Lori Calvasina")?.id).toBe("calvasina");
@@ -139,12 +139,19 @@ describe("Strategist intake — Nov 27 2026 sources and the fixed view", () => {
 });
 
 describe("Strategists — RBC PAG and the US / Canada split (Nov 29 2026)", () => {
-  it("a PAG note lands on the RBC PAG card whatever type it was sent as; other RBC technical reports stay with Sluymer", () => {
+  it("everything from RBC PAG (Trend & Cycle, The Long View) sits on Sluymer's card whatever type it was sent as", () => {
     const r = (o: Partial<StrategistReport>) => rep({ id: "x", ...o });
-    expect(sourceOf(r({ firm: "RBC", kind: "strategy", title: "The Long View - November 2026" }))?.id).toBe("rbc-pag");
-    expect(sourceForFiling("RBC", "technical", "RBC technical report", "RBC Wealth Management Portfolio Advisory Group Trend & Cycle")?.id).toBe("rbc-pag");
+    expect(sourceOf(r({ firm: "RBC", kind: "strategy", title: "The Long View - November 2026" }))?.id).toBe("sluymer");
+    expect(sourceOf(r({ firm: "RBC", kind: "technical", title: "The Long View - November 2026" }))?.id).toBe("sluymer");
+    expect(sourceOf(r({ firm: "RBC", kind: "strategy", title: "Trend & Cycle Roadmap" }))?.id).toBe("sluymer");
+    expect(sourceOf(r({ firm: "RBC", kind: "technical", title: "Technical Market Update", subject: "Technical: RBC – PAG" }))?.id).toBe("sluymer");
+    expect(sourceForFiling("RBC", "technical", "RBC technical report", "RBC Wealth Management Portfolio Advisory Group Trend & Cycle")?.id).toBe("sluymer");
+    expect(sourceForFiling("RBC", "strategy", "RBC strategy report", "Portfolio Advisory Group The Long View")?.id).toBe("sluymer");
     expect(sourceOf(r({ firm: "RBC", kind: "technical", author: "Robert Sluymer", title: "Chart book" }))?.id).toBe("sluymer");
-    expect(STRATEGIST_SOURCES.find((s) => s.id === "rbc-pag")?.group).toBe("strategists");
+    // A strategist's own report is not taken for a PAG note.
+    expect(sourceOf(r({ firm: "RBC", kind: "strategy", author: "Lori Calvasina", title: "The Pulse of the Market" }))?.id).toBe("calvasina");
+    expect(sourceOf(r({ firm: "RBC", kind: "strategy", author: "Sara Mahaffy", title: "Canadian Compass" }))?.id).toBe("mahaffy");
+    expect(STRATEGIST_SOURCES.some((s) => s.id === "rbc-pag")).toBe(false);
   });
   it("every source has a region; Mahaffy and the RBC FX forecast are Canada", () => {
     expect(STRATEGIST_SOURCES.every((s) => s.region === "us" || s.region === "canada")).toBe(true);

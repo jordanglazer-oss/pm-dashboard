@@ -39,6 +39,7 @@ const FACTSET_COLS: { kind: string; head: string; title: string }[] = [
 ];
 import Link from "next/link";
 import { PageHeading } from "@/app/components/PageHeading";
+import { DropBox } from "@/app/components/intake/DropBox";
 
 type Status = {
   events: InboxEvent[];
@@ -1124,7 +1125,9 @@ export default function InboxPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <PageHeading lede="Everything that arrived by email, what it was read as, and where the data went." />
+      <PageHeading lede="Everything that arrived, by email or dropped here: what it was read as, and where the data went." />
+      {/* The drop box: any file, placed by its name and filed through the email intake. */}
+      <DropBox onFiled={() => void load(true)} />
       {/* Toolbar: the shell's top bar already names the page, so the first row
           is state + controls — webhook health, the last-100 tallies, the
           cached-events filter, and Refresh. */}

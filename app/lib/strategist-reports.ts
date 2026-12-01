@@ -73,6 +73,9 @@ export type ReportKind = "strategy" | "technical" | "fx";
 export type ReportLevel = { instrument: string; kind: "support" | "resistance" | "target" | "other"; value: string; note?: string };
 export type ReportFxView = { pair: string; view: string; forecast?: string; horizon?: string };
 
+/** One row of a ranked list the report IS (SIA's Asset Class Rank): its place, its name, and how many places it moved (+ up, − down). */
+export type ReportRank = { rank: number; name: string; change?: number };
+
 export type ReportSummary = {
   /**
    * The same framework as the Fundstrat dailies (Newton / Lee), set when the
@@ -96,6 +99,9 @@ export type ReportSummary = {
   levels: ReportLevel[];
   fx: ReportFxView[];
   topics: string[];
+  /** When the report is a ranked list (SIA's Asset Class Rank): every row in order, and the list's own title. */
+  ranks?: ReportRank[];
+  ranksTitle?: string;
   /** The few charts that carry the report's main points (only when the report was read as pages). */
   charts?: ReportChart[];
   model: string;
@@ -114,7 +120,7 @@ export type StrategistReport = {
   author?: string;
   title: string;
   subject: string;
-  source: "pdf" | "body" | "note";
+  source: "pdf" | "body" | "note" | "image";
   chars: number;
   /** Blob pathname of the full text. */
   textRef?: string;
@@ -189,8 +195,15 @@ Return ONE JSON object and nothing else:
   "levels": [{ "instrument": "S&P 500", "kind": "support | resistance | target | other", "value": "6,800", "note": "optional context" }],
   "fx": [{ "pair": "USD/CAD", "view": "what they expect, in a few words", "forecast": "1.38 by Q2 2027", "horizon": "optional" }],
   "topics": ["up to 6 short tags, e.g. \\"US equities\\", \\"rates\\", \\"CAD\\""],
-  "charts": [{ "page": 7, "title": "the chart's own title or a few words naming it", "takeaway": "one sentence: what the chart shows, with its figures as printed" }]
+  "charts": [{ "page": 7, "title": "the chart's own title or a few words naming it", "takeaway": "one sentence: what the chart shows, with its figures as printed" }],
+  "ranksTitle": "ONLY when the document is itself a ranked list (for example an asset class ranking): the list's own title, e.g. \\"Asset Class Rank\\". Otherwise \\"\\".",
+  "ranks": [{ "rank": 1, "name": "Cash", "change": 1 }]
 }
+
+"ranks" is ONLY for a document that is itself a ranked list: every row in the order printed, "rank" its place,
+"name" exactly as printed, and "change" the change in rank as printed (a positive number = moved up, a negative
+number = moved down, 0 when the row shows no change). An empty array for every other document. For a ranked list,
+"bullets" say what ranks first and last and what moved, and "view" is "not stated" unless the document states one.
 
 "full" is the complete summary: someone who reads only it should not need the document. Cover every section that
 carries a view, a forecast or a recommendation. "levels" and "fx" are empty arrays when the document has none.`;
@@ -214,6 +227,23 @@ function priorBlock(p: PriorForPrompt): string {
     ...(s.fx.length ? [`Currency: ${s.fx.map((f) => `${f.pair} ${f.forecast ?? f.view}`).join("; ")}`] : []),
     "--- END PRIOR REPORT ---",
   ].join("\n");
+}
+
+/** A ranked list as read: rows with a whole-number place and a name, in order, each place once; fewer than three rows is not a list. */
+export function shapeRanks(raw: unknown): ReportRank[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  const rows = raw
+    .map((x) => {
+      const o = (x ?? {}) as Record<string, unknown>;
+      const rank = Number(o.rank);
+      const change = Number(o.change);
+      return { rank, name: str(o.name, 60), ...(Number.isInteger(change) && change !== 0 && Math.abs(change) < 50 ? { change } : {}) };
+    })
+    .filter((r) => Number.isInteger(r.rank) && r.rank >= 1 && r.rank <= 60 && r.name && !seen.has(r.rank) && Boolean(seen.add(r.rank)))
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, 40);
+  return rows.length >= 3 ? rows : [];
 }
 
 type Extracted = { author: string; firm: string; title: string; reportDate: string; summary: ReportSummary };
@@ -260,6 +290,7 @@ function shape(raw: Record<string, unknown>): Extracted {
         .filter((c) => Number.isInteger(c.page) && c.page >= 1 && c.title && !seen.has(c.page) && Boolean(seen.add(c.page)))
         .slice(0, MAX_CHARTS)
     : [];
+  const ranks = shapeRanks(raw.ranks);
   const reportDate = str(raw.reportDate, 10);
   return {
     author: str(raw.author, 120),
@@ -271,7 +302,7 @@ function shape(raw: Record<string, unknown>): Extracted {
       ...(str(raw.viewBasis, 260) ? { viewBasis: str(raw.viewBasis, 260) } : {}),
       ...(str(raw.headline, 220) ? { headline: str(raw.headline, 220) } : {}),
       ...(str(raw.changeVsPrior, 500) ? { changeVsPrior: str(raw.changeVsPrior, 500) } : {}),
-      stance: str(raw.stance, 120) || "No overall stance stated", bullets: strs(raw.bullets, 6, 300), full, levels, fx, topics: strs(raw.topics, 6, 40), ...(charts.length ? { charts } : {}), model: SONNET_MODEL, at: new Date().toISOString() },
+      stance: str(raw.stance, 120) || "No overall stance stated", bullets: strs(raw.bullets, 6, 300), full, levels, fx, topics: strs(raw.topics, 6, 40), ...(ranks.length ? { ranks, ...(str(raw.ranksTitle, 80) ? { ranksTitle: str(raw.ranksTitle, 80) } : {}) } : {}), ...(charts.length ? { charts } : {}), model: SONNET_MODEL, at: new Date().toISOString() },
   };
 }
 
@@ -280,7 +311,13 @@ export function chartsWithin(charts: ReportChart[] | undefined, readPages: numbe
   return (charts ?? []).filter((c) => c.page <= readPages);
 }
 
-type ReadAs = { mode: "pages"; readPages: number } | { mode: "text" };
+type ReadAs = { mode: "pages"; readPages: number } | { mode: "text" } | { mode: "image" };
+
+/** What the model is given besides the text layer: the PDF (read as pages) or a picture of the report (a screenshot). */
+type Doc = { pdf?: { dataUrl: string; tailText?: (fromPage: number) => string }; image?: string } | null;
+
+/** Picture types the reader accepts. A phone's HEIC photo is not one: send a screenshot (PNG) or a JPEG. */
+export const REPORT_IMAGE_RE = /^data:image\/(png|jpeg|gif|webp);base64,/i;
 
 /** Tokens a page of a PDF costs when it is read as a document (text + image), at the upper end. */
 const TOKENS_PER_PAGE = 3_500;
@@ -305,8 +342,25 @@ async function ask(content: Anthropic.ContentBlockParam[], promptTokens: number,
  * plus the text of the rest (`tailText`). If that request fails and there is
  * a text layer, the report is read from its text as before (no charts).
  */
-async function extract(text: string, pdf?: { dataUrl: string; tailText?: (fromPage: number) => string } | null, prior?: PriorForPrompt | null): Promise<{ ex: Extracted; readAs: ReadAs }> {
+async function extract(text: string, doc?: Doc, prior?: PriorForPrompt | null): Promise<{ ex: Extracted; readAs: ReadAs }> {
   const instructions = prior ? `${SCHEMA}\n\n${priorBlock(prior)}` : SCHEMA;
+  const pdf = doc?.pdf;
+  // A screenshot or photo of the report: read as a picture.
+  const m = doc?.image ? REPORT_IMAGE_RE.exec(doc.image) : null;
+  if (doc?.image && !pdf) {
+    if (!m) throw new Error("that picture type cannot be read (send a PNG or JPEG screenshot, or the PDF)");
+    const media = `image/${m[1].toLowerCase()}` as "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+    const ex = await ask(
+      [
+        { type: "image", source: { type: "base64", media_type: media, data: doc.image.slice(doc.image.indexOf(",") + 1) } },
+        { type: "text", text: `${instructions}\n\nThe document is the picture above.` },
+      ],
+      2_500 + Math.ceil(instructions.length / 3.5),
+      "report as a picture",
+    );
+    delete ex.summary.charts;
+    return { ex, readAs: { mode: "image" } };
+  }
   if (pdf) {
     try {
       const head = await firstPages(pdf.dataUrl, PDF_PAGE_CAP);
@@ -352,7 +406,103 @@ async function saveText(id: string, text: string): Promise<{ textRef?: string; t
   }
 }
 
-export type FileResult = { ok: true; report: StrategistReport; duplicate: boolean } | { ok: false; error: string };
+export type FileResult = { ok: true; report: StrategistReport; duplicate: boolean; /** A report on file WITHOUT a summary got one on this pass. */ repaired?: boolean } | { ok: false; error: string };
+
+/** A report stored without a summary (the reading failed when it was filed) is not finished: a re-send, or the retry, reads it again. */
+export const needsSummary = (r: Pick<StrategistReport, "source" | "summary">): boolean => r.source !== "note" && !r.summary;
+
+/** The same source's most recent report with a summary, so a new summary can say what changed. Null when there is none (never guessed). */
+async function priorFor(parsed: ParsedSubject, subject: string, text: string, notId?: string): Promise<PriorForPrompt | null> {
+  try {
+    const all = await listStrategistReports();
+    const source = sourceForFiling(parsed.firm, parsed.kind, `${parsed.title} ${subject}`, text.slice(0, 4000));
+    const hit = source
+      ? all
+          .filter((r) => r.id !== notId && r.source !== "note" && r.summary && sourceOf(r)?.id === source.id)
+          .sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0]
+      : undefined;
+    return hit?.summary ? { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary } : null;
+  } catch (e) {
+    log.warn("could not look up the prior report:", e);
+    return null;
+  }
+}
+
+/**
+ * Read a report that is on file WITHOUT a summary and add the summary to that
+ * same record (same id, same expiry, same stored text). A reading that fails
+ * again leaves the record as it was, with the new reason. Nothing else on the
+ * record changes, and a record that already has a summary is never touched.
+ */
+async function addSummary(key: string, onFile: StrategistReport, text: string, doc: Doc, parsed: ParsedSubject, subject: string): Promise<FileResult> {
+  const pdf = doc?.pdf ?? null;
+  const redis = await getRedis();
+  const prior = await priorFor(parsed, subject, text, onFile.id);
+  try {
+    const got = await extract(text, doc, prior);
+    const ex = got.ex;
+    if (prior && ex.summary.changeVsPrior) ex.summary.priorId = prior.id;
+    let pdfRef = onFile.pdfRef;
+    if (pdf && ex.summary.charts?.length && blobConfigured() && !pdfRef) {
+      try {
+        pdfRef = `strategist-reports/${onFile.id}.pdf`;
+        await putDataUrl(pdfRef, pdf.dataUrl);
+      } catch (e) {
+        pdfRef = undefined;
+        log.warn("could not keep the PDF; the charts are listed without a page view:", e);
+      }
+    }
+    if (!pdfRef) delete ex.summary.charts; // a chart can only be shown from a kept PDF
+    const { summaryError: _was, ...rest } = onFile;
+    void _was;
+    const report: StrategistReport = {
+      ...rest,
+      ...(ex.author && !onFile.author ? { author: ex.author } : {}),
+      title: ex.title || onFile.title,
+      ...(pdfRef ? { pdfRef } : {}),
+      ...(got.readAs.mode === "pages" ? { readPages: got.readAs.readPages } : {}),
+      summary: ex.summary,
+    };
+    // Re-read right before the write: if another pass already added a summary, keep that one.
+    const now = await redis.get(key);
+    if (now) {
+      try {
+        const cur = JSON.parse(now) as StrategistReport;
+        if (!needsSummary(cur)) return { ok: true, report: cur, duplicate: true };
+      } catch {
+        /* unreadable: the write below replaces it with a readable record */
+      }
+    }
+    await redis.set(key, JSON.stringify(report), { KEEPTTL: true });
+    return { ok: true, report, duplicate: true, repaired: true };
+  } catch (e) {
+    const summaryError = e instanceof Error ? e.message : String(e);
+    log.warn("summary failed again:", summaryError);
+    return { ok: true, report: { ...onFile, summaryError }, duplicate: true };
+  }
+}
+
+/**
+ * Retry the summary of ONE report on file without one, from its stored text
+ * (no email needed; charts are not read, because the PDF was not kept). A
+ * report whose PDF had no text layer cannot be retried this way: re-send it.
+ */
+export async function retrySummary(id: string): Promise<{ id: string; ok: boolean; message: string }> {
+  const r = await getStrategistReport(id);
+  if (!r) return { id, ok: false, message: "not found" };
+  if (!needsSummary(r)) return { id, ok: true, message: "already has a summary" };
+  const text = r.fullText ?? "";
+  if (text.length < 200) return { id, ok: false, message: "no stored text to read (a scanned PDF): re-send the email" };
+  const { fullText: _t, ...onFile } = r;
+  void _t;
+  const parsed: ParsedSubject = { kind: r.kind, firm: r.firm, ...(r.firmName ? { firmName: r.firmName } : {}), title: r.title, date: r.date };
+  const res = await addSummary(`${REPORT_KEY_PREFIX}${id}`, onFile, text, null, parsed, r.subject);
+  if (!res.ok) return { id, ok: false, message: res.error };
+  return res.repaired ? { id, ok: true, message: `summary added (${res.report.summary?.stance ?? "no stance"})` } : { id, ok: false, message: res.report.summaryError ?? "no summary" };
+}
+
+const docOf = (input: { pdfDataUrl?: string; imageDataUrl?: string; tailText?: (fromPage: number) => string }): Doc =>
+  input.pdfDataUrl ? { pdf: { dataUrl: input.pdfDataUrl, tailText: input.tailText } } : input.imageDataUrl ? { image: input.imageDataUrl } : null;
 
 /**
  * File one emailed report: summarise (best effort), store the text in Blob,
@@ -363,8 +513,10 @@ export async function fileStrategistReport(input: {
   parsed: ParsedSubject;
   subject: string;
   text: string;
-  source: "pdf" | "body";
+  source: "pdf" | "body" | "image";
   today: string;
+  /** A picture of the report (a screenshot): read by the model as an image. Not kept. */
+  imageDataUrl?: string;
   /** The PDF itself: the model reads it as pages (text and charts), and it is kept so a key chart can be shown. */
   pdfDataUrl?: string;
   /** Pages in the PDF. */
@@ -373,7 +525,7 @@ export async function fileStrategistReport(input: {
   tailText?: (fromPage: number) => string;
 }): Promise<FileResult> {
   const { parsed, text } = input;
-  const hash = createHash("sha256").update(text || input.pdfDataUrl || input.subject).digest("hex").slice(0, 10);
+  const hash = createHash("sha256").update(text || input.pdfDataUrl || input.imageDataUrl || input.subject).digest("hex").slice(0, 10);
   const redis = await getRedis();
 
   // Same document already on file (the id ends in its content hash)? Stop
@@ -384,7 +536,10 @@ export async function fileStrategistReport(input: {
     const prior = await redis.get(first);
     if (prior) {
       try {
-        return { ok: true, report: JSON.parse(prior) as StrategistReport, duplicate: true };
+        const onFile = JSON.parse(prior) as StrategistReport;
+        // On file WITH a summary: nothing to do. On file WITHOUT one: read it again and add the summary to that record.
+        if (!needsSummary(onFile)) return { ok: true, report: onFile, duplicate: true };
+        return await addSummary(first, onFile, text, docOf(input), parsed, input.subject);
       } catch {
         /* unreadable: carry on and file it afresh under its own id */
       }
@@ -392,26 +547,13 @@ export async function fileStrategistReport(input: {
   }
 
   // The same source's most recent report with a summary, so the new summary can say what changed.
-  let prior: PriorForPrompt | null = null;
-  try {
-    const all = await listStrategistReports();
-    // The source is read from the subject and the opening of the document; with no match there is no prior (never guessed).
-    const source = sourceForFiling(parsed.firm, parsed.kind, `${parsed.title} ${input.subject}`, text.slice(0, 4000));
-    const hit = source
-      ? all
-          .filter((r) => r.source !== "note" && r.summary && sourceOf(r)?.id === source.id)
-          .sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0]
-      : undefined;
-    if (hit?.summary) prior = { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary };
-  } catch (e) {
-    log.warn("could not look up the prior report:", e);
-  }
+  const prior = await priorFor(parsed, input.subject, text);
 
   let ex: Extracted | null = null;
   let readPages: number | undefined;
   let summaryError: string | undefined;
   try {
-    const got = await extract(text, input.pdfDataUrl ? { dataUrl: input.pdfDataUrl, tailText: input.tailText } : null, prior);
+    const got = await extract(text, docOf(input), prior);
     ex = got.ex;
     if (got.readAs.mode === "pages") readPages = got.readAs.readPages;
     if (ex && prior && ex.summary.changeVsPrior) ex.summary.priorId = prior.id;
@@ -426,7 +568,14 @@ export async function fileStrategistReport(input: {
   const existing = await redis.get(key);
   if (existing) {
     try {
-      return { ok: true, report: JSON.parse(existing) as StrategistReport, duplicate: true };
+      const onFile = JSON.parse(existing) as StrategistReport;
+      // The same record, filed earlier without a summary, and this pass read it: add the summary to it.
+      if (needsSummary(onFile) && ex) {
+        const report: StrategistReport = { ...onFile, summaryError: undefined, title: ex.title || onFile.title, ...(ex.author && !onFile.author ? { author: ex.author } : {}), ...(readPages ? { readPages } : {}), summary: { ...ex.summary, charts: undefined } };
+        await redis.set(key, JSON.stringify(report), { KEEPTTL: true });
+        return { ok: true, report, duplicate: true, repaired: true };
+      }
+      return { ok: true, report: onFile, duplicate: true };
     } catch {
       /* unreadable record: fall through and leave it alone (NX below will not overwrite) */
     }

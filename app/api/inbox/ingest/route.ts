@@ -17,6 +17,7 @@ import {
 import { canonicalTicker, tickersEqual } from "@/app/lib/ticker";
 import { blobConfigured, putDataUrl, getDataUrl, deleteBlob } from "@/app/lib/blob-store";
 import { appendInboxEvent } from "@/app/lib/inbox-log";
+import { INTERNAL_CALL_HEADER, INTERNAL_CALL_TOKEN } from "@/app/lib/internal-call";
 import { classifySubject, dispatchInbox, handleFundReport, isFactsetAlertSender, isFactsetAlertBody } from "@/app/lib/inbox-dispatch";
 
 // Post-response work (earnings comparison + thesis review via after()) runs
@@ -192,14 +193,19 @@ async function persistReportToRedis(args: {
 
 export async function POST(request: NextRequest) {
   // ── Auth ────────────────────────────────────────────────────────────
-  const secret = process.env.INBOX_SECRET;
-  if (!secret) {
-    await appendInboxEvent({ status: "error", message: "INBOX_SECRET env var is not configured" });
-    return NextResponse.json({ error: "Inbox secret not configured" }, { status: 503 });
-  }
-  const authHeader = request.headers.get("authorization") ?? "";
-  if (authHeader !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // A file dropped on the page by a signed-in user is handed to this same handler from inside the server
+  // (POST /api/intake/drop). It proves itself with a token that exists only in this process's memory.
+  const internal = request.headers.get(INTERNAL_CALL_HEADER) === INTERNAL_CALL_TOKEN;
+  if (!internal) {
+    const secret = process.env.INBOX_SECRET;
+    if (!secret) {
+      await appendInboxEvent({ status: "error", message: "INBOX_SECRET env var is not configured" });
+      return NextResponse.json({ error: "Inbox secret not configured" }, { status: 503 });
+    }
+    const authHeader = request.headers.get("authorization") ?? "";
+    if (authHeader !== `Bearer ${secret}`) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
   }
 
   // ── Parse body ──────────────────────────────────────────────────────

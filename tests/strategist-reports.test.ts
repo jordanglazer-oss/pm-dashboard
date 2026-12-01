@@ -36,3 +36,25 @@ describe("classifySubject", () => {
     expect(classifySubject("SIA weekly")).toBe("sia");
   });
 });
+
+describe("a report that is a ranked list (SIA's Asset Class Rank)", () => {
+  it("keeps every row in order with its move in rank", async () => {
+    const { shapeRanks } = await import("@/app/lib/strategist-reports");
+    const rows = shapeRanks([
+      { rank: 2, name: "U.S. Equity", change: -1 },
+      { rank: 1, name: "Cash", change: 1 },
+      { rank: 3, name: "Intl Equity", change: -2 },
+      { rank: 6, name: "Bond", change: 0 },
+      { rank: 7, name: "Commodities" },
+    ]);
+    expect(rows.map((r) => r.name)).toEqual(["Cash", "U.S. Equity", "Intl Equity", "Bond", "Commodities"]);
+    expect(rows[0]).toEqual({ rank: 1, name: "Cash", change: 1 });
+    expect(rows[3]).toEqual({ rank: 6, name: "Bond" }); // no change is left out, never shown as a move
+  });
+  it("is empty for anything that is not a list", async () => {
+    const { shapeRanks } = await import("@/app/lib/strategist-reports");
+    expect(shapeRanks(undefined)).toEqual([]);
+    expect(shapeRanks([{ rank: 1, name: "Only one" }])).toEqual([]);
+    expect(shapeRanks([{ rank: 1, name: "A" }, { rank: 1, name: "Dup" }, { rank: "x", name: "B" }])).toEqual([]);
+  });
+});

@@ -50,7 +50,7 @@ import { logResearchRemovals } from "./research-removals";
 import type { ResearchState } from "./defaults";
 import { defaultResearch, defaultMarketData } from "./defaults";
 import { appendStrategistNote } from "./forward-looking";
-import { fileStrategistReport, parseReportSubject } from "./strategist-reports";
+import { REPORT_IMAGE_RE, fileStrategistReport, parseReportSubject } from "./strategist-reports";
 import { syncCoreListsFromLeeNote, describeCoreSync } from "./fundstrat-core-from-note";
 import { easternToday } from "./date-eastern";
 import { extractPdfPageTexts, extractPdfText } from "./pdf-text";
@@ -450,8 +450,9 @@ export async function handleStrategyReport(subject: string, bodyText: string, da
   if (!parsed) return { ok: false, kind, status: 400, message: "Subject is not a Strategy: / Technical: / FX: report" };
 
   let text = "";
-  let source: "pdf" | "body" = "body";
+  let source: "pdf" | "body" | "image" = "body";
   let pdfForModel: string | undefined;
+  let imageForModel: string | undefined;
   let pageTexts: string[] = [];
   const detail: Record<string, unknown> = { firm: parsed.firm, reportKind: parsed.kind };
 
@@ -472,16 +473,22 @@ export async function handleStrategyReport(subject: string, bodyText: string, da
       text = "";
       detail.imageOnly = true;
     }
+  } else if (dataUrl && isImageDataUrl(dataUrl)) {
+    // A screenshot or photo of the report (SIA's Asset Class Rank arrives this way): read as a picture.
+    if (!REPORT_IMAGE_RE.test(dataUrl)) return { ok: false, kind, status: 400, message: "That picture type cannot be read. Send a PNG or JPEG screenshot, or the PDF." };
+    source = "image";
+    imageForModel = dataUrl;
+    detail.image = true;
   } else {
     const stripped = stripEmailFooter((bodyText ?? "").trim());
     text = stripped.text;
     if (text.length < 200) {
-      return { ok: false, kind, status: 400, message: `Report email had no usable content (${text.length} chars) — attach the PDF, or paste the report text into the body.` };
+      return { ok: false, kind, status: 400, message: `Report email had no usable content (${text.length} chars) — attach the PDF or a screenshot, or paste the report text into the body.` };
     }
   }
 
   const res = await fileStrategistReport({
-    parsed, subject, text, source, today: easternToday(), pdfDataUrl: pdfForModel,
+    parsed, subject, text, source, today: easternToday(), pdfDataUrl: pdfForModel, imageDataUrl: imageForModel,
     ...(typeof detail.pages === "number" ? { pages: detail.pages } : {}),
     tailText: (fromPage) => pageTexts.slice(fromPage).map((t) => t.trim()).filter(Boolean).join("\n\n"),
   });
@@ -490,6 +497,8 @@ export async function handleStrategyReport(subject: string, bodyText: string, da
   const who = [r.firm === "Other" ? r.firmName || "Other" : r.firm, r.author].filter(Boolean).join(" · ");
   detail.id = r.id;
   detail.date = r.date;
+  if (res.repaired) return { ok: true, kind, message: `${who}: summary added to the report already on file (${r.date}, "${r.title}") · stance: ${r.summary?.stance ?? "not stated"}`, detail };
+  if (res.duplicate && !r.summary) return { ok: true, kind, message: `${who}: on file WITHOUT a summary, and reading it failed again (${r.summaryError ?? "summary unavailable"})`, detail };
   if (res.duplicate) return { ok: true, kind, message: `${who}: already on file (${r.date}, "${r.title}") — not stored twice`, detail };
   if (r.summary?.charts?.length) detail.charts = r.summary.charts.length;
   if (r.readPages && r.pages && r.readPages < r.pages) detail.readAsPages = `${r.readPages} of ${r.pages}`;
