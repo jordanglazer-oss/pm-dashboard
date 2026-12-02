@@ -55,7 +55,7 @@ const STILL_SENT = [
   "backup-stale-", // safety alarm: no backup for over 30 hours
   "provider-", // a request the PM sends by pressing a button, not a notification
   "health-report-", // the weekly health check (backups, storage, jobs, report filing) — the PM asked for it back, 2026-11-29
-  "fund-reports-", // the monthly "send updated Morningstar fund reports" reminder — the PM asked for it, 2026-11-29
+  "notify-", // the three notifications the team chose to be emailed (Dec 2 2026): a holding's unexplained move, earnings vs expectations, a watchlist name at its target buy price — see app/lib/agents/notify-policy.ts
 ];
 
 /** True when this mail is held by the pause (decided by its id prefix). */

@@ -2,6 +2,7 @@ import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
 import { enqueueMail } from "@/app/lib/mail-outbox";
 import { watcherDef } from "./registry";
+import { emailsNow } from "./notify-policy";
 import type { AgentFlag } from "./flags";
 
 /**
@@ -24,7 +25,7 @@ import type { AgentFlag } from "./flags";
  */
 
 const log = createLogger("Flag-mail");
-const SITE = "https://pm-dashboard-7rr9.vercel.app";
+const SITE = "https://www.dfwdashboard.app";
 const STATE_KEY = "pm:agent-state:audit-email";
 const MAX_NOW = 8;
 
@@ -42,10 +43,10 @@ function block(f: AgentFlag): string[] {
   return lines;
 }
 
-/** Email one HIGH flag right away. True when a mail was queued. */
+/** Email one flag right away when it is one of the three emailed kinds (notify-policy.ts), whatever its priority. True when a mail was queued. */
 export async function emailFlagNow(flag: AgentFlag): Promise<boolean> {
   try {
-    if (flag.priority !== "high") return false;
+    if (!emailsNow(flag)) return false;
     const to = recipients();
     if (!to) return false;
     const redis = await getRedis();
@@ -54,10 +55,10 @@ export async function emailFlagNow(flag: AgentFlag): Promise<boolean> {
     if (n === 1) await redis.expire(counter, 3 * 86400);
     if (n > MAX_NOW) return false; // still in tonight's email
     return await enqueueMail({
-      id: `flag-${flag.id}`,
+      id: `notify-${flag.id}`,
       to,
       subject: `Portfolio flag — ${flag.ticker ? `${flag.ticker}: ` : ""}${flag.title}`.slice(0, 180),
-      text: [...block(flag), "", `Open it: ${SITE}/monitor`, "", "This is a flag to look at, not an instruction. Nothing was traded or changed."].join("\n"),
+      text: [...block(flag), "", `Open it: ${SITE}/notifications`, "", "This is a flag to look at, not an instruction. Nothing was traded or changed."].join("\n"),
       queuedAt: new Date().toISOString(),
     });
   } catch (e) {
@@ -100,7 +101,7 @@ export function buildAuditEmail(flags: AgentFlag[], since: string, now: Date = n
   lines.push("", "STILL OPEN", "----------");
   lines.push(open.length ? `${open.length} open (${openHigh} high)${oldest ? `; the oldest was raised ${oldest.createdAt.slice(0, 10)}: ${oldest.ticker ? `${oldest.ticker} — ` : ""}${oldest.title}` : ""}.` : "Nothing open.");
   if (resolved.length) lines.push(`${resolved.length} resolved since the last email.`);
-  lines.push("", `Monitor: ${SITE}/monitor`, "", "Flags are things to look at, not instructions. Nothing was traded or changed.");
+  lines.push("", `Notifications: ${SITE}/notifications`, "", "Flags are things to look at, not instructions. Nothing was traded or changed.");
 
   return {
     subject: `Portfolio audit ${day} — ${hi.length ? `${hi.length} need a look` : fresh.length ? `${fresh.length} new` : "nothing new"}`,

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { runStanceWatch } from "@/app/lib/agents/stance-watch";
+import { runHedgeChecks } from "@/app/lib/agents/hedge-checks";
 import { runManagerWatch } from "@/app/lib/agents/manager-watch";
 import { runWatchlistAlerts } from "@/app/lib/agents/watchlist-alerts";
 import { listFlags } from "@/app/lib/agents/flags";
@@ -9,8 +9,9 @@ import { sendAuditEmail } from "@/app/lib/agents/flag-mail";
 import { sendFundReportReminderIfDue } from "@/app/lib/fund-report-reminder";
 
 /**
- * GET /api/cron/stance-watch — weekday after-close stance watch + hedge
- * window (22:00 UTC = 17:00 EST / 18:00 EDT, see vercel.json). CRON_SECRET
+ * GET /api/cron/stance-watch — weekday after-close job. The stance watch itself
+ * was RETIRED Dec 2 2026 (the route keeps its name for the schedule); it now
+ * starts with the hedge checks (app/lib/agents/hedge-checks.ts) (22:00 UTC = 17:00 EST / 18:00 EDT, see vercel.json). CRON_SECRET
  * bearer; /api/cron/* is exempt from the cookie middleware.
  * Also runs the monthly Manager Evaluator when this month has not been
  * reviewed yet (returns at once otherwise).
@@ -30,8 +31,9 @@ export async function GET(req: NextRequest) {
   if (!cronSecret) return NextResponse.json({ error: "CRON_SECRET env var not configured" }, { status: 500 });
   if (req.headers.get("authorization") !== `Bearer ${cronSecret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    const out = await runStanceWatch();
-    console.log(`[cron/stance-watch] ${out.skipped ?? out.error ?? `${out.state?.changes?.length ?? 0} changes, hedge window ${out.state?.hedgeWindow.window}`}`);
+    // The stance watch (regime label changes) was retired Dec 2 2026. Its two hedge readings are now plain rules on the hedge log and saved option prices.
+    const out = await runHedgeChecks();
+    console.log(`[cron/stance-watch] hedge checks: ${out.skipped ?? out.error ?? `${out.expiring} expiring, cheap ${out.cheap}, ${out.raised.length} new`}`);
     let manager: unknown = null;
     try {
       const m = await runManagerWatch();

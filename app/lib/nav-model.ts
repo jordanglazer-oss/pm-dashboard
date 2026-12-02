@@ -75,7 +75,8 @@ export const NAV_GROUPS: NavGroup[] = [
       // Kept for now at the PM's request (Dec 2026); to be made more automatic.
       { key: "themes", label: "Themes", href: "/themes", icon: "star" },
       { key: "inbox", label: "Inbox", href: "/inbox", icon: "inbox" },
-      { key: "monitor", label: "Watchers", href: "/monitor", icon: "eye" },
+      // Dec 2 2026: replaces "Watchers". The older page (run logs, spend, switches) is still at /monitor.
+      { key: "notifications", label: "Notifications", href: "/notifications", icon: "eye", match: (p) => p === "/monitor" },
       // Kept at the bottom at the PM's request (Dec 2026): scoring is a smaller part of the process, but stays one click away.
       { key: "scoring", label: "PIM Scoring", href: "/scoring", icon: "table" },
     ],

@@ -314,9 +314,9 @@ async function checkJobs(redis: Redis, now: Date, perf: PimPerformanceData | nul
   const lastHoldings = await newestDatedKey(redis, "pm:agent-run:holdings-day:");
   out.push(jobLine("job-holdings-watch", "Job: holdings watch", lastHoldings, expectedClose, "Big moves in held names are not being checked."));
 
-  // Stance watch — 22:00 UTC weekdays.
-  const stance = parse<{ date?: string } | null>(await redis.get("pm:agent-state:stance"), null);
-  out.push(jobLine("job-stance-watch", "Job: stance & hedge-window watch", stance?.date ?? null, expectedClose, "Regime and hedge-window changes are not being watched."));
+  // Evening checks — 22:00 UTC weekdays (the stance watch was retired Dec 2 2026; hedge checks stamp the run).
+  const stance = parse<{ date?: string } | null>(await redis.get("pm:agent-state:hedge-checks"), null);
+  out.push(jobLine("job-stance-watch", "Job: evening checks (hedges, watchlist, audit)", stance?.date ?? null, expectedClose, "Expiring hedges, watchlist targets and the thesis audit are not being checked."));
 
   // Sunday memo — Sundays 22:00 UTC.
   const lastMemo = await newestDatedKey(redis, "pm:agent-memo:");

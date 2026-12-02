@@ -1,3 +1,4 @@
+import { isSilenced } from "./notify-policy";
 import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
 import { enqueueMail } from "@/app/lib/mail-outbox";
@@ -424,7 +425,8 @@ export async function runDevilsAdvocate(opts: { month?: string; force?: boolean;
         const results = (await readMonth(month)).filter((r) => held.some((h) => h.symbol === r.ticker));
         const email = buildDaEmail(out.reviewOn, results);
         const wouldNot = results.filter((r) => r.verdict === "would not buy today").map((r) => r.ticker);
-        await raiseFlag({
+        // The "write-ups are ready" notice is no longer raised (Dec 2 2026): the write-ups are read on the Review page.
+        if (!isSilenced({ watcher: DA_WATCHER, dedupeKey })) await raiseFlag({
           watcher: DA_WATCHER,
           priority: "low",
           dedupeKey,

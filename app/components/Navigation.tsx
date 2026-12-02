@@ -1,5 +1,6 @@
 "use client";
 
+import { isSilenced } from "@/app/lib/agents/notify-policy";
 import { TAB_ALIASES } from "@/app/lib/hubs";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -246,6 +247,28 @@ export function Navigation() {
   // The canonical regime label (pm:market-regime composite) for the top bar —
   // shown once here, with its dial on the Brief. Read-only, cached GET.
   const [regime, setRegime] = useState<{ label: string; score: number | null } | null>(null);
+  // Open notifications (the same list the Notifications page shows), for the count beside its sidebar entry.
+  // Read-only GET; refreshed every 5 minutes and when the page marks one Done / Dismissed.
+  const [notifCount, setNotifCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetch("/api/agents/flags", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (!alive || !Array.isArray(j?.flags)) return;
+          setNotifCount((j.flags as { status: string; watcher: string; dedupeKey?: string }[]).filter((f) => f.status === "open" && !isSilenced(f)).length);
+        })
+        .catch(() => {});
+    load();
+    const timer = setInterval(load, 5 * 60_000);
+    window.addEventListener("pm:notifications-changed", load);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      window.removeEventListener("pm:notifications-changed", load);
+    };
+  }, []);
   useEffect(() => {
     let alive = true;
     const load = () =>
@@ -397,6 +420,9 @@ export function Navigation() {
                     <span>{it.label}</span>
                     {it.mergeInto && <span className={`text-[10.5px] font-normal ${on ? "text-ink-3" : "text-rail-ink-3"}`}>→ {it.mergeInto}</span>}
                   </span>
+                  {it.key === "notifications" && notifCount > 0 && (
+                    <span className="ml-auto rounded-full bg-neg px-1.5 text-[11px] font-semibold leading-[18px] text-white" aria-label={`${notifCount} open`}>{notifCount}</span>
+                  )}
                 </Link>
               );
             })}
@@ -543,7 +569,7 @@ export function Navigation() {
         aria-label="More pages"
       >
         <TabIcon tab="More" className="w-5 h-5" />
-        <span className={`text-[11px] ${mobileOnMore ? "font-semibold" : ""}`}>More</span>
+        <span className={`text-[11px] ${mobileOnMore ? "font-semibold" : ""}`}>More{notifCount > 0 ? ` (${notifCount})` : ""}</span>
       </button>
     </nav>
 
@@ -573,6 +599,7 @@ export function Navigation() {
                       }`}
                     >
                       {i.label}
+                      {i.key === "notifications" && notifCount > 0 && <span className="ml-2 rounded-full bg-neg px-2 py-0.5 text-[12px] font-semibold text-white">{notifCount}</span>}
                     </Link>
                   ))}
                 </div>

@@ -42,6 +42,25 @@ Out of the sidebar and the phone menu, still open by address, nothing deleted:
 
 Kept in the sidebar under "Other": **Themes** (kept for now; to be made more automatic), **Review** (kept; to be refined to the new look and to what matters at the monthly meeting), Positioning, Inbox, Watchers, PIM Scoring.
 
+### Notifications, Dec 2 2026 (Jordan's decisions, check by check)
+
+| Check | Decision |
+|---|---|
+| Holding moves sharply, not explained by market or sector | Keep. In the app AND emailed |
+| Earnings against expectations | Keep. In the app AND emailed |
+| Watchlist name at its target buy price | Keep. In the app AND emailed |
+| Analyst target cuts | Keep. In the app only |
+| Weight drift, concentration | Switched off (no longer raised) |
+| Fund manager trailing its category | Keep. In the app only |
+| Hedge expiring within 3 weeks; hedging unusually cheap | Keep, rebuilt on the hedge log and saved option prices. In the app only |
+| Missing fund report, daily inputs not entered, backup | In the app (live "Housekeeping" rows). A FAILED backup still emails |
+| Stance watch (regime label changes) | Switched off |
+| Monthly devil's advocate | Keep. Shown on the Review page, not as a notification |
+| Theme review, Sunday memo | Keep running quietly, in the app only; judge their value over a month |
+| Intraday price alerts, backup alarms | Still emailed, as before |
+
+Still to do: installable phone app with push notifications (after go-live). Not yet decided: whether the thesis housekeeping items (no signed thesis, pillar on watch) are still wanted now that the Thesis page is out of the sidebar.
+
 ## 2. Running with no page of their own
 
 | Item | What it does | Status |

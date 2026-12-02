@@ -16,6 +16,7 @@ import { AppIcon } from "@/app/components/AppIcon";
 import { THESIS_VERDICT_LABEL, type ThesisVerdict } from "@/app/lib/thesis-verdict";
 import type { PimProfileType } from "@/app/lib/pim-types";
 import { PageHeading } from "@/app/components/PageHeading";
+import { DevilsAdvocateSection } from "@/app/components/DevilsAdvocateSection";
 
 /**
  * /review — the monthly meeting's one-pager and the daily portfolio hub.
@@ -430,6 +431,9 @@ export default function ReviewPage() {
           </div>
         )}
       </CollapsibleSection>
+
+      {/* The monthly case against each holding, read with the review (moved here from Watchers, Dec 2 2026). */}
+      <DevilsAdvocateSection />
 
       <ModelVersions onRestored={async () => { await reloadPimModels(); }} />
 

@@ -64,7 +64,7 @@ async function gather(today: string): Promise<string> {
   const redis = await getRedis();
   const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
   const nextWeek = new Date(Date.now() + 8 * 86_400_000).toISOString().slice(0, 10);
-  const [spyW, qqqW, tsxW, smhW, vixW, flags, events, stance, manager, hedges, themesView, stocksRaw, thesesRaw, regimeRaw] = await Promise.all([
+  const [spyW, qqqW, tsxW, smhW, vixW, flags, events, stanceOnFile, manager, hedges, themesView, stocksRaw, thesesRaw, regimeRaw] = await Promise.all([
     weekSeries("SPY"),
     weekSeries("QQQ"),
     weekSeries("^GSPTSE"),
@@ -80,6 +80,8 @@ async function gather(today: string): Promise<string> {
     redis.get("pm:position-theses"),
     redis.get("pm:market-regime"),
   ]);
+  // The stance watch was retired Dec 2 2026: a reading more than a week old is not this week's and is left out.
+  const stance = stanceOnFile && stanceOnFile.date >= weekAgo ? stanceOnFile : null;
   const parse = <T,>(raw: string | null, fb: T): T => {
     try {
       return raw ? (JSON.parse(raw) as T) : fb;
@@ -131,7 +133,7 @@ async function gather(today: string): Promise<string> {
     ...(company.length ? company.slice(0, 15).map((e) => `- ${e.date} ${e.ticker} ${pct(e.movePct)} (after the closest benchmark ${pct(e.residualPct)})${e.peers?.length ? ` · fell with: ${e.peers.join(", ")}` : ""}: ${e.cause ?? e.notFlaggedReason ?? "no cause found"}${e.groupWide ? " [group-wide cause]" : ""}${e.provisional && !e.reconciled ? " [provisional, FactSet pending]" : ""}${e.reconciled ? ` [FactSet ${e.reconciled.verdict}]` : ""}`) : ["- none"]),
     ``,
     `=== STANCE ===`,
-    stance ? Object.values(stance.signalText).join("\n") : "no stance reading yet",
+    stance ? Object.values(stance.signalText).join("\n") : "no stance reading on file (the stance watch is retired)",
     stance ? `Hedge window: ${stance.hedgeWindow.window} — ${stance.hedgeWindow.tests.map((t) => `${t.label}: ${t.pass === true ? "yes" : t.pass === false ? "no" : "?"}`).join("; ")}` : "",
     `Hedges on the books: ${active.length ? active.map((h) => describeHedge(h)).join("; ") : "none"}`,
     ``,

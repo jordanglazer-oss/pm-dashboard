@@ -1,3 +1,4 @@
+import { isSilenced } from "./notify-policy";
 import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
 import { bucketTests, type BucketStock } from "@/app/lib/sleeve-targets";
@@ -201,7 +202,8 @@ export async function runPortfolioAudit(): Promise<AuditResult> {
     if (!ok) return { ...base, ok: true, skipped: "pm:pim-models or pm:position-theses could not be read — nothing flagged" };
     const first = auditFindings(models, stocks, theses, today);
     const held = first.held;
-    const findings = [...first.findings, ...(await extraFindings(models, stocks, books, analyst, held, today))];
+    // Weight drift and concentration are no longer raised (the team's call, Dec 2 2026; notify-policy.ts).
+    const findings = [...first.findings, ...(await extraFindings(models, stocks, books, analyst, held, today))].filter((f) => !isSilenced({ watcher: WATCHER, dedupeKey: f.dedupeKey }));
     const flags = await listFlags();
     const raised: string[] = [];
     const alreadyOnFile: string[] = [];
