@@ -17,6 +17,7 @@
  * is a hand-set stance (POST /api/strategist-stance, one id at a time).
  */
 
+import { LevelTable } from "@/app/components/LevelTable";
 import { StrategyReportUpload } from "@/app/components/intake/ReportUpload";
 import { Currency } from "@/app/components/monitors/Monitors";
 import React, { useEffect, useMemo, useState } from "react";
@@ -186,7 +187,7 @@ function FullSummary({ r }: { r: StrategistReport }) {
       {s && s.levels.length > 0 && (
         <div>
           <div className="mb-1 text-[14px] font-bold">Levels named in the report</div>
-          <Bullets items={s.levels.map((l) => <><span className="font-semibold">{l.instrument}</span> · {l.kind} {l.value}{l.note ? ` — ${l.note}` : ""}</>)} />
+          <LevelTable rows={s.levels.map((l) => ({ instrument: l.instrument, kind: l.kind, value: l.value, note: l.note }))} />
         </div>
       )}
       {s && s.fx.length > 0 && (

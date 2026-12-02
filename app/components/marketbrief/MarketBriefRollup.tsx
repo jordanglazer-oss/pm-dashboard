@@ -17,6 +17,7 @@
  * The AI-written brief at /brief keeps generating in the background.
  */
 
+import { LevelTable, type LevelRow } from "@/app/components/LevelTable";
 import { MorningNotePanel } from "@/app/components/brief/MorningNotePanel";
 import React, { useMemo } from "react";
 import Link from "next/link";
@@ -25,7 +26,7 @@ import type { FundstratView } from "@/app/api/fundstrat-view/route";
 import type { HedgingHistory } from "@/app/api/kv/hedging-history/route";
 import type { ActiveLevel } from "@/app/lib/fundstrat-levels";
 import type { MarketBriefData } from "@/app/lib/market-brief-load";
-import { collectLevels, fmtLineChange, fmtLineValue, levelText, splitLevels, type BriefEarningsRow, type BriefLevel, type MarketLineItem } from "@/app/lib/market-brief";
+import { collectLevels, fmtLineChange, fmtLineValue, splitLevels, type BriefEarningsRow, type BriefLevel, type MarketLineItem } from "@/app/lib/market-brief";
 import { STRATEGIST_SOURCES, latestRead, resolveStance, strategistRollup, type FundstratReads, type StanceOverrides } from "@/app/lib/strategist-sources";
 import { HEADLINE_DEFAULT, hedgeHeadline } from "@/app/lib/hedging-headline";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
@@ -105,17 +106,42 @@ function Line({ id, label, line, date, href, hrefLabel, children }: { id: string
   );
 }
 
-function LevelItems({ levels }: { levels: BriefLevel[] }) {
+const levelRows = (levels: BriefLevel[]): LevelRow[] => levels.map((l) => ({ instrument: l.label || undefined, kind: l.kind, value: l.value, note: l.note, who: l.who, date: fmtAsOf(l.date) }));
+
+const STANCE_TAG: Record<string, string> = { Positive: "border-pos/30 bg-pos-soft text-pos", Negative: "border-neg/30 bg-neg-soft text-neg", Neutral: "border-line bg-surface-2 text-ink-2" };
+
+/** One source per row: who, where, their stance as a tag, and the date of the report it comes from. */
+function SourceRows({ rows }: { rows: { name: string; firm: string; stance: string | null; date: string | null; text: string }[] }) {
   return (
-    <>
-      {levels.map((l, i) => (
-        <span key={`${l.who}-${l.kind}-${l.value}-${i}`}>
-          {i > 0 ? <span className="text-ink-3"> · </span> : null}
-          <span className="text-ink">{l.label ? `${l.label} ` : ""}{levelText(l)}</span>
-          <span className="text-ink-3"> ({l.who}, {fmtAsOf(l.date)})</span>
-        </span>
-      ))}
-    </>
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse">
+        <tbody>
+          {rows.map((d) => (
+            <tr key={d.name} className="last:[&>td]:border-b-0">
+              <td className="w-[210px] whitespace-nowrap border-b border-line-soft py-2 pr-3 text-[14px] font-semibold text-ink">{d.name}</td>
+              <td className="border-b border-line-soft px-3 py-2 text-[13.5px] text-ink-3">{d.firm}</td>
+              <td className="w-[230px] border-b border-line-soft px-3 py-2 text-[13.5px]">
+                {d.stance ? <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[12px] font-semibold ${STANCE_TAG[d.stance] ?? "border-line bg-surface text-ink-3"}`}>{d.stance}</span> : <span className="text-ink-3">{d.text}</span>}
+              </td>
+              <td className="w-[90px] whitespace-nowrap border-b border-line-soft py-2 pl-3 text-right text-[13px] text-ink-3">{d.date ? fmtAsOf(d.date) : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** One group of levels: its name as a small heading, then one level per row. */
+function LevelGroup({ name, levels }: { name: string; levels: BriefLevel[] }) {
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline gap-2">
+        <span className="text-[15px] font-semibold text-ink">{name}</span>
+        <span className="text-[13px] text-ink-3">{levels.length ? `${levels.length} ${levels.length === 1 ? "level" : "levels"}` : "no levels on file"}</span>
+      </div>
+      {levels.length > 0 && <LevelTable rows={levelRows(levels)} />}
+    </div>
   );
 }
 
@@ -125,34 +151,20 @@ function Levels({ fundstrat, reports }: { fundstrat: ActiveLevel[]; reports: Str
   const view = useMemo(() => splitLevels(collectLevels(fundstrat, reports)), [fundstrat, reports]);
   return (
     <div className="border-b border-line-soft px-5 py-3.5 last:border-b-0">
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <span className="w-[120px] shrink-0 text-[13px] font-semibold uppercase tracking-wide text-ink-3">Key levels</span>
-        <ul className="min-w-0 flex-1 list-disc pl-5 text-[15px] leading-relaxed text-ink-2">
-          {view.broad.map((g) => (
-            <li key={g.group}>
-              <span className="font-semibold text-ink">{g.group}: </span>
-              {g.levels.length ? <LevelItems levels={g.levels} /> : <span className="text-ink-3">no levels on file</span>}
-            </li>
-          ))}
-        </ul>
-      </div>
-      {view.otherCount > 0 && (
-        <div className="mt-2 sm:pl-[136px]">
-          <button type="button" onClick={toggleMore} aria-expanded={more} className="text-[13.5px] font-semibold text-accent underline">
-            {more ? "Hide the other levels" : `Levels for ${view.other.length} other ${view.other.length === 1 ? "instrument" : "instruments"} (QQQ, IWM and the rest)`}
-          </button>
-          {more && (
-            <ul className="mt-1.5 list-disc pl-5 text-[14px] leading-relaxed text-ink-2">
-              {view.other.map((o) => (
-                <li key={o.instrument}>
-                  <span className="font-semibold text-ink">{o.instrument}: </span>
-                  <LevelItems levels={o.levels} />
-                </li>
-              ))}
-            </ul>
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <span className="w-[120px] shrink-0 pt-0.5 text-[13px] font-semibold uppercase tracking-wide text-ink-3">Key levels</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
+          {view.broad.map((g) => <LevelGroup key={g.group} name={g.group} levels={g.levels} />)}
+          {view.otherCount > 0 && (
+            <div>
+              <button type="button" onClick={toggleMore} aria-expanded={more} className="text-[13.5px] font-semibold text-accent underline">
+                {more ? "Hide the other levels" : `Levels for ${view.other.length} other ${view.other.length === 1 ? "instrument" : "instruments"} (QQQ, IWM and the rest)`}
+              </button>
+              {more && <div className="mt-3 flex flex-col gap-4">{view.other.map((o) => <LevelGroup key={o.instrument} name={o.instrument} levels={o.levels} />)}</div>}
+            </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -276,7 +288,7 @@ export default function MarketBriefRollup() {
       STRATEGIST_SOURCES.filter((s) => s.group === group).map((s) => {
         const read = latestRead(s, allReports, reads, STRATEGIST_SOURCES);
         const stance = read ? resolveStance(read.stanceText, read.key, ov).stance : null;
-        return { name: s.name, firm: s.firm, text: read ? `${stance ?? "Not stated"} · ${read.date}` : s.pending ? `source pending: ${s.pending}` : "no report yet" };
+        return { name: s.name, firm: s.firm, stance: read ? (stance ?? "Not stated") : null, date: read?.date ?? null, text: read ? "" : s.pending ? `source pending: ${s.pending}` : "no report yet" };
       });
     return { s: rollup.find((r) => r.group === "strategists"), t: rollup.find((r) => r.group === "technicals"), detail };
   }, [allReports, fs.data, overrides.data]);
@@ -313,10 +325,10 @@ export default function MarketBriefRollup() {
 
       <Card pad={false}>
         <Line id="strategists" label="Strategists" line={strat.s?.line ?? "no data yet"} date={strat.s?.newest ?? null} href="/strategists" hrefLabel="Open Strategists">
-          <ul className="list-disc pl-5">{strat.detail("strategists").map((d) => <li key={d.name}><span className="font-semibold text-ink">{d.name}</span> ({d.firm}): {d.text}</li>)}</ul>
+          <SourceRows rows={strat.detail("strategists")} />
         </Line>
         <Line id="technicals" label="Technicals" line={strat.t?.line ?? "no data yet"} date={strat.t?.newest ?? null} href="/strategists" hrefLabel="Open Strategists">
-          <ul className="list-disc pl-5">{strat.detail("technicals").map((d) => <li key={d.name}><span className="font-semibold text-ink">{d.name}</span> ({d.firm}): {d.text}</li>)}</ul>
+          <SourceRows rows={strat.detail("technicals")} />
         </Line>
         <Levels fundstrat={fsLevels} reports={allReports} />
         <Line id="sentiment" label="Sentiment" line={sentiment.line} date={sentiment.date} href="/sentiment" hrefLabel="Open Sentiment">
@@ -363,7 +375,7 @@ export default function MarketBriefRollup() {
         <p className="mt-1">Key levels: support, resistance and targets exactly as the technicians and strategists stated them, each with whose level it is and the date of the note or report. Only the three broad indexes are shown up front; the funds that track them (SPY, QQQ, IWM) and every other instrument are one click deeper. Where a technician gave no level for an index but did for its fund, that fund level is shown up front, marked with the fund (for example IWM for small caps). Fundstrat levels drop off after 28 days.</p>
         <p className="mt-1">Sentiment: a fixed rule on CNN Fear &amp; Greed. At or below {SENTIMENT_RULE.fearAtOrBelow} reads &ldquo;contrarian positive&rdquo;, at or above {SENTIMENT_RULE.greedAtOrAbove} &ldquo;contrarian negative&rdquo;, otherwise neutral. It is a rule, not a view; the team can change it.</p>
         <p className="mt-1">Hedging: the 3-month, 5% out-of-the-money SPY put as % of exposure from the newest saved prices, against its average over the last three months of saved days (&ldquo;low&rdquo; or &ldquo;high&rdquo; = more than 10% away).</p>
-        <p className="mt-1">The AI-written brief was retired from the sidebar in December 2026. Its page still holds the daily input form (breadth, oscillator, put / call), the hedge log and the cash log: <Link href="/brief" className="font-semibold !text-accent underline">open the old Brief page</Link>.</p>
+        <p className="mt-1">The AI-written brief was retired in December 2026. The daily inputs are on <Link href="/sentiment" className="font-semibold !text-accent underline">Sentiment</Link>; the hedge log and the cash log are on <Link href="/hedging" className="font-semibold !text-accent underline">Hedging</Link>.</p>
       </Explain>
     </Page>
   );

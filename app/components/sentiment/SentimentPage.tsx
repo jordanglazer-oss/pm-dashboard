@@ -11,6 +11,7 @@ import React, { useMemo } from "react";
 import Link from "next/link";
 import type { StrategistReport } from "@/app/lib/strategist-reports";
 import { useFacts, useGet } from "@/app/components/redesign/data";
+import DailyInputPanel from "@/app/components/sentiment/DailyInputPanel";
 import { FactCard, StaleBanner } from "@/app/components/redesign/Market";
 import { Bullets, Card, Empty, fmtAsOf, Loading, Page, Table, TD } from "@/app/components/redesign/ui";
 
@@ -29,6 +30,7 @@ export default function SentimentPage() {
   return (
     <Page title="Sentiment" lede="Every sentiment reading we track, with its trend. Data only.">
       <StaleBanner />
+      <DailyInputPanel />
       <Card title="Readings" sub="latest value · 1 week · 1 month">
         {loading && !rows.some((f) => !f.missing) ? <Loading what="Loading sentiment data" /> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{rows.map((f) => <FactCard key={f.id} f={f} />)}</div>}
       </Card>

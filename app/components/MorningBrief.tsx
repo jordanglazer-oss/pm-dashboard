@@ -329,6 +329,12 @@ type Props = {
   summary?: React.ReactNode;
   /** Rail entries for the command bar in summary mode. */
   sections?: { id: string; label: string }[];
+  /**
+   * "input" (Dec 2026): render ONLY the Daily Input form — no command bar,
+   * no brief. Used by the Sentiment page now that the AI brief has left the
+   * sidebar. Same controls, handlers and save paths as on the Brief page.
+   */
+  only?: "input";
 };
 
 export function MorningBrief({
@@ -342,6 +348,7 @@ export function MorningBrief({
   variant = "full",
   summary,
   sections,
+  only,
 }: Props) {
   const [generating, setGenerating] = useState(false);
   // Modal visibility is separate from `generating` so "Run in background"
@@ -511,7 +518,7 @@ export function MorningBrief({
   }, [stocks]);
 
   // Which view is showing: the generated "brief" (default) or the "input" form.
-  const [briefMode, setBriefMode] = useState<"brief" | "input">("brief");
+  const [briefMode, setBriefMode] = useState<"brief" | "input">(only === "input" ? "input" : "brief");
   // Catalyst watch — collapse a long event list to keep the brief uncluttered.
   const [catalystExpanded, toggleCatalyst] = usePersistedOpen("brief.catalyst.expanded", false);
   const [error, setError] = useState("");
@@ -1105,6 +1112,7 @@ export function MorningBrief({
       {/* The regime read, its score and the section rail moved into the
           decision panel + rail shell; the command bar now carries only the
           date line, the Brief / Daily-input toggle and Regenerate. */}
+      {only !== "input" && (
       <BriefCommandBar
         date={brief?.date || marketData.date}
         generatedAt={brief?.generatedAt}
@@ -1113,6 +1121,7 @@ export function MorningBrief({
         onRegenerate={() => generateBrief(true)}
         generating={generating}
       />
+      )}
 
       {variant === "summary" && briefMode === "brief" && summary}
 
