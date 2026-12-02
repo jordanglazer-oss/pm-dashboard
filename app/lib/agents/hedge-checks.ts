@@ -2,16 +2,20 @@ import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
 import { listFlags, raiseFlag } from "./flags";
 import { isWatcherOn, readAgentSettings } from "./settings";
-import { CHEAP_BELOW_PCT, EXPIRY_DAYS, cheapHedging, expiringHedges, type HedgeLike } from "./hedge-checks-rules";
+import { getVolAnchor } from "@/app/lib/hedging";
+import { CHEAP_PERCENTILE, EXPIRY_DAYS, cheapHedging, expiringHedges, type HedgeLike } from "./hedge-checks-rules";
 
 /**
  * Hedge checks (Dec 2 2026): the weekday after-close job's replacement for
  * the retired stance watch. Plain rules, NO model call, in-app flags only
  * (never emailed; see notify-policy.ts):
  *   - a hedge on the books expires within three weeks (one flag per hedge);
- *   - the standard hedge costs well below its 3-month average (one flag a month).
+ *   - 3-month implied volatility (VIX3M) is in the bottom fifth of its FULL
+ *     history, about 16+ years (one flag a month). Our own saved option prices
+ *     are only a few months deep, so they are context, never the yardstick.
  *
- * Redis: READS pm:hedges and pm:hedging-history only. WRITES the last-run
+ * Redis: READS pm:hedges and pm:hedging-history; the long history comes from
+ * getVolAnchor (the regenerable 24h cache pm:vol-anchor, rebuilt from Yahoo). WRITES the last-run
  * marker pm:agent-state:hedge-checks ({ at, date, expiring, cheap, raised };
  * overwritten each run, safe to nuke) and, for a new finding, one
  * pm:agent-flag:* through raiseFlag. A finding whose dedupeKey is already on
@@ -42,10 +46,11 @@ export async function runHedgeChecks(): Promise<HedgeChecksResult> {
     const redis = await getRedis();
     const hedgesRaw = parse<{ hedges?: HedgeLike[] } | HedgeLike[] | null>(await redis.get("pm:hedges"), null);
     const hedges = Array.isArray(hedgesRaw) ? hedgesRaw : Array.isArray(hedgesRaw?.hedges) ? hedgesRaw.hedges : [];
-    const history = parse<{ snapshots?: Parameters<typeof cheapHedging>[0] } | null>(await redis.get("pm:hedging-history"), null);
+    const history = parse<{ snapshots?: Parameters<typeof cheapHedging>[1] } | null>(await redis.get("pm:hedging-history"), null);
+    const anchor = await getVolAnchor(); // null on any failure: then no "cheap" finding
 
     const expiring = expiringHedges(hedges, today);
-    const cheap = cheapHedging(history?.snapshots ?? []);
+    const cheap = cheapHedging(anchor?.vix3m, history?.snapshots ?? []);
     const flags = await listFlags();
     const onFile = (k: string) => flags.some((f) => f.dedupeKey === k);
     const raised: string[] = [];
@@ -73,10 +78,10 @@ export async function runHedgeChecks(): Promise<HedgeChecksResult> {
           watcher: WATCHER,
           priority: "low",
           dedupeKey,
-          title: `Hedging costs ${cheap.belowPct.toFixed(0)}% less than its 3-month average`,
-          detail: `A 3-month SPY put 5% out of the money costs ${cheap.pct.toFixed(2)}% of exposure (prices from ${cheap.asOf}), against an average of ${cheap.avgPct.toFixed(2)}% over the last ${cheap.avgDays} saved days.`,
+          title: `Hedging is unusually cheap: 3-month volatility is in the lowest ${cheap.percentile}% of ${cheap.years} years`,
+          detail: `3-month implied volatility (VIX3M) is ${cheap.level}, lower than on ${100 - cheap.percentile}% of days in its ${cheap.years}-year history.${cheap.ourCost ? ` Our own latest price: a 3-month SPY put 5% out of the money costs ${cheap.ourCost.pct.toFixed(2)}% of exposure (prices from ${cheap.ourCost.asOf}).` : ""}`,
           suggestion: "If protection is wanted, this is a cheaper moment than usual. The Hedging page has the full table.",
-          evidence: [{ label: `Rule: at least ${CHEAP_BELOW_PCT}% below the 3-month average` }],
+          evidence: [{ label: `Rule: VIX3M at or below the ${CHEAP_PERCENTILE}th percentile of its full history` }],
         });
         raised.push(flag.id);
       }

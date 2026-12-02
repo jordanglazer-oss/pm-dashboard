@@ -59,7 +59,7 @@ Kept in the sidebar under "Other": **Themes** (kept for now; to be made more aut
 | Theme review, Sunday memo | Keep running quietly, in the app only; judge their value over a month |
 | Intraday price alerts, backup alarms | Still emailed, as before |
 
-Still to do: installable phone app with push notifications (after go-live). Not yet decided: whether the thesis housekeeping items (no signed thesis, pillar on watch) are still wanted now that the Thesis page is out of the sidebar.
+Still to do: installable phone app with push notifications (after go-live). Thesis housekeeping items (no signed thesis, stale thesis, pillar on watch or broken, breaker tripped): switched OFF Dec 2 2026. "Hedging unusually cheap" is judged against VIX3M's full history (about 16 years), never against our own few months of saved option prices.
 
 ## 2. Running with no page of their own
 

@@ -29,12 +29,13 @@ describe("notification rules", () => {
     expect(isSilenced({ watcher: "stance-watch", dedupeKey: "stance-2026-12-01" })).toBe(true);
     expect(isSilenced({ watcher: "devils-advocate", dedupeKey: "devils-advocate-2026-12" })).toBe(true);
     expect(isSilenced({ watcher: "portfolio-audit", dedupeKey: "audit-analyst-trend-2026-12" })).toBe(false);
-    expect(isSilenced({ watcher: "portfolio-audit", dedupeKey: "audit-broken-ANET-p1-2026-11-01" })).toBe(false);
+    // Thesis housekeeping is off too (Dec 2 2026): only the analyst trend is left from the audit.
+    expect(isSilenced({ watcher: "portfolio-audit", dedupeKey: "audit-broken-ANET-p1-2026-11-01" })).toBe(true);
+    expect(isSilenced({ watcher: "portfolio-audit", dedupeKey: "audit-no-thesis-2026-12" })).toBe(true);
   });
 
   it("groups flags for the page", () => {
     expect(groupOf({ watcher: "portfolio-audit", dedupeKey: "audit-analyst-trend-2026-12" })).toBe("analysts");
-    expect(groupOf({ watcher: "portfolio-audit", dedupeKey: "audit-no-thesis-2026-12" })).toBe("thesis");
     expect(groupOf({ watcher: "hedge-window", dedupeKey: "hedge-cheap-2026-12" })).toBe("hedging");
     expect(groupOf({ watcher: "why-draft" })).toBe("other");
   });
@@ -53,13 +54,18 @@ describe("hedge checks", () => {
     expect(expiringHedges(hedges, today).map((h) => [h.id, h.daysLeft])).toEqual([["a", 16]]);
   });
 
-  it("calls hedging cheap only when well below its own 3-month average", () => {
+  it("calls hedging cheap from the long history, never from our few months of saved prices", () => {
     const snap = (date: string, premium: number) => ({ date, spotPrice: 700, quotes: [{ expiry: "2027-03-05", atmPremium: null, otm5Premium: premium, otm10Premium: null }] });
-    const history = ["2026-11-03", "2026-11-10", "2026-11-17", "2026-11-20", "2026-11-24", "2026-11-27"].map((d) => snap(d, 14));
-    expect(cheapHedging([...history, snap("2026-12-01", 10.5)])?.belowPct).toBeCloseTo(25, 0);
-    expect(cheapHedging([...history, snap("2026-12-01", 13)])).toBeNull();
-    // Too few saved days to have an average: never a finding.
-    expect(cheapHedging([snap("2026-11-27", 14), snap("2026-12-01", 8)])).toBeNull();
-    expect(cheapHedging([])).toBeNull();
+    const saved = [snap("2026-11-24", 14), snap("2026-12-01", 10.5)];
+    const cheap = cheapHedging({ level: 14.2, percentile: 12, years: 17 }, saved);
+    expect(cheap?.percentile).toBe(12);
+    expect(cheap?.ourCost?.pct).toBeCloseTo(1.5, 2);
+    // Not in the bottom fifth of its history: no finding, however cheap our own saved prices look.
+    expect(cheapHedging({ level: 19, percentile: 55, years: 17 }, saved)).toBeNull();
+    // No long history, or too short a one: never a finding.
+    expect(cheapHedging(null, saved)).toBeNull();
+    expect(cheapHedging({ level: 12, percentile: 5, years: 3 }, saved)).toBeNull();
+    // A finding does not need saved prices.
+    expect(cheapHedging({ level: 12, percentile: 5, years: 17 }, [])?.ourCost).toBeNull();
   });
 });

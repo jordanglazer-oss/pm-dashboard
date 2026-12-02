@@ -231,8 +231,8 @@ export default function NotificationsPage() {
       <div className="flex flex-col gap-1.5 px-1">
         <Explain prefKey="explain.notifications.rules" label="What is checked, and what is emailed">
           <p><span className="font-semibold">Emailed as it happens:</span> a holding&apos;s sharp move that the market and its sector do not explain; earnings results against what was expected; a watchlist name at or below its target buy price. Intraday price alerts and the backup alarm also email.</p>
-          <p className="mt-1"><span className="font-semibold">Shown here only:</span> analyst target cuts, the monthly fund manager review, a hedge within three weeks of expiry, hedging costing well below its three-month average, thesis housekeeping, theme reviews and the Sunday memo.</p>
-          <p className="mt-1"><span className="font-semibold">No longer raised:</span> weight drift, concentration and regime label changes. The monthly devil&apos;s advocate write-ups are on the <Link href="/review" className="font-semibold !text-accent underline">Review</Link> page.</p>
+          <p className="mt-1"><span className="font-semibold">Shown here only:</span> analyst target cuts, the monthly fund manager review, a hedge within three weeks of expiry, hedging unusually cheap (3-month volatility in the lowest fifth of its full history, about 16 years), theme reviews and the Sunday memo.</p>
+          <p className="mt-1"><span className="font-semibold">No longer raised:</span> weight drift, concentration, thesis housekeeping and regime label changes. The monthly devil&apos;s advocate write-ups are on the <Link href="/review" className="font-semibold !text-accent underline">Review</Link> page.</p>
           <p className="mt-1">Each check&apos;s run log, the month&apos;s AI spend and the on / off switches are on the <Link href="/monitor" className="font-semibold !text-accent underline">checks and settings</Link> page.</p>
         </Explain>
       </div>

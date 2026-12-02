@@ -11,11 +11,12 @@
  *    on; see STILL_SENT in app/lib/mail-outbox.ts.)
  *
  *   IN THE APP ONLY: analyst target cuts, the fund manager review, a hedge
- *     close to expiry, hedging cost unusually low, thesis housekeeping, theme
+ *     close to expiry, hedging cost unusually low, theme
  *     reviews, the Sunday memo. Missing fund reports and daily inputs not yet
  *     entered are shown live on the Notifications page (no flag to dismiss).
  *
- *   NOT RAISED ANY MORE: weight drift, concentration, the stance watch
+ *   NOT RAISED ANY MORE: weight drift, concentration, thesis housekeeping
+ *     (no signed / stale thesis, pillar on watch or broken), the stance watch
  *     (regime label changes), and the "devil's advocate is ready" notice
  *     (the write-ups are read on the Review page, with their context).
  */
@@ -54,6 +55,10 @@ const SILENCED_KEYS = [
 export function isSilenced(f: NotifyFlag): boolean {
   if (RETIRED_WATCHERS.has(f.watcher)) return true;
   const key = f.dedupeKey ?? "";
+  // From the portfolio audit ONLY the analyst trend is still raised: weight drift, concentration and
+  // the thesis housekeeping items (no signed thesis, stale thesis, pillar on watch / broken, breaker
+  // tripped) were all switched off by the team on Dec 2 2026.
+  if (f.watcher === "portfolio-audit") return !key.startsWith("audit-analyst-trend-");
   return SILENCED_KEYS.some((p) => key.startsWith(p));
 }
 

@@ -4,10 +4,9 @@
  * brief; they read only the hedge log and the saved option prices.
  *
  *   1. A hedge on the books that expires within EXPIRY_DAYS.
- *   2. The cost of the standard hedge (3-month SPY put, 5% out of the money,
- *      as % of exposure: the Hedging page's own headline figure) at least
- *      CHEAP_BELOW_PCT below its average over the last ~3 months of saved
- *      days. No average (fewer than 5 saved days) is never a finding.
+ *   2. Hedging unusually cheap: 3-month implied volatility (VIX3M) at or
+ *      below the CHEAP_PERCENTILE of its FULL history (about 16+ years), not
+ *      of the few months of option prices we have saved ourselves.
  *
  * Both thresholds are starting values for the team to confirm.
  */
@@ -15,7 +14,10 @@
 import { hedgeHeadline } from "@/app/lib/hedging-headline";
 
 export const EXPIRY_DAYS = 21;
-export const CHEAP_BELOW_PCT = 20;
+/** At or below this percentile of VIX3M's full history counts as unusually cheap. */
+export const CHEAP_PERCENTILE = 20;
+/** The history must cover at least this many years to be used. */
+export const MIN_YEARS = 10;
 
 export type HedgeLike = { id: string; status: "active" | "closed"; implementedAt: string; expiry?: string; tenorLabel?: string; strikePrice?: number };
 
@@ -32,16 +34,31 @@ export function expiringHedges<T extends HedgeLike>(hedges: T[], today: string):
 
 type Snap = Parameters<typeof hedgeHeadline>[0];
 
-export type CheapHedging = { asOf: string; pct: number; avgPct: number; avgDays: number; belowPct: number; expiry: string | null };
+/** A level ranked against its full history (pm:vol-anchor: ^VIX3M, about 16+ years of daily closes). */
+export type LongHistory = { level: number; percentile: number; years: number } | null | undefined;
 
-/** The newest saved day's cost against its ~3-month average; null unless it is CHEAP_BELOW_PCT or more below. */
-export function cheapHedging(snapshots: Snap[]): CheapHedging | null {
+export type CheapHedging = {
+  /** 3-month implied volatility (VIX3M) and where it sits in its full history. */
+  level: number;
+  percentile: number;
+  years: number;
+  /** Our own newest saved cost of the standard hedge, as context only (never the test). */
+  ourCost: { pct: number; asOf: string } | null;
+};
+
+/**
+ * Hedging is "unusually cheap" when 3-month implied volatility (VIX3M, which
+ * is what prices a 3-month put) sits at or below the CHEAP_PERCENTILE of its
+ * FULL history. Our own saved option prices only go back a few months, so
+ * they are never the yardstick (the PM's point, Dec 2 2026): they are shown
+ * beside the finding as today's actual cost. No long history → no finding;
+ * fewer than MIN_YEARS of history is not a long history.
+ */
+export function cheapHedging(vix3m: LongHistory, snapshots: Snap[]): CheapHedging | null {
+  if (!vix3m || !Number.isFinite(vix3m.percentile) || !Number.isFinite(vix3m.level) || !(vix3m.years >= MIN_YEARS)) return null;
+  if (vix3m.percentile > CHEAP_PERCENTILE) return null;
   const snaps = [...snapshots].filter((s) => s && typeof s.date === "string").sort((a, b) => a.date.localeCompare(b.date));
   const now = snaps[snaps.length - 1];
-  if (!now) return null;
-  const h = hedgeHeadline(now, snaps.slice(0, -1));
-  if (h.pct == null || !h.avg3m || !(h.avg3m.pct > 0)) return null;
-  const belowPct = (1 - h.pct / h.avg3m.pct) * 100;
-  if (belowPct < CHEAP_BELOW_PCT) return null;
-  return { asOf: h.asOf, pct: h.pct, avgPct: h.avg3m.pct, avgDays: h.avg3m.days, belowPct, expiry: h.expiry };
+  const h = now ? hedgeHeadline(now, snaps.slice(0, -1)) : null;
+  return { level: vix3m.level, percentile: vix3m.percentile, years: vix3m.years, ourCost: h && h.pct != null ? { pct: h.pct, asOf: h.asOf } : null };
 }
