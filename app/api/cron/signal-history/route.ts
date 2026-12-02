@@ -3,6 +3,7 @@ import { createLogger } from "@/app/lib/logger";
 import { loadHistoryTargets } from "@/app/lib/signal-fundamentals";
 import { refreshHistoriesSlow } from "@/app/lib/signal-history";
 import { refreshFilingsHistories } from "@/app/lib/filings-history-load";
+import { SIGNAL_CONFIG } from "@/app/lib/signal-config";
 
 /**
  * GET /api/cron/signal-history — the slow overnight pull of the 5-year monthly
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
     // FactSet enables dated requests on our account; it stops after its first failure).
     const started = Date.now();
     const filings = await refreshFilingsHistories(targets, started + 150_000);
-    const run = await refreshHistoriesSlow(targets, started + 270_000);
+    const run = SIGNAL_CONFIG.history.factsetDatedAllowed ? await refreshHistoriesSlow(targets, started + 270_000) : { skipped: "FactSet dated requests are not enabled on our account (signal-config: history.factsetDatedAllowed)" };
     return NextResponse.json({ ok: true, names: targets.length, filings, run });
   } catch (e) {
     const error = e instanceof Error ? e.message : "failed";

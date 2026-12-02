@@ -66,6 +66,13 @@ export const SIGNAL_CONFIG = {
      * shows a request completing, and keep it to one request at a time.
      */
     autoFill: false,
+    /**
+     * OFF (2026-12-02): FactSet refuses every dated request on our account ("does not have permission
+     * to use the backTestDate parameter"). While false the nightly job skips its FactSet step, so the
+     * shared relay is not sent requests that are certain to be refused; the SEC-filings history still
+     * runs. Turn on when FactSet confirms the permission (the admin run link works either way).
+     */
+    factsetDatedAllowed: false,
     years: 5,
     minMonths: 24,
     refreshDays: 7,
