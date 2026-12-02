@@ -28,7 +28,7 @@ export type NavGroup = {
 
 /**
  * The rail the team agreed on (Nov 26 2026; pages taken out Dec 2 2026).
- * "Portfolio & Research" and "Tools" are the kept pages; "Process" (called "Other" until Dec 2 2026)
+ * "Portfolio & Research" and "Tools" are the kept pages; "Review & Inputs" (called "Other" until Dec 2 2026)
  * holds the monthly review, themes, the inbox, notifications and scoring. Pages that LEFT the sidebar
  * (Market Research, Monitors, Thesis, Pipeline / Conviction, Risk, the old
  * Holdings table, Synthesis, the old Watchlist, the AI Brief) still open by
@@ -68,7 +68,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     // Working pages the team has not placed. Still needed to run the book; unchanged.
-    label: "Process",
+    label: "Review & Inputs",
     hue: "ideas",
     items: [
       { key: "review", label: "Review", href: "/review", icon: "calendar" },
