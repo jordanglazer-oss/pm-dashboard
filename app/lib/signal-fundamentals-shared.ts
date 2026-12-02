@@ -47,7 +47,8 @@ export const HISTORY_METRICS: HistoryMetric[] = ["trailingPe", "forwardPe", "evE
 export const HISTORY_LABEL: Record<HistoryMetric, string> = { trailingPe: "Trailing P/E", forwardPe: "Forward P/E", evEbitda: "EV/EBITDA", pFcf: "Price to free cash flow" };
 
 /** A 5-year monthly history, summarised. `months` = months used; `dropped` = months left out (a loss, a near-zero denominator, or no value). */
-export type HistoryStat = { median: number; average: number; months: number; dropped: number; first: string; last: string };
+/** `months` = months in the median; `dropped` = months left out (a loss, zero or no figure); `high` = months above the upper limit, which count in the median but not in the average. */
+export type HistoryStat = { median: number; average: number; months: number; dropped: number; first: string; last: string; high?: number };
 /** One metric's history for one name: the summary and the formula that produced it, or why there is none. */
 /**
  * `basis: "filings"` = computed by the dashboard from SEC filings and month-end prices
@@ -418,19 +419,25 @@ const ratio = (a: Series, b: Series, factorAt: (i: number) => number | null = ()
 export function historyStat(values: Series, labels: string[], limits: { above: number; below: number }, cfg = SIGNAL_CONFIG.history): HistoryRead {
   const window = cfg.years * 12;
   const start = Math.max(0, values.length - window);
+  // The MEDIAN counts every month with a real multiple, however high: a median is not moved by a few
+  // extreme months, and leaving them out understated it (Tesla: 25 of 60 months were above 150x, so its
+  // "5-year median" was the median of the cheaper 35; the PM's call, 2026-12-02). The AVERAGE still
+  // leaves out months at or above the upper limit, which one 1,497x month would wreck.
   const used: { v: number; label: string }[] = [];
   let seen = 0;
   for (let i = start; i < values.length; i++) {
     seen++;
     const v = values[i];
-    if (fin(v) && v > limits.above && v < limits.below) used.push({ v, label: labels[i] ?? "" });
+    if (fin(v) && v > limits.above) used.push({ v, label: labels[i] ?? "" });
   }
   if (!seen) return { pending: "source pending: FactSet returned no monthly history" };
   if (used.length < cfg.minMonths) return { pending: `source pending: only ${used.length} usable month${used.length === 1 ? "" : "s"} of history (${cfg.minMonths} needed)` };
   const xs = used.map((u) => u.v);
   const med = median(xs) as number;
-  const avg = xs.reduce((a, b) => a + b, 0) / xs.length;
-  return { stat: { median: round(med, 1), average: round(avg, 1), months: used.length, dropped: seen - used.length, first: used[0].label, last: used[used.length - 1].label } };
+  const inRange = xs.filter((v) => v < limits.below);
+  const avg = inRange.length ? inRange.reduce((a, b) => a + b, 0) / inRange.length : med;
+  const high = xs.length - inRange.length;
+  return { stat: { median: round(med, 1), average: round(avg, 1), months: used.length, dropped: seen - used.length, first: used[0].label, last: used[used.length - 1].label, ...(high ? { high } : {}) } };
 }
 
 export type HistoryInputs = {
@@ -517,5 +524,5 @@ export function vsOwnHistory(current: number | null | undefined, read: HistoryRe
   if (!fin(current) || !st || !(st.median > 0)) return null;
   const pct = (current / st.median - 1) * 100;
   const sign = pct >= 0 ? "+" : "−";
-  return { pct, text: `${sign}${Math.abs(pct).toFixed(1)}% (${current.toFixed(1)}x vs 5-year median ${st.median.toFixed(1)}x, average ${st.average.toFixed(1)}x, ${st.months} months${st.dropped ? `, ${st.dropped} left out` : ""})` };
+  return { pct, text: `${sign}${Math.abs(pct).toFixed(1)}% (${current.toFixed(1)}x vs 5-year median ${st.median.toFixed(1)}x, average ${st.average.toFixed(1)}x, ${st.months} months${st.dropped ? `, ${st.dropped} left out` : ""}${st.high ? `, ${st.high} very high months in the median only` : ""})` };
 }

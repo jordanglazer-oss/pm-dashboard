@@ -36,10 +36,18 @@ describe("5-year history — the summary", () => {
   it("gives the median and the average of the usable months and says how many were left out", () => {
     const values: Series = [...walk(20, 0.1, 56), -12, 400, null, 25.5];
     const r = historyStat(values, labels, { above: 0, below: 150 });
-    expect(r.stat).toMatchObject({ months: 57, dropped: 3, first: "2021-12", last: "2026-11" });
-    // 20.0 … 25.5 plus one 25.5: the median is the middle value, the average sits beside it.
-    expect(r.stat?.median).toBeCloseTo(22.8, 1);
+    // The 400x month counts in the median (58 months) but not in the average; the loss and the blank are left out.
+    expect(r.stat).toMatchObject({ months: 58, dropped: 2, high: 1, first: "2021-12", last: "2026-11" });
+    expect(r.stat?.median).toBeGreaterThan(22.7);
+    expect(r.stat?.median).toBeLessThan(23);
     expect(r.stat?.average).toBeCloseTo(22.8, 1);
+  });
+  it("many very high months lift the median instead of being dropped (Tesla)", () => {
+    const values: Series = [...flat(300, 25), ...walk(60, 0.5, 35)];
+    const r = historyStat(values, labels, { above: 0, below: 150 });
+    expect(r.stat).toMatchObject({ months: 60, dropped: 0, high: 25 });
+    expect(r.stat?.median).toBeGreaterThan(74); // was 68.5 when the 25 high months were left out
+    expect(r.stat?.average).toBeLessThan(70);
   });
   it("a spike moves the average, not the median", () => {
     const values: Series = [...flat(20, 30), ...flat(140, 6), ...walk(20, 0.01, 24)];

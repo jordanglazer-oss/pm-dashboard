@@ -28,8 +28,9 @@ export const FILINGS = { refreshDays: 7, retryDays: 3, gapMs: 250, saveEvery: 10
  * Bump when the method changes in a way that makes entries on file wrong; every older entry is rebuilt.
  * 2 (2026-12-02): a Canadian ticker was matched to an unrelated US company by its bare letters
  * (L.TO → Loews, EFX.TO → Equifax, PPL.TO → PPL Corp, CNR.TO → Core Natural Resources).
+ * 3 (2026-12-02): the median counts months above the upper limit; today's figure is kept when it is above it.
  */
-export const FILINGS_VERSION = 2;
+export const FILINGS_VERSION = 3;
 const FORWARD_PENDING = "source pending: forward P/E history needs FactSet's dated history, which is not enabled on our account";
 
 /** Monthly closes (split-adjusted) and the split dates for one Yahoo symbol. Throws on a failed fetch. */
@@ -81,7 +82,7 @@ export function readsFromDetail(d: FilingsDetail, financial: boolean): Partial<R
     }
     const now = series[series.length - 1];
     const lim = cfg.limits[metric];
-    out[metric] = { stat: read.stat, source: FILINGS_SOURCE, basis: "filings", ...(typeof now === "number" && Number.isFinite(now) && now > lim.above && now < lim.below ? { current: Math.round(now * 10) / 10 } : {}), ...(d.months[d.months.length - 1]?.quarterEnd ? { currentQuarter: d.months[d.months.length - 1].quarterEnd as string } : {}) };
+    out[metric] = { stat: read.stat, source: FILINGS_SOURCE, basis: "filings", ...(typeof now === "number" && Number.isFinite(now) && now > lim.above ? { current: Math.round(now * 10) / 10 } : {}), ...(d.months[d.months.length - 1]?.quarterEnd ? { currentQuarter: d.months[d.months.length - 1].quarterEnd as string } : {}) };
   }
   return out;
 }
