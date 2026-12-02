@@ -199,7 +199,7 @@ body {
     color: #fff;
   }
   .seg > .on .c { color: rgb(255 255 255 / 0.75); }
-  .seg .c { font-family: var(--font-mono); font-size: 11px; color: var(--color-ink-3); }
+  .seg .c { font-family: var(--font-mono); font-size: 12px; color: var(--color-ink-3); }
   /* Phone: a segmented control wider than the screen scrolls sideways
      inside itself instead of pushing past the edge of the page. */
   @media (max-width: 767px) {
@@ -346,7 +346,7 @@ body {
   .ui-menu-icon { display: inline-flex; width: 14px; color: var(--color-ink-3); }
   .ui-menu-item[data-highlighted] .ui-menu-icon { color: var(--color-ink-2); }
   .ui-menu-item-danger[data-highlighted] .ui-menu-icon { color: var(--color-neg); }
-  .ui-menu-label { padding: 6px 8px 4px; font-size: 11px; color: var(--color-ink-3); }
+  .ui-menu-label { padding: 6px 8px 4px; font-size: 12px; color: var(--color-ink-3); }
   .ui-menu-sep { height: 1px; margin: 4px 2px; background: var(--color-line-soft); }
 
   /* Market tile (Brief) — one benchmark / level per tile. */
@@ -614,3 +614,17 @@ button:not(:disabled):active,
   .ui-tip[data-ready="1"] { animation: none; opacity: 1; }
   .ui-menu { animation: none; }
 }
+
+/* ── Reading-size floor (Dec 2 2026, release list item 9) ─────────────────
+   The older pages were written with 9 to 12px text in about 1,500 places.
+   Rather than edit each one, the smallest sizes are raised ONCE here for
+   everything inside the page area (.app-content: not the sidebar, the top
+   bar's own controls keep their size through their own rules, and not the
+   /print pages, which sit outside it). Unlayered on purpose, so it wins over
+   the Tailwind size utilities. 12.5px and larger are left exactly as written.
+   The Client Report is wrapped in .keep-sizes (its layout is the printed PDF)
+   and is not touched. To exempt another area, wrap it in .keep-sizes.       */
+.app-content :is(.text-\[9px\], .text-\[9\.5px\], .text-\[10px\], .text-\[10\.5px\]):not(.keep-sizes *) { font-size: 11.5px; }
+.app-content .text-\[11px\]:not(.keep-sizes *) { font-size: 12px; }
+.app-content .text-\[11\.5px\]:not(.keep-sizes *) { font-size: 12.5px; }
+.app-content :is(.text-\[12px\], .text-xs):not(.keep-sizes *) { font-size: 12.5px; }
