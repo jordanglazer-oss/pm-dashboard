@@ -13,6 +13,7 @@
 import React, { useEffect, useState } from "react";
 import { Explain } from "@/app/components/Explain";
 import { displayTicker } from "@/app/lib/ticker";
+import { SIGNAL_CONFIG } from "@/app/lib/signal-config";
 
 type Part = { label: string; tag: string; value: number; start?: string; end: string; form: string; filed: string; url: string | null };
 type Ttm = { value: number; availableAt: string; parts: Part[] } | null;
@@ -117,14 +118,19 @@ export default function ValuationHistoryPage() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {METRICS.map((m) => {
               const r = data.reads?.[m.key];
+              // Today's figure as worked out, even when it is outside the range that is counted (a loss, or a multiple above the limit).
+              const raw = (data.months?.[data.months.length - 1] as Record<string, unknown> | undefined)?.[m.key];
+              const lim = (SIGNAL_CONFIG.history.limits as Record<string, { above: number; below: number }>)[m.key];
+              const out = typeof raw === "number" && Number.isFinite(raw) && lim ? (raw <= lim.above ? "a loss or zero: not counted" : raw >= lim.below ? `above the ${lim.below}x limit: not counted` : null) : null;
               return (
                 <div key={m.key} className="rounded border border-line bg-surface p-3">
                   <div className="text-[11px] uppercase tracking-wide text-ink-3">{m.label}</div>
                   {r?.stat ? (
                     <>
-                      <div className="text-[18px] font-semibold tabular-nums text-ink">{x(r.current)} <span className="text-[12px] font-normal text-ink-3">today</span></div>
+                      <div className="text-[18px] font-semibold tabular-nums text-ink">{r.current != null ? x(r.current) : typeof raw === "number" ? x(raw) : "—"} <span className="text-[12px] font-normal text-ink-3">today</span></div>
+                      {r.current == null && <div className="text-[12px] text-warn">{out ?? "no figure today: a reported number is missing"}</div>}
                       <div className="text-[12px] tabular-nums text-ink-2">5-year median {x(r.stat.median)} · average {x(r.stat.average)}</div>
-                      <div className="text-[12px] text-ink-3">{r.stat.months} months{r.stat.dropped ? `, ${r.stat.dropped} left out` : ""}</div>
+                      <div className={`text-[12px] ${r.stat.dropped > r.stat.months / 2 ? "text-warn" : "text-ink-3"}`}>{r.stat.months} months{r.stat.dropped ? `, ${r.stat.dropped} left out` : ""}{r.stat.dropped > r.stat.months / 2 ? ": the median covers only the months inside the limits" : ""}</div>
                     </>
                   ) : <div className="text-[12px] text-warn">{r?.pending ?? "source pending"}</div>}
                 </div>
