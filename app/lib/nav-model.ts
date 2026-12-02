@@ -27,28 +27,29 @@ export type NavGroup = {
 };
 
 /**
- * Nov 26 2026 team session: the rail the team agreed on. "Portfolio &
- * Research" and "Tools" are the pages being kept; "Other" holds working pages
- * the team has not placed (they are still needed to run the book); "Removed"
- * holds pages leaving the dashboard — STILL REACHABLE on the preview so the
- * team can pick what to roll into a kept page. `mergeInto` names the kept
- * page that content is proposed for. NOTHING is deleted and no stored data
- * changes when a page moves groups.
+ * The rail the team agreed on (Nov 26 2026; pages taken out Dec 2 2026).
+ * "Portfolio & Research" and "Tools" are the kept pages; "Other" holds the
+ * working pages still needed to run the book. Pages that LEFT the sidebar
+ * (Market Research, Monitors, Thesis, Pipeline / Conviction, Risk, the old
+ * Holdings table, Synthesis, the old Watchlist) still open by
+ * address and highlight the kept page their content moved to. NOTHING was
+ * deleted and no stored data changed; what still runs in the background is
+ * in docs/background-systems-record.md.
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Portfolio & Research",
     hue: "portfolio",
     items: [
-      { key: "snapshot", label: "Portfolio Snapshot", href: "/", icon: "pie" },
+      { key: "snapshot", label: "Portfolio Snapshot", href: "/", icon: "pie", match: (p) => p === "/risk" },
       { key: "market-brief", label: "Market Brief", href: "/market-brief", icon: "sun" },
       { key: "hedging", label: "Hedging", href: "/hedging", icon: "umbrella" },
       { key: "strategists", label: "Strategists", href: "/strategists", icon: "chat" },
-      { key: "sentiment", label: "Sentiment", href: "/sentiment", icon: "shield" },
+      { key: "sentiment", label: "Sentiment", href: "/sentiment", icon: "shield", match: (p) => p === "/monitors" },
       { key: "performance", label: "Performance", href: "/aa-performance", icon: "trend", match: (p) => p === "/attribution" || p === "/journal" },
-      { key: "holdings", label: "Holdings", href: "/holdings", icon: "table", match: (p) => p.startsWith("/stock/") },
+      { key: "holdings", label: "Holdings", href: "/holdings", icon: "table", match: (p) => p.startsWith("/stock/") || p === "/thesis" || p === "/holdings-table" || p === "/synthesis" },
       // Ideas also holds the target buy prices (the old Watchlist page) and the research sources list.
-      { key: "ideas", label: "Ideas", href: "/ideas", icon: "spark", match: (p) => p === "/watchlist" || p === "/research/sources" },
+      { key: "ideas", label: "Ideas", href: "/ideas", icon: "spark", match: (p) => p === "/watchlist" || p === "/research/sources" || p === "/research" || p === "/funnel" || p === "/conviction" },
       { key: "managers", label: "Third-Party Managers", href: "/managers", icon: "star" },
     ],
   },
@@ -68,29 +69,16 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Other",
     hue: "ideas",
     items: [
-      // The AI-written brief: still generated (the watchers and the hedging read use it) and kept until the team signs off.
+      // The AI-written brief: made by pressing Generate on its page (no schedule). Its future is an open decision (Dec 2026).
       { key: "brief", label: "Brief (current)", href: "/brief", icon: "sun" },
       { key: "positioning", label: "Positioning", href: "/portfolio", icon: "pie", match: (p) => p.startsWith("/portfolio") },
       { key: "review", label: "Review", href: "/review", icon: "calendar" },
+      // Kept for now at the PM's request (Dec 2026); to be made more automatic.
+      { key: "themes", label: "Themes", href: "/themes", icon: "star" },
       { key: "inbox", label: "Inbox", href: "/inbox", icon: "inbox" },
       { key: "monitor", label: "Watchers", href: "/monitor", icon: "eye" },
       // Kept at the bottom at the PM's request (Dec 2026): scoring is a smaller part of the process, but stays one click away.
       { key: "scoring", label: "PIM Scoring", href: "/scoring", icon: "table" },
-    ],
-  },
-  {
-    // Leaving the dashboard. Reachable on the preview until the team signs off; data untouched.
-    label: "Removed",
-    hue: "today",
-    items: [
-      { key: "ranked", label: "Market Research", href: "/research", icon: "list", mergeInto: "Holdings, Ideas" },
-      { key: "monitors", label: "Monitors", href: "/monitors", icon: "shield", mergeInto: "Sentiment, Strategists" },
-      { key: "thesis", label: "Thesis", href: "/thesis", icon: "filecheck", mergeInto: "Holdings" },
-      { key: "themes", label: "Themes", href: "/themes", icon: "star", mergeInto: "Holdings" },
-      { key: "pipeline", label: "Pipeline", href: "/funnel", icon: "branch", match: (p) => p === "/conviction", mergeInto: "Ideas" },
-      { key: "risk", label: "Risk", href: "/risk", icon: "shield", mergeInto: "Portfolio Snapshot" },
-      { key: "holdings-table", label: "Holdings table (old)", href: "/holdings-table", icon: "table", mergeInto: "Holdings" },
-      { key: "synthesis", label: "Synthesis", href: "/synthesis", icon: "spark" },
     ],
   },
 ];

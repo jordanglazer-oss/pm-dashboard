@@ -51,6 +51,7 @@ import { mapSmaxToRelativeStrength, mapPowerRatingToMarketEdge, marketEdgeWarnin
 const VARIANCE_ALERT_THRESHOLD = 5;
 import StockChart from "@/app/components/StockChart";
 import { StockSignals, TileGroup, WhyCard } from "@/app/components/stock/StockTop";
+import { WatchPlanCard } from "@/app/components/stock/WatchPlanCard";
 import QuickStockView from "@/app/components/QuickStockView";
 
 // ── Helpers ──
@@ -1828,7 +1829,8 @@ export default function StockDetailPage() {
 
       {/* ── Expandable tiles: title and one line stay visible; the content loads when opened. ── */}
       {(scoreable || (stock.bucket === "Portfolio" && stock.designation !== "core")) && (
-        <TileGroup prefKey="stock.tile.thesis" title="Thesis and breakers" summary="The long-term case, its pillars and what would break it">
+        <TileGroup prefKey="stock.tile.thesis" title="Thesis and breakers" summary={stock.bucket === "Watchlist" ? "Watchlist plan (why we would own it, target buy price, what would make us drop it) and the long-term case" : "The long-term case, its pillars and what would break it"}>
+          {stock.bucket === "Watchlist" && <WatchPlanCard stock={stock} />}
           {/* Thesis & kill conditions — pre-registered exit criteria, checked
           deterministically from data already on this page. Full width, below
           the chart row, so a long thesis reads across the page instead of

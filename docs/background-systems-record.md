@@ -22,6 +22,24 @@ Rule in force: nothing is deleted and no stored data is changed without a yes fr
 | **Risk** | Risk tab | Cached risk analytics | Nobody else | Roll concentration figures into the Snapshot? |
 | **Monitors** | Monitors tab | Nothing of its own | Nobody | Retire once Sentiment and Strategists show the same content |
 
+### Sidebar decisions, Dec 2 2026 (Jordan)
+
+Out of the sidebar and the phone menu, still open by address, nothing deleted:
+
+| Page | Address | Decision | Still to do |
+|---|---|---|---|
+| Thesis desk | `/thesis` | Removed. The same editor is the "Thesis and breakers" tile on each stock's page | None |
+| Watchlist (old) | `/watchlist` | Removed. The written plan (why, drop-if, target, date added) is now on the stock page's "Thesis and breakers" tile for a Watchlist name; target buy is also on Ideas | The favour monitor is only on the old page (dropped from view) |
+| Market Research (ranked) | `/research` | Removed | None |
+| Research sources editor | `/research/sources` | Linked from Ideas | "Which names are on which list" view on Ideas (release list item 7) |
+| Monitors | `/monitors` | Removed | None |
+| Pipeline, Conviction | `/funnel`, `/conviction` | Removed | None |
+| Synthesis | `/synthesis` | Removed from the sidebar. KEEP the background: the stock page's "AI read" tile reads the stored write-up and its Generate link opens this page | None |
+| Holdings table (old) | `/holdings-table` | Removed | None |
+| Risk | `/risk` | Removed from the sidebar. NOT to be deleted until its figures are audited | Audit the risk figures, then decide keep (as a Snapshot tile) or drop |
+
+Kept in the sidebar under "Other": **Themes** (kept for now; to be made more automatic), **Review** (kept; to be refined to the new look and to what matters at the monthly meeting), **Brief (current)** (open decision, see section 4), Positioning, Inbox, Watchers, PIM Scoring.
+
 ## 2. Running with no page of their own
 
 | Item | What it does | Status |
