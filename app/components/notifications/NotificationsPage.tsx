@@ -25,7 +25,8 @@ import { Card, Empty, Loading, Page, fmtAsOf, todayET } from "@/app/components/r
 import type { AgentFlag } from "@/app/lib/agents/flags";
 import type { Memo } from "@/app/lib/agents/sunday-memo";
 import type { FundDataWithReport } from "@/app/lib/fund-report-shared";
-import { GROUP_LABEL, emailKind, groupOf, isSilenced } from "@/app/lib/agents/notify-policy";
+import { GROUP_LABEL, emailKind, groupOf, isSilenced, type NotifyGroup } from "@/app/lib/agents/notify-policy";
+import { tidyTitle, toBullets } from "@/app/lib/agents/notify-text";
 
 const RANK: Record<AgentFlag["priority"], number> = { high: 0, medium: 1, low: 2 };
 const DOT: Record<AgentFlag["priority"], string> = { high: "bg-neg", medium: "bg-warn", low: "bg-ink-3" };
@@ -38,23 +39,32 @@ const FUND_REPORT_DUE_DAYS = 30;
 /** The open items a person should see: open, and not a kind the team switched off. */
 export const visibleOpen = (flags: AgentFlag[]) => flags.filter((f) => f.status === "open" && !isSilenced(f)).sort((a, b) => RANK[a.priority] - RANK[b.priority] || b.createdAt.localeCompare(a.createdAt));
 
-function Item({ flag, busy, onAct }: { flag: AgentFlag; busy: boolean; onAct: (action: "act" | "dismiss" | "reopen") => void }) {
+/** The sections of "Needs a look", in the order shown. */
+const GROUP_ORDER: NotifyGroup[] = ["holdings", "earnings", "ideas", "analysts", "hedging", "funds", "weekly", "thesis", "other"];
+
+function Item({ flag, busy, onAct, showGroup = false }: { flag: AgentFlag; busy: boolean; onAct: (action: "act" | "dismiss" | "reopen") => void; showGroup?: boolean }) {
   const open = flag.status === "open";
+  const title = tidyTitle(flag.title, flag.ticker) || GROUP_LABEL[groupOf(flag)];
+  const bullets = toBullets(flag.detail);
   return (
     <div className="flex flex-col gap-2 border-b border-line-soft px-5 py-4 last:border-b-0 md:flex-row md:items-start md:gap-5">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-ink-3">
           <span className="inline-flex items-center gap-1.5 font-semibold text-ink-2"><span className={`h-2 w-2 rounded-full ${DOT[flag.priority]}`} />{PRIORITY_WORD[flag.priority]}</span>
-          <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 font-medium text-ink-2">{GROUP_LABEL[groupOf(flag)]}</span>
+          {showGroup && <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 font-medium text-ink-2">{GROUP_LABEL[groupOf(flag)]}</span>}
           <span>{fmtAsOf((flag.detailAt ?? flag.createdAt).slice(0, 10))}</span>
           {emailKind(flag) && flag.emailedAt && <span title="This item was also emailed when it was raised">emailed</span>}
           {!open && <span className="font-medium text-ink-2">{flag.status === "acted" ? "Done" : "Dismissed"}{flag.resolvedAt ? ` ${fmtAsOf(flag.resolvedAt.slice(0, 10))}` : ""}</span>}
         </div>
         <div className="mt-1 text-[16px] font-semibold leading-snug text-ink">
           {flag.ticker && <Link href={`/stock/${encodeURIComponent(flag.ticker.toLowerCase())}`} className="!text-accent hover:underline">{displayTicker(flag.ticker)}</Link>}
-          {flag.ticker ? " · " : ""}{flag.title}
+          {flag.ticker ? " · " : ""}{title}
         </div>
-        <p className="mt-1 text-[14.5px] leading-relaxed text-ink-2">{flag.detail}</p>
+        {bullets.length > 0 && (
+          <ul className="mt-1.5 flex list-disc flex-col gap-0.5 pl-5 text-[14.5px] leading-snug text-ink-2 marker:text-ink-3">
+            {bullets.map((b, i) => <li key={i}>{b}</li>)}
+          </ul>
+        )}
         {flag.suggestion && <p className="mt-1 text-[14px] leading-relaxed text-ink-3"><span className="font-semibold text-ink-2">Consider:</span> {flag.suggestion}</p>}
         {flag.factCheck && (flag.factCheck.verdict === "partly" || flag.factCheck.verdict === "unsupported") && (
           <p className="mt-1 text-[14px] font-medium text-warn">Not fully confirmed against its sources{flag.factCheck.problems.length ? `: ${flag.factCheck.problems[0]}` : "."}</p>
@@ -217,7 +227,18 @@ export default function NotificationsPage() {
         ) : open.length === 0 ? (
           <div className="px-5 py-4"><Empty>Nothing needs a look right now.</Empty></div>
         ) : (
-          open.map((f) => <Item key={f.id} flag={f} busy={busy === f.id} onAct={(a) => void act(f, a)} />)
+          GROUP_ORDER.filter((g) => open.some((f) => groupOf(f) === g)).map((g) => {
+            const items = open.filter((f) => groupOf(f) === g);
+            return (
+              <section key={g} className="border-b border-line last:border-b-0">
+                <div className="flex items-baseline gap-2 bg-surface-2 px-5 py-2">
+                  <span className="text-[12.5px] font-semibold uppercase tracking-wide text-ink">{GROUP_LABEL[g]}</span>
+                  <span className="text-[12.5px] text-ink-3">{items.length}</span>
+                </div>
+                {items.map((f) => <Item key={f.id} flag={f} busy={busy === f.id} onAct={(a) => void act(f, a)} />)}
+              </section>
+            );
+          })
         )}
       </Card>
 
@@ -225,7 +246,7 @@ export default function NotificationsPage() {
       <WeeklyMemo />
 
       <Card title="Handled" sub={`${handled.length} most recent`} right={<button type="button" onClick={toggleHandled} aria-expanded={handledOpen} className={BTN}>{handledOpen ? "Hide" : "Show"}</button>} pad={false}>
-        {handledOpen && (handled.length ? handled.map((f) => <Item key={f.id} flag={f} busy={busy === f.id} onAct={(a) => void act(f, a)} />) : <div className="px-5 py-3"><Empty>Nothing handled yet.</Empty></div>)}
+        {handledOpen && (handled.length ? handled.map((f) => <Item key={f.id} flag={f} busy={busy === f.id} onAct={(a) => void act(f, a)} showGroup />) : <div className="px-5 py-3"><Empty>Nothing handled yet.</Empty></div>)}
       </Card>
 
       <div className="flex flex-col gap-1.5 px-1">

@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { tidyTitle } from "./notify-text";
 import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
 import { parseModelJson } from "@/app/lib/json-repair";
@@ -173,7 +174,8 @@ function normalise(raw: Record<string, unknown>): CompareResult {
     lines,
     flag: raw.flag === true,
     priority: oneOf(raw.priority, ["high", "medium", "low"] as const, "low"),
-    title: str(raw.title, 120) || "Earnings compared with the preview",
+    // A title cut short by a truncated answer ("NVDA beat and") loses its dangling last word.
+    title: tidyTitle(str(raw.title, 120)) || "Earnings compared with the preview",
     detail: str(raw.detail, 1200),
     suggestion: str(raw.suggestion, 400) || undefined,
   };
