@@ -92,9 +92,9 @@ export default function HoldingsBoard() {
                     <Link href={`/stock/${encodeURIComponent(h.symbol.toLowerCase())}`} className="font-semibold !text-ink hover:underline">{h.name || h.symbol}</Link>
                     <div className="text-[12px] tabular-nums text-ink-3">{displayTicker(h.symbol)}{stock?.sector ? ` · ${stock.sector}` : ""}</div>
                   </td>
-                  <td className={`${TD} text-right tabular-nums`} title={w.live ? `Live weight in the All-Equity book. Model weight ${w.modelPct.toFixed(1)}%.` : "No live weight available (not in the All-Equity book, or not priced). This is the model weight."}>
-                    {w.pct.toFixed(1)}%
-                    <div className="text-[11.5px] text-ink-3">{w.live ? `model ${w.modelPct.toFixed(1)}%` : "model"}</div>
+                  <td className={`${TD} text-right tabular-nums`} title={w.live ? `Live weight in the All-Equity book. Model weight ${w.modelPct.toFixed(2)}%.` : "No live weight available (not in the All-Equity book, or not priced). This is the model weight."}>
+                    {w.pct.toFixed(2)}%
+                    <div className="text-[11.5px] text-ink-3">{w.live ? `model ${w.modelPct.toFixed(2)}%` : "model"}</div>
                   </td>
                   {withSignals && <SignalCells set={set} columns={columns} openKey={isOpen ? open!.signal : null} onOpen={(k) => setOpen(isOpen && open!.signal === k ? null : { symbol: h.symbol, signal: k })} />}
                   <td className={TD}>
