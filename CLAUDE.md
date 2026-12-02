@@ -266,6 +266,16 @@ declutter, at the PM's request). The rule for every panel and tile:
   first point per holding, the rest behind one persisted "Show full write-ups"
   (`monitor.advocate.full`).
 
+## iPhone app + push notifications (Dec 2026)
+
+The site installs to a phone's home screen (`app/manifest.ts`, icons in `public/icons/`, drawn by `scripts/make-app-icons.mjs`; Apple tags in `app/layout.tsx`) and sends Web Push. iOS delivers push ONLY to the home-screen app (iOS 16.4+), never to a Safari tab. No App Store app.
+
+- **What is pushed is decided in `app/lib/agents/notify-policy.ts` (`pushesNow`)**: the same three kinds as `emailsNow` (a holding's unexplained move, earnings vs expectations, a watchlist name at its target buy price), sent from `raiseFlag` through `app/lib/agents/flag-push.ts` beside the email and stamped `pushedAt` on the flag (pushed once). The intraday price alerts also push (`/api/cron/intraday-monitor`). Backup alarms stay email only. **The three emails stay on for now; the PM's goal is to retire them once push has proven reliable** (change `emailsNow` / `STILL_SENT` only when he asks).
+- **`pm:push-sub:<id>`** — ONE JSON-string key per device that turned notifications on (`app/lib/push-store.ts`; id = first 32 hex of SHA-256 of the push endpoint): `{ id, name, endpoint, keys, origin, addedAt, lastOkAt?, lastError?, removedAt?, removedWhy? }`. One key per device so two phones signing up at once cannot overwrite each other; there is NO whole-list write. Written only by `POST /api/push` (`subscribe` adds / refreshes ONE device; `remove` marks ONE device `removedAt`, kept 30 days by key expiry, never a DEL) and by the sender (that device's last result; a 404 / 410 from the push service marks it gone). `GET /api/push` never returns an endpoint or keys. The site has one shared password, so a "person" is a named device. Endpoints are accepted only for Apple / Google / Mozilla / Windows push hosts (`isPushEndpoint`). **BACKED UP.** Losing the keys only means each phone presses "Turn on" again.
+- **Sending** (`app/lib/push-send.ts`, library `web-push`): keys `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` are Vercel environment variables ONLY; with either missing nothing is sent and every caller carries on. `sendPush` never throws; a push failure must never fail a raise or a cron. Automatic pushes stop at `MAX_PUSHES_PER_DAY` (30; counter `pm:agent-state:push-count:<date>`, 3-day expiry, safe to nuke). Changing the VAPID keys invalidates every phone's subscription (each turns it on again).
+- **`public/sw.js`** shows the notification and opens `/notifications` (price alerts: `/holdings`) on tap. It caches NOTHING and has no `fetch` handler, on purpose: do not add offline caching without the PM asking (a stale page of portfolio data is worse than none).
+- The control, device list, "Send a test" and the three-step guide are `app/components/notifications/PushCard.tsx` on `/notifications`. A subscription belongs to the address it was made on: a phone that installed from a preview address is a separate app from the live one.
+
 ## Common Commands
 
 ```bash

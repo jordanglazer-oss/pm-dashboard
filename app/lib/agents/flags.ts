@@ -3,7 +3,8 @@ import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
 import { watcherDef } from "./registry";
 import { emailFlagNow } from "./flag-mail";
-import { emailsNow } from "./notify-policy";
+import { pushFlagNow } from "./flag-push";
+import { emailsNow, pushesNow } from "./notify-policy";
 
 /**
  * The watchers' flag log — everything a watcher raises for the PM.
@@ -47,6 +48,8 @@ export type AgentFlag = {
   evidence?: { label: string; url?: string }[];
   /** When the "high" email for this flag was queued — it is emailed once. */
   emailedAt?: string;
+  /** When the push notification for this flag went out (to at least one phone) — pushed once. */
+  pushedAt?: string;
   /** Same open dedupeKey → the existing flag is updated, not duplicated. */
   dedupeKey?: string;
   status: FlagStatus;
@@ -136,6 +139,8 @@ export async function raiseFlag(input: RaiseFlagInput): Promise<AgentFlag> {
       };
       // One of the three emailed kinds that was never emailed is emailed now.
       if (emailsNow(next) && !existing.emailedAt && (await emailFlagNow(next))) next.emailedAt = now;
+      // …and pushed to the phones once, beside the email (best-effort; never fails the raise).
+      if (pushesNow(next) && !existing.pushedAt && (await pushFlagNow(next))) next.pushedAt = now;
       await redis.set(key(existing.id), JSON.stringify(next));
       return next;
     }
@@ -163,6 +168,8 @@ export async function raiseFlag(input: RaiseFlagInput): Promise<AgentFlag> {
   // NX: a fresh UUID never collides, but never overwrite an existing flag.
   // The three emailed kinds (notify-policy.ts) are emailed at once (best-effort; never fails the raise).
   if (emailsNow(flag) && (await emailFlagNow(flag))) flag.emailedAt = now;
+  // The same kinds are pushed to the phones that turned notifications on (best-effort too).
+  if (pushesNow(flag) && (await pushFlagNow(flag))) flag.pushedAt = now;
   await redis.set(key(flag.id), JSON.stringify(flag), { NX: true });
   return flag;
 }

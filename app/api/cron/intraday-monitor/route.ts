@@ -5,6 +5,8 @@ import { enqueueMail } from "@/app/lib/mail-outbox";
 import type { TechnicalIndicators } from "@/app/lib/types";
 import { isFundservCode } from "@/app/lib/factset-symbols";
 import { yahooClassShare } from "@/app/lib/yahoo-symbol";
+import { sendPush } from "@/app/lib/push-send";
+import { intradayPush } from "@/app/lib/push-shared";
 import { loadHedges, isActiveHedge } from "@/app/lib/hedges";
 
 /**
@@ -36,7 +38,8 @@ import { loadHedges, isActiveHedge } from "@/app/lib/hedges";
  * marker — safe to nuke; worst case one repeat email). New trips are queued to
  * the Gmail outbox, which the same Apps Script drains within ~5 minutes.
  *
- * READ-ONLY over pm:stocks; writes only pm:intraday-monitor + pm:mail-outbox.
+ * READ-ONLY over pm:stocks; writes only pm:intraday-monitor + pm:mail-outbox
+ * (and, through sendPush, each phone's last-send result in pm:push-sub:<id>).
  * Auth: Bearer CRON_SECRET or INBOX_SECRET (the Apps Script sends the latter).
  * The /api/cron/* namespace is exempt from the cookie middleware; this handler
  * enforces the bearer itself.
@@ -262,6 +265,9 @@ export async function GET(req: NextRequest) {
           queuedAt: new Date().toISOString(),
         });
       }
+      // The same new trips as a push notification to the phones that turned
+      // them on. Best-effort: sendPush never throws and cannot fail this run.
+      await sendPush(intradayPush(trips.map((t) => t.line), trips[0].head, ny.date), { counted: true });
       // Mark fired regardless of email config so trips don't pile up unsent.
       for (const t of trips) fired.add(t.id);
       await redis.set(MARKER_KEY, JSON.stringify({ date: ny.date, fired: [...fired] }));

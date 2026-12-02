@@ -27,6 +27,7 @@ import type { Memo } from "@/app/lib/agents/sunday-memo";
 import type { FundDataWithReport } from "@/app/lib/fund-report-shared";
 import { GROUP_LABEL, emailKind, groupOf, isSilenced, type NotifyGroup } from "@/app/lib/agents/notify-policy";
 import { tidyTitle, toBullets } from "@/app/lib/agents/notify-text";
+import { PushCard } from "./PushCard";
 
 const RANK: Record<AgentFlag["priority"], number> = { high: 0, medium: 1, low: 2 };
 const DOT: Record<AgentFlag["priority"], string> = { high: "bg-neg", medium: "bg-warn", low: "bg-ink-3" };
@@ -54,6 +55,7 @@ function Item({ flag, busy, onAct, showGroup = false }: { flag: AgentFlag; busy:
           {showGroup && <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 font-medium text-ink-2">{GROUP_LABEL[groupOf(flag)]}</span>}
           <span>{fmtAsOf((flag.detailAt ?? flag.createdAt).slice(0, 10))}</span>
           {emailKind(flag) && flag.emailedAt && <span title="This item was also emailed when it was raised">emailed</span>}
+          {flag.pushedAt && <span title="This item was also sent to the phones as a notification">sent to phones</span>}
           {!open && <span className="font-medium text-ink-2">{flag.status === "acted" ? "Done" : "Dismissed"}{flag.resolvedAt ? ` ${fmtAsOf(flag.resolvedAt.slice(0, 10))}` : ""}</span>}
         </div>
         <div className="mt-1 text-[16px] font-semibold leading-snug text-ink">
@@ -253,6 +255,7 @@ export default function NotificationsPage() {
         )}
       </Card>
 
+      <PushCard />
       <Housekeeping />
       <WeeklyMemo />
 
@@ -263,6 +266,7 @@ export default function NotificationsPage() {
       <div className="flex flex-col gap-1.5 px-1">
         <Explain prefKey="explain.notifications.rules" label="What is checked, and what is emailed">
           <p><span className="font-semibold">Emailed as it happens:</span> a holding&apos;s sharp move that the market and its sector do not explain; earnings results against what was expected; a watchlist name at or below its target buy price. Intraday price alerts and the backup alarm also email.</p>
+          <p className="mt-1"><span className="font-semibold">Sent to the phones:</span> the same three, and the intraday price alerts, on every device that turned notifications on above.</p>
           <p className="mt-1"><span className="font-semibold">Shown here only:</span> analyst target cuts, the monthly fund manager review, a hedge within three weeks of expiry, hedging unusually cheap (3-month volatility in the lowest fifth of its full history, about 16 years), theme reviews and the Sunday memo.</p>
           <p className="mt-1"><span className="font-semibold">No longer raised:</span> weight drift, concentration, thesis housekeeping and regime label changes. The monthly devil&apos;s advocate write-ups are on the <Link href="/review" className="font-semibold !text-accent underline">Review</Link> page.</p>
           <p className="mt-1">Each check&apos;s run log, the month&apos;s AI spend and the on / off switches are on the <Link href="/monitor" className="font-semibold !text-accent underline">checks and settings</Link> page.</p>

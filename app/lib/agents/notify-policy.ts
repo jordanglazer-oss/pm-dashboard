@@ -10,6 +10,10 @@
  *   (Intraday price alerts and the backup alarms are separate mails and stay
  *    on; see STILL_SENT in app/lib/mail-outbox.ts.)
  *
+ *   PUSH to the phones (Dec 2026): the same three, as they happen, beside the
+ *   email (`pushesNow`), plus the intraday price alerts (sent from the
+ *   intraday monitor). The backup alarms stay email only.
+ *
  *   IN THE APP ONLY: analyst target cuts, the fund manager review, a hedge
  *     close to expiry, hedging cost unusually low, theme
  *     reviews, the Sunday memo. Missing fund reports and daily inputs not yet
@@ -37,6 +41,14 @@ export function emailKind(f: NotifyFlag): "holding-move" | "earnings" | "target-
 
 /** True when this flag is emailed as soon as it is raised. */
 export const emailsNow = (f: NotifyFlag): boolean => emailKind(f) !== null;
+
+/**
+ * True when this flag is also sent as a push notification to the phones that
+ * turned them on (Dec 2026). The SAME three kinds as the email, by design: the
+ * email is to be retired once push has proven reliable (the PM's call), and
+ * that is done by changing `emailsNow`, not this.
+ */
+export const pushesNow = (f: NotifyFlag): boolean => emailKind(f) !== null;
 
 /** Checks that no longer run at all. */
 export const RETIRED_WATCHERS = new Set(["stance-watch"]);
