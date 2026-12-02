@@ -13,7 +13,9 @@ import { useLiveTodayReturn } from "@/app/lib/useLiveTodayReturn";
 import { getTodayET } from "@/app/lib/market-hours";
 import { PageHeading } from "@/app/components/PageHeading";
 import { CollapsibleSection } from "@/app/components/CollapsibleSection";
-import { SleeveTracking } from "@/app/components/SleeveTracking";
+import { Sparkline } from "@/app/components/Sparkline";
+import { Explain } from "@/app/components/Explain";
+import { BENCHMARKS, useBenchmarkHistory } from "@/app/lib/useBenchmarkHistory";
 import { HoldingHistoryPanel } from "@/app/components/HoldingHistoryPanel";
 import { RealizedGainsPanel } from "@/app/components/RealizedGainsPanel";
 import { ReturnSourcesPanel } from "@/app/components/ReturnSourcesPanel";
@@ -79,7 +81,33 @@ const PERIOD_COLS: { key: PeriodKey; label: string; annualized: boolean }[] = [
   { key: "5y", label: "5Y", annualized: true },
 ];
 
-type AutoPerfRow = { name: string } & Record<PeriodKey, number | null>;
+/** A date-range return with the close it is measured from (so two rows are only compared over the same days). */
+type RangeReturn = { pct: number | null; base: string | null; partial: boolean };
+type PerfGroup = "models" | "sleeves" | "indexes";
+/** The table's columns: the period-to-date ones first, then the rolling ones. */
+type PerfColKey = PeriodKey | "mtd" | "qtd";
+const PERF_COLUMNS: { key: PerfColKey; label: string; annualized: boolean }[] = [
+  { key: "ytd", label: "YTD", annualized: false },
+  { key: "mtd", label: "MTD", annualized: false },
+  { key: "qtd", label: "QTD", annualized: false },
+  ...PERIOD_COLS.filter((c) => c.key !== "ytd"),
+];
+type AutoPerfRow = {
+  key: string;
+  name: string;
+  group: PerfGroup;
+  /** Short line under the name. */
+  note?: string;
+  /** A reliability warning shown beside the name (never hidden). */
+  warn?: string;
+  history: ValuePoint[];
+  mtd: RangeReturn;
+  qtd: RangeReturn;
+  custom: RangeReturn | null;
+} & Record<PeriodKey, number | null>;
+const GROUP_LABEL: Record<PerfGroup, string> = { models: "Models", sleeves: "Sleeves", indexes: "Indexes (price only, no dividends)" };
+/** Sleeve rows that show their gap to Core under each figure. */
+const VS_CORE_KEYS = new Set(["thematic", "stocks", "alpha"]);
 
 type IndexHistoryEntry = { key: string; label: string; symbol: string; history: { date: string; close: number }[] };
 
@@ -579,6 +607,22 @@ function computePeriodReturns(rawHistory: ValuePoint[]): Record<PeriodKey, numbe
   return result;
 }
 
+/**
+ * Return between two dates: from the last close BEFORE `from` (or the first
+ * point on file, marked partial) to the last close on or before `to`. Same
+ * rule the Sleeves vs Core tile used.
+ */
+function rangeReturn(rawHistory: ValuePoint[], from: string | null, to: string): RangeReturn {
+  const h = normalizeHistory(rawHistory);
+  if (h.length < 2) return { pct: null, base: null, partial: false };
+  const end = [...h].reverse().find((p) => p.date <= to);
+  const before = from ? [...h].reverse().find((p) => p.date < from) : undefined;
+  const base = before ?? h[0];
+  const partial = !!from && !before;
+  if (!end || end.date <= base.date || !(base.value > 0)) return { pct: null, base: base?.date ?? null, partial };
+  return { pct: parseFloat(((end.value / base.value - 1) * 100).toFixed(2)), base: base.date, partial };
+}
+
 /* ─── Main Page ─── */
 export default function AAPerformancePage() {
   const [journalOpen, toggleJournal] = usePersistedOpen("perf.journal", false);
@@ -595,7 +639,23 @@ export default function AAPerformancePage() {
   // as a cascading-render anti-pattern).
   const [indexLoading, setIndexLoading] = useState(true);
   const persist = useDebouncedPersist(500);
-  const { scoredStocks, pimModels, updatePimModels } = useStocks();
+  const { scoredStocks, pimModels, updatePimModels, uiPrefs, setUiPref } = useStocks();
+  // The custom date-range column of the Performance table (kept across visits).
+  const customFrom = /^\d{4}-\d{2}-\d{2}$/.test(uiPrefs["perf.table.from"] ?? "") ? (uiPrefs["perf.table.from"] as string) : "";
+  const customTo = /^\d{4}-\d{2}-\d{2}$/.test(uiPrefs["perf.table.to"] ?? "") ? (uiPrefs["perf.table.to"] as string) : "";
+  const bench = useBenchmarkHistory();
+  // Which PIM books hold real units (a sleeve without units runs on model weights; said beside its name). Read-only.
+  const [unitBooks, setUnitBooks] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/kv/pim-positions")
+      .then((r) => r.json())
+      .then((pos: { portfolios?: { groupId: string; profile: string; positions: { units: number }[] }[] }) => {
+        if (alive) setUnitBooks(new Set((pos.portfolios ?? []).filter((b) => b.groupId === "pim" && b.positions.some((x) => x.units > 0)).map((b) => b.profile)));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   // Derive funds and ETFs from portfolio holdings
   const portfolioFunds = scoredStocks.filter((s) => s.bucket === "Portfolio" && !isScoreable(s));
@@ -925,16 +985,38 @@ export default function AAPerformancePage() {
       return [...hist.slice(0, -1), { date: todayET, value: correctedValue }];
     };
 
+    const today = getTodayET();
+    const month = `${today.slice(0, 7)}-01`;
+    const q = Math.floor((parseInt(today.slice(5, 7), 10) - 1) / 3) * 3 + 1;
+    const quarter = `${today.slice(0, 4)}-${String(q).padStart(2, "0")}-01`;
+    const make = (key: string, name: string, group: PerfGroup, history: ValuePoint[], extra: { note?: string; warn?: string } = {}): AutoPerfRow => ({
+      key,
+      name,
+      group,
+      ...extra,
+      history: normalizeHistory(history),
+      ...computePeriodReturns(history),
+      mtd: rangeReturn(history, month, today),
+      qtd: rangeReturn(history, quarter, today),
+      custom: customFrom || customTo ? rangeReturn(history, customFrom || null, customTo || today) : null,
+    });
+
     const pimProfiles: {
-      profile: "conservative" | "balanced" | "growth" | "allEquity" | "alpha";
+      profile: "conservative" | "balanced" | "growth" | "allEquity" | "core" | "thematic" | "stocks" | "alpha";
       label: string;
+      group: PerfGroup;
+      note?: string;
       live: number | null;
     }[] = [
-      { profile: "conservative", label: "PIM Conservative", live: liveConservative },
-      { profile: "balanced", label: "PIM Balanced", live: liveBalanced },
-      { profile: "growth", label: "PIM Growth", live: liveGrowth },
-      { profile: "allEquity", label: "PIM All-Equity", live: liveAllEquity },
-      { profile: "alpha", label: "PIM Alpha", live: liveAlpha },
+      { profile: "conservative", label: "PIM Conservative", group: "models", live: liveConservative },
+      { profile: "balanced", label: "PIM Balanced", group: "models", live: liveBalanced },
+      { profile: "growth", label: "PIM Growth", group: "models", live: liveGrowth },
+      { profile: "allEquity", label: "PIM All-Equity", group: "models", live: liveAllEquity },
+      // The sleeves (from the Sleeves vs Core tile). Total Alpha is the same series the table used to call "PIM Alpha".
+      { profile: "core", label: "Core", group: "sleeves", note: "S&P 500 and Nasdaq index ETFs", live: null },
+      { profile: "thematic", label: "Managed Alpha", group: "sleeves", note: "third-party funds and ETFs outside Core", live: null },
+      { profile: "stocks", label: "Individual Stocks", group: "sleeves", note: "the individual stocks alone", live: null },
+      { profile: "alpha", label: "Total Alpha", group: "sleeves", note: "Managed Alpha + Individual Stocks", live: liveAlpha },
     ];
     for (const p of pimProfiles) {
       // Primary: pim-performance (matches PIM Model page)
@@ -951,18 +1033,27 @@ export default function AAPerformancePage() {
           history = ledger.entries.map((e) => ({ date: e.date, value: e.value }));
         }
       }
+      // A sleeve with no series on file is left out rather than shown as a row of dashes.
+      if (p.group === "sleeves" && history.length === 0) continue;
       // Apply the same client-side override PimPerformance.tsx uses
       history = applyLiveOverride(history, p.live);
-      rows.push({ name: p.label, ...computePeriodReturns(history) });
+      const warn = p.group === "sleeves" && unitBooks && !unitBooks.has(p.profile) ? "on model weights: no positions yet" : undefined;
+      rows.push(make(p.profile, p.label, p.group, history, { note: p.note, warn }));
     }
 
-    for (const idx of indexes) {
-      const history: ValuePoint[] = idx.history.map((b) => ({ date: b.date, value: b.close }));
-      rows.push({ name: idx.label, ...computePeriodReturns(history) });
+    // Indexes: the four the sleeves tile listed when they are loaded, else the two the table always had.
+    const benchRows = bench ? BENCHMARKS.filter((b) => (bench[b.key]?.length ?? 0) > 1) : [];
+    if (benchRows.length) {
+      for (const b of benchRows) rows.push(make(`idx-${b.key}`, b.label, "indexes", bench![b.key]!.map((x) => ({ date: x.date, value: x.value })), { note: b.note }));
+    } else {
+      for (const idx of indexes) rows.push(make(`idx-${idx.key}`, idx.label, "indexes", idx.history.map((b) => ({ date: b.date, value: b.close }))));
     }
 
     return rows;
-  }, [pimData, appendixData, indexes, liveConservative, liveBalanced, liveGrowth, liveAllEquity, liveAlpha]);
+  }, [pimData, appendixData, indexes, bench, unitBooks, customFrom, customTo, liveConservative, liveBalanced, liveGrowth, liveAllEquity, liveAlpha]);
+
+  const coreRow = autoPerformanceRows.find((r) => r.key === "core") ?? null;
+  const hasCustom = Boolean(customFrom || customTo);
 
   if (loading) {
     return (
@@ -979,50 +1070,107 @@ export default function AAPerformancePage() {
   return (
     <main className="flex flex-col gap-3.5 text-ink">
       <PageHeading lede="Returns, what drove them, and asset allocation." />
-      {/* ── Performance — the table comes first: it is what the page is for ── */}
+      {/* ── Performance: models, sleeves and indexes in ONE table (the Sleeves vs Core tile was folded in, Dec 2026) ── */}
       <section className="panel">
-        <div className="panel-h flex-wrap py-1.5">
+        <div className="panel-h flex-wrap gap-y-1.5 py-1.5">
           <span className="t">Performance</span>
           <span className="m">1Y and longer are annualized</span>
-          {(pimLoading || indexLoading) && <span className="m ml-auto animate-pulse">refreshing…</span>}
+          <span className="ml-auto flex flex-wrap items-center gap-1.5 text-[13px] text-ink-2">
+            Custom range
+            <input type="date" aria-label="Custom range from" value={customFrom} max={customTo || undefined} onChange={(e) => setUiPref("perf.table.from", e.target.value)} className="h-8 rounded-control border border-line bg-surface px-2 text-[13px] text-ink" />
+            to
+            <input type="date" aria-label="Custom range to" value={customTo} min={customFrom || undefined} onChange={(e) => setUiPref("perf.table.to", e.target.value)} className="h-8 rounded-control border border-line bg-surface px-2 text-[13px] text-ink" />
+            {(customFrom || customTo) && <button type="button" onClick={() => { setUiPref("perf.table.from", ""); setUiPref("perf.table.to", ""); }} className="h-8 rounded-control border border-line bg-surface px-2.5 text-[13px] font-medium text-ink-2 hover:bg-surface-hover">Clear</button>}
+          </span>
+          {(pimLoading || indexLoading) && <span className="m animate-pulse">refreshing…</span>}
         </div>
         <div className="max-w-full tbl-wrap">
           <table className="data-table">
             <thead>
               <tr>
-                <th className="sticky left-0 z-10 min-w-[220px] bg-surface pl-3.5">Name</th>
-                {PERIOD_COLS.map((col) => (
+                <th className="sticky left-0 z-10 min-w-[270px] bg-surface pl-3.5">Name</th>
+                <th>This year</th>
+                {PERF_COLUMNS.map((col) => (
                   <th key={col.key} className="n">
                     {col.label}
                     {col.annualized && <span className="ml-1 text-ink-faint">ann.</span>}
                   </th>
                 ))}
+                {hasCustom && <th className="n">Custom</th>}
               </tr>
             </thead>
             <tbody>
-              {autoPerformanceRows.map((row) => (
-                <tr key={row.name} className="group">
-                  <td className="sticky left-0 z-10 bg-surface pl-3.5 font-medium text-ink group-hover:bg-surface-hover">{row.name}</td>
-                  {PERIOD_COLS.map((col) => {
-                    const val = row[col.key];
-                    return (
-                      <td key={col.key} className={`n ${perfColor(val)}`}>
-                        {formatPerf(val)}
-                        {val !== null && <span className="ml-0.5 text-ink-3">%</span>}
+              {(["models", "sleeves", "indexes"] as PerfGroup[]).map((g) => {
+                const list = autoPerformanceRows.filter((r) => r.group === g);
+                if (!list.length) return null;
+                return (
+                  <React.Fragment key={g}>
+                    <tr>
+                      <td colSpan={PERF_COLUMNS.length + (hasCustom ? 3 : 2)} className="!h-8 bg-surface-2 pl-3.5">
+                        <span className="text-[12px] font-semibold uppercase tracking-[0.1em] text-ink-3">{GROUP_LABEL[g]}</span>
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                    </tr>
+                    {list.map((row) => {
+                      const showVs = VS_CORE_KEYS.has(row.key) && coreRow;
+                      const ytdStart = `${new Date().getFullYear()}-01-01`;
+                      const spark = row.history.filter((p) => p.date >= ytdStart);
+                      return (
+                        <tr key={row.key} className="group">
+                          <td className="sticky left-0 z-10 bg-surface pl-3.5 group-hover:bg-surface-hover">
+                            <span className="font-medium text-ink">{row.name}</span>
+                            {row.note && <div className="whitespace-nowrap text-[12.5px] text-ink-3">{row.note}</div>}
+                            {row.warn && <div className="whitespace-nowrap text-[12.5px] font-medium text-warn">{row.warn}</div>}
+                          </td>
+                          <td><Sparkline points={spark} width={110} height={26} /></td>
+                          {PERF_COLUMNS.map((col) => {
+                            const val = col.key === "mtd" ? row.mtd.pct : col.key === "qtd" ? row.qtd.pct : row[col.key];
+                            const coreVal = !coreRow ? null : col.key === "mtd" ? coreRow.mtd.pct : col.key === "qtd" ? coreRow.qtd.pct : coreRow[col.key];
+                            // Only compared when both are measured from the same close.
+                            const sameBase = col.key === "mtd" ? row.mtd.base === coreRow?.mtd.base : col.key === "qtd" ? row.qtd.base === coreRow?.qtd.base : true;
+                            const vs = showVs && val != null && coreVal != null && sameBase ? val - coreVal : null;
+                            return (
+                              <td key={col.key} className={`n ${perfColor(val)}`}>
+                                {formatPerf(val)}
+                                {val !== null && <span className="ml-0.5 text-ink-3">%</span>}
+                                {showVs && <div className={`text-[12px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)} pts`}</div>}
+                              </td>
+                            );
+                          })}
+                          {hasCustom && (() => {
+                            const r = row.custom;
+                            const c = coreRow?.custom ?? null;
+                            const vs = showVs && r?.pct != null && c?.pct != null && r.base === c.base ? r.pct - c.pct : null;
+                            return (
+                              <td className={`n ${perfColor(r?.pct ?? null)}`}>
+                                {formatPerf(r?.pct ?? null)}
+                                {r?.pct != null && <span className="ml-0.5 text-ink-3">%</span>}
+                                {r?.partial && r.base && <div className="text-[12px] font-normal text-warn">from {r.base}</div>}
+                                {showVs && !r?.partial && <div className={`text-[12px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)} pts`}</div>}
+                              </td>
+                            );
+                          })()}
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
+        <Explain prefKey="explain.perf.table" label="About these numbers" className="px-3.5 py-2.5">
+          <ul className="list-disc pl-4">
+            <li>Every model and sleeve is its recorded daily series, measured close to close. MTD, QTD and YTD start from the last close before the period; the custom range works the same way.</li>
+            <li>The small figure under Managed Alpha, Individual Stocks and Total Alpha is that sleeve minus Core over the same period, in points. It is left blank when the two are not measured from the same day.</li>
+            <li>A custom figure marked &quot;from&quot; a date means the series starts later than the range asked for.</li>
+            <li>The indexes are price indexes with no dividends.</li>
+            <li>A sleeve &quot;on model weights&quot; has no positions yet; add them on Positioning to track it on live weights.</li>
+          </ul>
+        </Explain>
       </section>
 
       {/* The PIM performance tracker (chart, daily returns, value history), moved here from the Models page. */}
       <PerformanceTracker perf={pimData} />
-
-      <SleeveTracking />
 
       {/* Where returns came from: summary → sleeves and holdings → currency, one date range. */}
       <ReturnSourcesPanel />
