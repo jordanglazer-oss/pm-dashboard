@@ -181,6 +181,7 @@ export default function NotificationsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [handledOpen, toggleHandled] = usePersistedOpen("notifications.handled", false);
+  const { uiPrefs, setUiPref } = useStocks();
 
   const load = useCallback(async () => {
     try {
@@ -217,6 +218,11 @@ export default function NotificationsPage() {
   const open = useMemo(() => visibleOpen(flags ?? []), [flags]);
   const handled = useMemo(() => (flags ?? []).filter((f) => f.status !== "open" && !isSilenced(f)).sort((a, b) => (b.resolvedAt ?? b.updatedAt).localeCompare(a.resolvedAt ?? a.updatedAt)).slice(0, 40), [flags]);
   const high = open.filter((f) => f.priority === "high").length;
+  // The types that have something open, in the page's order; the chosen one persists (pm:ui-prefs).
+  const groups = GROUP_ORDER.filter((g) => open.some((f) => groupOf(f) === g));
+  const saved = uiPrefs["notifications.type"];
+  const picked: "all" | NotifyGroup = typeof saved === "string" && groups.includes(saved as NotifyGroup) ? (saved as NotifyGroup) : "all";
+  const shown = picked === "all" ? open : open.filter((f) => groupOf(f) === picked);
 
   return (
     <Page title="Notifications" lede="What needs a look. Done or Dismiss clears an item.">
@@ -227,18 +233,23 @@ export default function NotificationsPage() {
         ) : open.length === 0 ? (
           <div className="px-5 py-4"><Empty>Nothing needs a look right now.</Empty></div>
         ) : (
-          GROUP_ORDER.filter((g) => open.some((f) => groupOf(f) === g)).map((g) => {
-            const items = open.filter((f) => groupOf(f) === g);
-            return (
-              <section key={g} className="border-b border-line last:border-b-0">
-                <div className="flex items-baseline gap-2 bg-surface-2 px-5 py-2">
-                  <span className="text-[12.5px] font-semibold uppercase tracking-wide text-ink">{GROUP_LABEL[g]}</span>
-                  <span className="text-[12.5px] text-ink-3">{items.length}</span>
-                </div>
-                {items.map((f) => <Item key={f.id} flag={f} busy={busy === f.id} onAct={(a) => void act(f, a)} />)}
-              </section>
-            );
-          })
+          <>
+            {/* One type at a time; the red badge is how many are open in each. */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-line-soft px-5 py-3" role="tablist" aria-label="Notification type">
+              {(["all", ...groups] as ("all" | NotifyGroup)[]).map((g) => {
+                const n = g === "all" ? open.length : open.filter((f) => groupOf(f) === g).length;
+                const on = picked === g;
+                return (
+                  <button key={g} type="button" role="tab" aria-selected={on} onClick={() => setUiPref("notifications.type", g)}
+                    className={`inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-semibold ${on ? "border-accent bg-accent text-white" : "border-line bg-surface text-ink-2 hover:bg-surface-hover"}`}>
+                    <span>{g === "all" ? "All" : GROUP_LABEL[g]}</span>
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-neg px-1.5 text-[12px] font-bold leading-none text-white">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {shown.map((f) => <Item key={f.id} flag={f} busy={busy === f.id} onAct={(a) => void act(f, a)} showGroup={picked === "all"} />)}
+          </>
         )}
       </Card>
 
