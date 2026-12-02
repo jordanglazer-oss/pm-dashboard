@@ -28,8 +28,8 @@ export type NavGroup = {
 
 /**
  * The rail the team agreed on (Nov 26 2026; pages taken out Dec 2 2026).
- * "Portfolio & Research" and "Tools" are the kept pages; "Other" holds the
- * working pages still needed to run the book. Pages that LEFT the sidebar
+ * "Portfolio & Research" and "Tools" are the kept pages; "Process" (called "Other" until Dec 2 2026)
+ * holds the monthly review, themes, the inbox, notifications and scoring. Pages that LEFT the sidebar
  * (Market Research, Monitors, Thesis, Pipeline / Conviction, Risk, the old
  * Holdings table, Synthesis, the old Watchlist, the AI Brief) still open by
  * address and highlight the kept page their content moved to. NOTHING was
@@ -63,14 +63,14 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "funds", label: "Fund One-Pagers", href: "/funds", icon: "doc" },
       { key: "chat", label: "Ask", href: "/chat", icon: "chat" },
       { key: "models", label: "Models", href: "/pim-model", icon: "layers" },
+      { key: "positioning", label: "Positioning", href: "/portfolio", icon: "pie", match: (p) => p.startsWith("/portfolio") },
     ],
   },
   {
     // Working pages the team has not placed. Still needed to run the book; unchanged.
-    label: "Other",
+    label: "Process",
     hue: "ideas",
     items: [
-      { key: "positioning", label: "Positioning", href: "/portfolio", icon: "pie", match: (p) => p.startsWith("/portfolio") },
       { key: "review", label: "Review", href: "/review", icon: "calendar" },
       // Kept for now at the PM's request (Dec 2026); to be made more automatic.
       { key: "themes", label: "Themes", href: "/themes", icon: "star" },
