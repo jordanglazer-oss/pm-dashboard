@@ -9,6 +9,7 @@
  * figures; stores nothing.
  */
 
+import Link from "next/link";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Stock } from "@/app/lib/types";
 import { getSnapshotForTicker, type AnalystSnapshots } from "@/app/lib/analyst-snapshots";
@@ -379,7 +380,7 @@ function DetailTable({ k, s, ticker }: { k: SignalKey; s: Signal; ticker?: strin
               <td className="py-1 pr-4 text-right text-[12.5px] text-ink-3">
                 {/* A history built from SEC filings opens its working: every month, every figure, every filing. */}
                 {ticker && r.source?.includes("SEC filings") ? (
-                  <a href={`/methodology/valuation-history?ticker=${encodeURIComponent(ticker)}`} target="_blank" rel="noreferrer" className="text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid" title="Open the month-by-month history and the filings behind it">{r.source}</a>
+                  <Link href={`/methodology/valuation-history?ticker=${encodeURIComponent(ticker)}`} className="!text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid" title="Open the month-by-month history and the filings behind it">{r.source}</Link>
                 ) : (r.source ?? "")}
               </td>
               <td className="py-1 pr-4 text-right text-[12.5px] tabular-nums text-ink-3">{r.read === "pending" ? "" : r.asOf ? fmtAsOf(r.asOf) : ""}</td>

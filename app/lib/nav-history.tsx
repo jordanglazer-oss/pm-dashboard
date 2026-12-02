@@ -58,6 +58,14 @@ export function pageLabel(path: string): string {
     "/appendix": "Appendix",
     "/client-report": "Client Report",
     "/methodology": "Methodology",
+    "/methodology/valuation-history": "Valuation history",
+    "/methodology/growth-data": "Growth data",
+    "/ideas": "Ideas",
+    "/market-brief": "Market Brief",
+    "/strategists": "Strategists",
+    "/sentiment": "Sentiment",
+    "/managers": "Managers",
+    "/notifications": "Notifications",
     "/admin/health": "Health",
   };
   return MAP[base] ?? base.replace("/", "").replace(/-/g, " ") ?? "Back";
@@ -120,7 +128,10 @@ export function BackCrumb() {
   const prev = usePrevPage();
   if (pathname.startsWith("/stock/") || !prev) return null;
   const crossedHubs = hubOf(prev.path) !== hubOf(pathname);
-  if (!prev.path.startsWith("/stock/") && !crossedHubs) return null;
+  // A check page under Methodology is always reached from somewhere else (a signal cell on Holdings,
+  // Ideas or a stock page), so it always offers the way back.
+  const checkPage = pathname.startsWith("/methodology/");
+  if (!prev.path.startsWith("/stock/") && !crossedHubs && !checkPage) return null;
   const fromStock = prev.path.startsWith("/stock/");
   // Rendered in the layout ABOVE the page content, in the content column, so
   // it sits where the eye lands after a jump — the previous fixed pill at the
