@@ -31,7 +31,7 @@ export type NavGroup = {
  * "Portfolio & Research" and "Tools" are the kept pages; "Other" holds the
  * working pages still needed to run the book. Pages that LEFT the sidebar
  * (Market Research, Monitors, Thesis, Pipeline / Conviction, Risk, the old
- * Holdings table, Synthesis, the old Watchlist) still open by
+ * Holdings table, Synthesis, the old Watchlist, the AI Brief) still open by
  * address and highlight the kept page their content moved to. NOTHING was
  * deleted and no stored data changed; what still runs in the background is
  * in docs/background-systems-record.md.
@@ -42,7 +42,8 @@ export const NAV_GROUPS: NavGroup[] = [
     hue: "portfolio",
     items: [
       { key: "snapshot", label: "Portfolio Snapshot", href: "/", icon: "pie", match: (p) => p === "/risk" },
-      { key: "market-brief", label: "Market Brief", href: "/market-brief", icon: "sun" },
+      // The AI-written brief (/brief) was retired from the sidebar in Dec 2026; the Morning note now shows here.
+      { key: "market-brief", label: "Market Brief", href: "/market-brief", icon: "sun", match: (p) => p === "/brief" },
       { key: "hedging", label: "Hedging", href: "/hedging", icon: "umbrella" },
       { key: "strategists", label: "Strategists", href: "/strategists", icon: "chat" },
       { key: "sentiment", label: "Sentiment", href: "/sentiment", icon: "shield", match: (p) => p === "/monitors" },
@@ -69,8 +70,6 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Other",
     hue: "ideas",
     items: [
-      // The AI-written brief: made by pressing Generate on its page (no schedule). Its future is an open decision (Dec 2026).
-      { key: "brief", label: "Brief (current)", href: "/brief", icon: "sun" },
       { key: "positioning", label: "Positioning", href: "/portfolio", icon: "pie", match: (p) => p.startsWith("/portfolio") },
       { key: "review", label: "Review", href: "/review", icon: "calendar" },
       // Kept for now at the PM's request (Dec 2026); to be made more automatic.

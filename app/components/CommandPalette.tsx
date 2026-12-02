@@ -57,7 +57,6 @@ const CATEGORY_LABEL: Record<Entry["category"], string> = {
 const PAGE_ENTRIES: Omit<Entry, "id" | "searchTarget">[] = [
   { category: "page", label: "Portfolio Snapshot", subtitle: "Home · holdings, allocation, performance by mandate", href: "/" },
   { category: "page", label: "Strategists", subtitle: "Strategy, technical and currency reports on file", href: "/strategists" },
-  { category: "page", label: "Brief",        subtitle: "Regime, verdict, the day's calls",  href: "/brief" },
   { category: "page", label: "Holdings",     subtitle: "Portfolio rankings & filters",      href: "/holdings" },
   { category: "page", label: "Positioning",  subtitle: "Live book vs model · rebalance",    href: "/portfolio" },
   { category: "page", label: "Models",       subtitle: "Model holdings · scenarios · eligibility", href: "/pim-model" },

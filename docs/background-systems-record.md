@@ -38,7 +38,9 @@ Out of the sidebar and the phone menu, still open by address, nothing deleted:
 | Holdings table (old) | `/holdings-table` | Removed | None |
 | Risk | `/risk` | Removed from the sidebar. NOT to be deleted until its figures are audited | Audit the risk figures, then decide keep (as a Snapshot tile) or drop |
 
-Kept in the sidebar under "Other": **Themes** (kept for now; to be made more automatic), **Review** (kept; to be refined to the new look and to what matters at the monthly meeting), **Brief (current)** (open decision, see section 4), Positioning, Inbox, Watchers, PIM Scoring.
+**AI Brief (`/brief`): retired from the sidebar Dec 2 2026.** The Morning note moved to Market Brief. Still ONLY on the old page, to be given a new home before the page can go: the Daily Input form (breadth, oscillator, put / call), the hedge log, the cash-deployment log. With nobody pressing Generate, `pm:brief` goes stale; its readers (stance watch, hedge window, hedging refresh, PM Monthly outlook) are to be settled with the Watchers.
+
+Kept in the sidebar under "Other": **Themes** (kept for now; to be made more automatic), **Review** (kept; to be refined to the new look and to what matters at the monthly meeting), Positioning, Inbox, Watchers, PIM Scoring.
 
 ## 2. Running with no page of their own
 

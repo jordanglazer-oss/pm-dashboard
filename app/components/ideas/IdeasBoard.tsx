@@ -16,7 +16,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useStocks } from "@/app/lib/StockContext";
 import { ZERO_SCORES, type InstrumentType, type Stock } from "@/app/lib/types";
-import { RANKED_LISTS, rankResearch } from "@/app/lib/research-ranked";
+import { rankResearch } from "@/app/lib/research-ranked";
 import type { RankedHistory } from "@/app/lib/ranked-source-history";
 import type { ResearchState } from "@/app/lib/defaults";
 import { WATCH_LIST_SOURCE, buildIdeas, checkAddName } from "@/app/lib/ideas";
@@ -26,7 +26,8 @@ import type { SignalKey } from "@/app/lib/signals";
 import { Explain } from "@/app/components/Explain";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { useGet } from "@/app/components/redesign/data";
-import { Card, Empty, Page, fmtAsOf, todayET } from "@/app/components/redesign/ui";
+import { Card, Empty, Page, todayET } from "@/app/components/redesign/ui";
+import { ListsCard } from "@/app/components/ideas/ListsView";
 import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, GRID_COLUMNS, signalRank, signalsApply, signalsFor, useSignalData, type GridSort } from "@/app/components/signals/SignalGrid";
 
 const TH = "border-b border-line px-2 py-2 text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-3";
@@ -156,50 +157,6 @@ function TargetBuy({ stock }: { stock: Stock | undefined }) {
   );
 }
 
-/** Every research list, with how many names it holds and the date its newest name was added. */
-function SourcesCard({ research }: { research: Partial<ResearchState> | null }) {
-  const [open, toggle] = usePersistedOpen("ideas.sources", true);
-  const rows = RANKED_LISTS.map((l) => {
-    const list = ((research as Record<string, unknown> | null)?.[l.key] as { dateAdded?: string }[] | undefined) ?? [];
-    const newest = list.map((e) => (e?.dateAdded ?? "").slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop() ?? null;
-    return { ...l, count: list.length, newest };
-  });
-  return (
-    <Card title="Research sources" sub={`${rows.filter((r) => r.count > 0).length} of ${rows.length} lists have names`} right={<button type="button" onClick={toggle} aria-expanded={open} className="h-8 rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover">{open ? "Hide" : "Show"}</button>} pad={false}>
-      {open && (
-        <>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse" style={{ minWidth: 560 }}>
-              <thead>
-                <tr>
-                  <th className={TH}>List</th>
-                  <th className={`${TH} text-right`}>Names</th>
-                  <th className={`${TH} text-right`}>Newest name added</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.key}>
-                    <td className={TD}>
-                      <span className="font-semibold text-ink">{r.label}</span>
-                      {r.bearish ? <span className="ml-2 rounded-full border border-neg/30 bg-neg-soft px-2 py-0.5 text-[11.5px] font-medium text-neg">bearish</span> : null}
-                    </td>
-                    <td className={`${TD} text-right tabular-nums`}>{r.count || <span className="text-ink-3">none</span>}</td>
-                    <td className={`${TD} text-right tabular-nums`}>{r.newest ? fmtAsOf(r.newest) : <span className="text-ink-3">no date on file</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="px-5 py-3 text-[13px] text-ink-2">
-            To update a list, drop its screenshot on the <Link href="/inbox" className="font-semibold !text-accent underline">Inbox</Link> or email it. To edit a list by hand, <Link href="/research/sources" className="font-semibold !text-accent underline">open the lists</Link>.
-          </div>
-        </>
-      )}
-    </Card>
-  );
-}
-
 export default function IdeasBoard() {
   const { stocks, analystSnapshots, uiPrefs, setUiPref } = useStocks();
   const research = useGet<Partial<ResearchState>>("/api/kv/research", (raw) => (raw as { research?: Partial<ResearchState> })?.research ?? null);
@@ -303,9 +260,25 @@ export default function IdeasBoard() {
   );
 
   const loading = research.loading || suggested.loading;
+  // All ideas in one table, or one research list at a time with its own details. Persisted.
+  const view = uiPrefs["ideas.view"] === "lists" ? "lists" : "all";
+  const viewSwitch = (
+    <div className="seg" role="tablist" aria-label="Ideas view">
+      <button type="button" role="tab" aria-selected={view === "all"} className={view === "all" ? "on" : undefined} onClick={() => setUiPref("ideas.view", "all")}>All ideas</button>
+      <button type="button" role="tab" aria-selected={view === "lists"} className={view === "lists" ? "on" : undefined} onClick={() => setUiPref("ideas.view", "lists")}>By list</button>
+    </div>
+  );
+
+  if (view === "lists") {
+    return (
+      <Page title="Ideas" lede="Each research list, with the details it gives." right={viewSwitch}>
+        <ListsCard research={research.data ?? null} loading={research.loading} />
+      </Page>
+    );
+  }
 
   return (
-    <Page title="Ideas" lede="One list: every name we don't own, from every source.">
+    <Page title="Ideas" lede="One list: every name we don't own, from every source." right={viewSwitch}>
       <Card title="Active ideas" sub={`${searching ? `${rows.active.length} of ${rows.total}` : rows.active.length} names · no sector filter · click a heading to sort`} pad={false}>
         <FindOrAdd query={query} onQuery={setQuery} matches={rows.active.length + rows.archived.length} exact={rows.exact} />
         <SignalToolbar signal={signal} copyNames={copyNames} />
@@ -318,8 +291,6 @@ export default function IdeasBoard() {
           </Explain>
         </div>
       </Card>
-
-      <SourcesCard research={research.data ?? null} />
 
       <Card title="Archive" sub={`${rows.archived.length} names off every list for over ${SIGNAL_CONFIG.ideas.dropAfterDays} days`} right={<button type="button" onClick={toggleArchive} aria-expanded={archiveOpen} className="h-8 rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover">{archiveOpen ? "Hide" : "Show"}</button>} pad={false}>
         {(archiveOpen || (searching && rows.archived.length > 0)) && (rows.archived.length ? table(rows.archived) : <div className="px-5 py-3"><Empty>Nothing archived.</Empty></div>)}

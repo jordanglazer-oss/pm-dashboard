@@ -171,7 +171,7 @@ HARD RULES
 - No quotes longer than a short phrase, and use them rarely.
 - Geopolitics: only events with a real market channel, and name that channel (oil, rates, the Canadian dollar, a sector, a supply chain).
 - Strategists: use ONLY the notes provided. Attribute each point to its author. If the latest note differs from the prior one, say what changed in "changeFromPrior"; if nothing changed, omit that field. If no note is on file for an author, leave them out.
-- Client talking points: 2 to 4 concerns a client is likely to raise today. Each response is 2 or 3 calm, plain-English sentences, anchored to the strategists' views where relevant (with attribution). No predictions, no guarantees, no recommendation to buy or sell any security.
+- Client talking points: 2 or 3 concerns a client is likely to raise today. Each response is 1 or 2 calm, plain-English sentences, anchored to the strategists' views where relevant (with attribution). No predictions, no guarantees, no recommendation to buy or sell any security.
 - Earnings: "earningsReported" is ONLY for names in our holdings or watchlist whose results are already out (use the FactSet alerts on file first, then search). One or two sentences each: results against consensus, the key figure, guidance, management's main message; "reaction" is the pre-market or after-hours move if you retrieved it.
 - Plain English, Canadian spelling, no jargon left unexplained.
 
@@ -185,7 +185,7 @@ Answer with ONE JSON object and nothing else:
   "calendar": [{ "timeET": "8:30", "event": "...", "consensus": "...", "prior": "...", "source": { "title": "...", "url": "https://..." } }],
   "talkingPoints": [{ "concern": "...", "response": "...", "attribution": "..." }]
 }
-"news" holds 4 to 7 items, with items touching our holdings first. Use empty arrays where there is nothing to report.`;
+Keep the whole note SHORT: it is read in about a minute. "news" holds 3 to 5 items, with items touching our holdings first; "geopolitics" at most 2; each strategist at most 2 points; "calendar" only today's releases that can move markets. Use empty arrays where there is nothing to report.`;
 
 export type ModelCall = (system: string, user: string) => Promise<{ text: string; inputTokens: number; outputTokens: number; searches: number }>;
 

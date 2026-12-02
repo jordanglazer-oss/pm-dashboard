@@ -17,6 +17,7 @@
  * The AI-written brief at /brief keeps generating in the background.
  */
 
+import { MorningNotePanel } from "@/app/components/brief/MorningNotePanel";
 import React, { useMemo } from "react";
 import Link from "next/link";
 import type { StrategistReport } from "@/app/lib/strategist-reports";
@@ -307,6 +308,9 @@ export default function MarketBriefRollup() {
     <Page title="Market Brief" lede="The one-minute read. Open a line for the detail.">
       <MarketLine items={brief.data?.line ?? null} asOf={brief.data?.lineAsOf ?? null} loading={brief.loading} />
 
+      {/* The weekday Morning note (facts with sources; written by the 11:15 UTC job). Moved here from the old Brief page, Dec 2026. */}
+      <MorningNotePanel />
+
       <Card pad={false}>
         <Line id="strategists" label="Strategists" line={strat.s?.line ?? "no data yet"} date={strat.s?.newest ?? null} href="/strategists" hrefLabel="Open Strategists">
           <ul className="list-disc pl-5">{strat.detail("strategists").map((d) => <li key={d.name}><span className="font-semibold text-ink">{d.name}</span> ({d.firm}): {d.text}</li>)}</ul>
@@ -359,7 +363,7 @@ export default function MarketBriefRollup() {
         <p className="mt-1">Key levels: support, resistance and targets exactly as the technicians and strategists stated them, each with whose level it is and the date of the note or report. Only the three broad indexes are shown up front; the funds that track them (SPY, QQQ, IWM) and every other instrument are one click deeper. Where a technician gave no level for an index but did for its fund, that fund level is shown up front, marked with the fund (for example IWM for small caps). Fundstrat levels drop off after 28 days.</p>
         <p className="mt-1">Sentiment: a fixed rule on CNN Fear &amp; Greed. At or below {SENTIMENT_RULE.fearAtOrBelow} reads &ldquo;contrarian positive&rdquo;, at or above {SENTIMENT_RULE.greedAtOrAbove} &ldquo;contrarian negative&rdquo;, otherwise neutral. It is a rule, not a view; the team can change it.</p>
         <p className="mt-1">Hedging: the 3-month, 5% out-of-the-money SPY put as % of exposure from the newest saved prices, against its average over the last three months of saved days (&ldquo;low&rdquo; or &ldquo;high&rdquo; = more than 10% away).</p>
-        <p className="mt-1">The earlier, longer brief is still at <Link href="/brief" className="font-semibold !text-accent underline">Brief (current)</Link>.</p>
+        <p className="mt-1">The AI-written brief was retired from the sidebar in December 2026. Its page still holds the daily input form (breadth, oscillator, put / call), the hedge log and the cash log: <Link href="/brief" className="font-semibold !text-accent underline">open the old Brief page</Link>.</p>
       </Explain>
     </Page>
   );
