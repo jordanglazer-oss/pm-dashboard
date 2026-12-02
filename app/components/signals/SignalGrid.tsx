@@ -357,7 +357,7 @@ export function SignalToolbar({ signal, copyNames }: { signal: SignalData; copyN
 const READ_CLS: Record<SignalState, string> = { positive: "text-pos", neutral: "text-ink-2", negative: "text-neg", pending: "text-ink-3" };
 
 /** One signal's checks: the figure, where it comes from, its date and its read. */
-function DetailTable({ k, s }: { k: SignalKey; s: Signal }) {
+function DetailTable({ k, s, ticker }: { k: SignalKey; s: Signal; ticker?: string }) {
   const notes = s.rows.filter((r) => r.note);
   return (
     <>
@@ -376,7 +376,12 @@ function DetailTable({ k, s }: { k: SignalKey; s: Signal }) {
             <tr key={r.label} className={r.stale ? "opacity-55" : undefined}>
               <td className="py-1 pr-4 text-ink-2">{r.label}</td>
               <td className={`py-1 pr-4 text-right tabular-nums ${k === "analysts" && r.label.startsWith("Street target") ? "font-bold text-ink" : "text-ink"}`}>{r.value}</td>
-              <td className="py-1 pr-4 text-right text-[12.5px] text-ink-3">{r.source ?? ""}</td>
+              <td className="py-1 pr-4 text-right text-[12.5px] text-ink-3">
+                {/* A history built from SEC filings opens its working: every month, every figure, every filing. */}
+                {ticker && r.source?.includes("SEC filings") ? (
+                  <a href={`/methodology/valuation-history?ticker=${encodeURIComponent(ticker)}`} target="_blank" rel="noreferrer" className="text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid" title="Open the month-by-month history and the filings behind it">{r.source}</a>
+                ) : (r.source ?? "")}
+              </td>
               <td className="py-1 pr-4 text-right text-[12.5px] tabular-nums text-ink-3">{r.read === "pending" ? "" : r.asOf ? fmtAsOf(r.asOf) : ""}</td>
               <td className={`py-1 text-right font-medium ${READ_CLS[r.read]}`}>{r.read === "pending" ? "—" : CELL[r.read].text}</td>
             </tr>
@@ -413,8 +418,6 @@ function DetailSources({ s }: { s: Signal }) {
 export function SignalDetail({ k, s, set, ticker }: { k: SignalKey; s: Signal; set?: SignalSet | null; ticker?: string }) {
   const col = signalColumn(k);
   const parts: SignalKey[] = k === "fundamentals" && set ? ["valuation", "quality"] : [];
-  // The "vs its own 5-year" rows built from SEC filings can be checked figure by figure against the filings.
-  const fromFilings = !!ticker && (k === "fundamentals" || k === "valuation") && [...s.rows, ...(set?.valuation.rows ?? [])].some((r) => r.source?.includes("SEC filings"));
   return (
     <div className="rounded-control border border-line bg-surface px-4 py-3">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -423,11 +426,6 @@ export function SignalDetail({ k, s, set, ticker }: { k: SignalKey; s: Signal; s
         <span className="text-[13px] text-ink-3">{parts.length ? `${s.summary} · both parts together` : s.summary}</span>
       </div>
       <DetailSources s={s} />
-      {fromFilings && (
-        <a href={`/methodology/valuation-history?ticker=${encodeURIComponent(ticker!)}`} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[12.5px] text-accent hover:underline">
-          Check the 5-year history against the filings
-        </a>
-      )}
       {parts.length ? (
         <div className="mt-2 grid gap-x-8 gap-y-3 xl:grid-cols-2">
           {parts.map((p) => {
@@ -439,13 +437,13 @@ export function SignalDetail({ k, s, set, ticker }: { k: SignalKey; s: Signal; s
                   <span className={`text-[13px] font-semibold ${READ_CLS[part.state]}`}>{CELL[part.state].text}</span>
                   <span className="text-[12.5px] text-ink-3">{part.summary}</span>
                 </div>
-                <DetailTable k={p} s={part} />
+                <DetailTable k={p} s={part} ticker={ticker} />
               </div>
             );
           })}
         </div>
       ) : (
-        <DetailTable k={k} s={s} />
+        <DetailTable k={k} s={s} ticker={ticker} />
       )}
     </div>
   );

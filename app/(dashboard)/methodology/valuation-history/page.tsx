@@ -58,8 +58,14 @@ export default function ValuationHistoryPage() {
   const [loading, setLoading] = useState(false);
   const [picked, setPicked] = useState<string | null>(null); // row selection, deliberately transient
 
+  const [list, setList] = useState<{ ticker: string; name: string | null; months: number }[]>([]);
+  useEffect(() => { fetch("/api/valuation-history/list").then((r) => r.json()).then((d) => setList(Array.isArray(d?.stocks) ? d.stocks : [])).catch(() => undefined); }, []);
+  const at = list.findIndex((x) => x.ticker.toUpperCase() === ticker.toUpperCase());
+  const step = (by: number) => { if (list.length) load(list[(Math.max(at, 0) + by + list.length) % list.length].ticker); };
   const load = (t: string) => {
     if (!t) return;
+    setInput(t);
+    window.history.replaceState(null, "", `?ticker=${encodeURIComponent(t)}`);
     setTicker(t); setLoading(true); setData(null); setPicked(null);
     fetch(`/api/valuation-history/detail?ticker=${encodeURIComponent(t)}`).then((r) => r.json()).then(setData).catch(() => setData({ ticker: t, error: "could not load" })).finally(() => setLoading(false));
   };
@@ -81,6 +87,16 @@ export default function ValuationHistoryPage() {
       <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); load(input.trim().toUpperCase()); }}>
         <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ticker, e.g. AAPL" className="w-48 rounded border border-line bg-surface px-2 py-1.5 text-[14px]" />
         <button type="submit" className="rounded bg-accent px-3 py-1.5 text-[13px] font-medium !text-white">Show working</button>
+        {list.length > 0 && (
+          <>
+            <select value={at >= 0 ? list[at].ticker : ""} onChange={(e) => e.target.value && load(e.target.value)} className="rounded border border-line bg-surface px-2 py-1.5 text-[13px] text-ink" aria-label="Pick a stock">
+              <option value="">Pick a stock ({list.length})</option>
+              {list.map((x) => <option key={x.ticker} value={x.ticker}>{displayTicker(x.ticker)}{x.name ? ` · ${x.name}` : ""}{x.months ? "" : " · under 24 months"}</option>)}
+            </select>
+            <button type="button" onClick={() => step(-1)} className="rounded border border-line px-2.5 py-1.5 text-[13px] text-ink" aria-label="Previous stock">Previous</button>
+            <button type="button" onClick={() => step(1)} className="rounded border border-line px-2.5 py-1.5 text-[13px] text-ink" aria-label="Next stock">Next</button>
+          </>
+        )}
         {data?.covered && <a href={`/api/valuation-history/detail?ticker=${encodeURIComponent(ticker)}&format=csv`} className="rounded border border-line px-3 py-1.5 text-[13px] text-ink">Download CSV</a>}
         {data?.filingsPage && <a href={data.filingsPage} target="_blank" rel="noreferrer" className="text-[13px] text-accent hover:underline">All filings on sec.gov</a>}
       </form>
