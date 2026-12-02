@@ -292,11 +292,11 @@ function compare(a: number | string | null | undefined, b: number | string | nul
 }
 
 /** A clickable column heading. First click sorts high-to-low for numbers, A–Z for text; a second click reverses. */
-function SortTh<K extends string>({ k, label, sort, onSort, right, text, title }: { k: K; label: string; sort: Sort<K>; onSort: (s: Sort<K>) => void; right?: boolean; text?: boolean; title?: string }) {
+function SortTh<K extends string>({ k, label, sort, onSort, right, text, title, wrap }: { k: K; label: string; sort: Sort<K>; onSort: (s: Sort<K>) => void; right?: boolean; text?: boolean; title?: string; /** Let a long heading break onto two lines, so the table fits its card with no sideways scroll. */ wrap?: boolean }) {
   const on = sort.key === k;
   const next: Sort<K> = on ? { key: k, dir: sort.dir === "asc" ? "desc" : "asc" } : { key: k, dir: text ? "asc" : "desc" };
   return (
-    <th className={`${TH} ${right ? "text-right" : "text-left"}`} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+    <th className={`${wrap ? TH.replace("whitespace-nowrap", "whitespace-normal leading-tight align-bottom") : TH} ${right ? "text-right" : "text-left"}`} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
       <button type="button" onClick={() => onSort(next)} title={title ?? `Sort by ${label.toLowerCase()}`} className="inline-flex items-center gap-1 uppercase tracking-[0.1em] hover:underline" style={{ color: on ? T.navy : T.muted }}>
         {label}
         <span aria-hidden="true" className="text-[10px]" style={{ opacity: on ? 1 : 0.35 }}>{on ? (sort.dir === "asc" ? "▲" : "▼") : "▼"}</span>
@@ -717,15 +717,16 @@ export default function Snapshot() {
             ) : tab === "held" ? (
               <>
                 <div className="-mx-2 overflow-x-auto">
-                  <table className="w-full min-w-[700px] border-collapse">
+                  {/* Fits the card on a desktop with no sideways scroll (headings wrap, names wrap); a phone still scrolls. */}
+                  <table className="w-full min-w-[560px] border-collapse xl:min-w-0">
                     <thead>
                       <tr style={{ color: T.muted }}>
                         <SortTh k="name" label="Holding" sort={heldSort} onSort={setHeldSort} text />
                         <SortTh k="ticker" label="Ticker" sort={heldSort} onSort={setHeldSort} text />
-                        <SortTh k="weight" label="% of portfolio" sort={heldSort} onSort={setHeldSort} right />
-                        <SortTh k="ret" label={retLabel} sort={heldSort} onSort={setHeldSort} right title={`Sort by return: ${retLong}`} />
-                        <SortTh k="added" label="Since added" sort={heldSort} onSort={setHeldSort} right title="Sort by the security's own move since our first purchase" />
-                        <SortTh k="since" label="Our return" sort={heldSort} onSort={setHeldSort} right title="Sort by our return on average cost" />
+                        <SortTh k="weight" label="% of portfolio" sort={heldSort} onSort={setHeldSort} right wrap />
+                        <SortTh k="ret" label={retLabel} sort={heldSort} onSort={setHeldSort} right wrap title={`Sort by return: ${retLong}`} />
+                        <SortTh k="added" label="Since added" sort={heldSort} onSort={setHeldSort} right wrap title="Sort by the security's own move since our first purchase" />
+                        <SortTh k="since" label="Our return" sort={heldSort} onSort={setHeldSort} right wrap title="Sort by our return on average cost" />
                       </tr>
                     </thead>
                     {holdingsTable("CAD")}
