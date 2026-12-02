@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildFilingsDetail, detailCsv, periodsOf, splitFactorAfter, ttmAt, type Concepts, type Fact, type MonthPrice } from "@/app/lib/filings-history";
-import { dueForFilings, readsFromDetail } from "@/app/lib/filings-history-load";
+import { buildFilingsDetail, detailCsv, periodsOf, sameCompany, splitFactorAfter, ttmAt, type Concepts, type Fact, type MonthPrice } from "@/app/lib/filings-history";
+import { FILINGS_VERSION, dueForFilings, readsFromDetail } from "@/app/lib/filings-history-load";
 
 const f = (start: string | undefined, end: string, val: number, filed: string, form = "10-Q"): Fact => ({ start, end, val, filed, form, accn: `0000-${filed}` });
 const usd = (xs: Fact[]) => ({ units: { USD: xs } });
@@ -132,6 +132,34 @@ describe("a company that changes label between filings", () => {
   });
 });
 
+describe("sameCompany", () => {
+  it("refuses an unrelated US company that shares a Canadian ticker's letters", () => {
+    expect(sameCompany("Loblaw Companies Limited", "LOEWS CORP")).toBe(false);
+    expect(sameCompany("Enerflex Ltd.", "EQUIFAX INC")).toBe(false);
+    expect(sameCompany("Pembina Pipeline Corporation", "PPL Corp")).toBe(false);
+    expect(sameCompany("Canadian National Railway Company", "Core Natural Resources, Inc.")).toBe(false);
+    expect(sameCompany("Canadian National Railway", "CANADIAN NATURAL RESOURCES LTD")).toBe(false);
+    expect(sameCompany(null, "LOEWS CORP")).toBe(false);
+  });
+  it("accepts the same company under a slightly different legal name", () => {
+    expect(sameCompany("Shopify Inc.", "SHOPIFY INC.")).toBe(true);
+    expect(sameCompany("Celestica Inc", "CELESTICA INC")).toBe(true);
+    expect(sameCompany("Restaurant Brands International", "Restaurant Brands International Inc.")).toBe(true);
+    expect(sameCompany("Canadian Pacific Kansas City", "Canadian Pacific Kansas City Ltd/CN")).toBe(true);
+    expect(sameCompany("Enbridge", "ENBRIDGE INC")).toBe(true);
+    expect(sameCompany("TC Energy Corp", "TC ENERGY CORP")).toBe(true);
+  });
+});
+
+describe("a company that reports in Canadian dollars", () => {
+  it("reads the CAD figures when asked, and nothing when asked for US dollars", () => {
+    const c: Concepts = { EarningsPerShareDiluted: { units: { "CAD/shares": flows(4, 1, 2.2, 3.4, 5, 1.5, 3.2) } }, NetCashProvidedByUsedInOperatingActivities: { units: { CAD: flows(450, 100, 210, 330, 520, 130, 300) } } };
+    const px = [{ month: "2025-08", day: "2025-08-31", close: 120 }];
+    expect(buildFilingsDetail(c, px, [], { currency: "CAD" }).months[0].trailingPe).toBeCloseTo(120 / 6, 6);
+    expect(buildFilingsDetail(c, px, []).months[0].trailingPe).toBeNull();
+  });
+});
+
 describe("year-end share count", () => {
   it("uses the last quarter's shares, not the full-year average (Apple, fiscal 2020)", () => {
     const sh = (start: string, end: string, val: number, filed: string, form = "10-Q"): Fact => f(start, end, val, filed, form);
@@ -159,9 +187,10 @@ describe("dueForFilings", () => {
     const store = { at: "", names: {
       FS: { at: "2026-01-01T00:00:00Z", id: "FS", tier: "full" as const, reads: { trailingPe: { stat } } },
       FSFAIL: { at: "2026-11-30T20:00:00Z", id: "x", tier: "peOnly" as const, reads: {} },
-      NEW: { at: "2026-11-29T00:00:00Z", id: "x", tier: "filings" as const, reads: { trailingPe: { stat } } },
-      OLD: { at: "2026-11-20T00:00:00Z", id: "x", tier: "filings" as const, reads: { trailingPe: { stat } } },
+      NEW: { at: "2026-11-29T00:00:00Z", id: "x", tier: "filings" as const, v: FILINGS_VERSION, reads: { trailingPe: { stat } } },
+      OLD: { at: "2026-11-20T00:00:00Z", id: "x", tier: "filings" as const, v: FILINGS_VERSION, reads: { trailingPe: { stat } } },
+      OLDMETHOD: { at: "2026-11-30T23:00:00Z", id: "x", tier: "filings" as const, reads: { trailingPe: { stat } } },
     } };
-    expect(dueForFilings(["FS", "FSFAIL", "NEW", "OLD", "NONE"].map(t), store, now).map((x) => x.ticker)).toEqual(["FSFAIL", "OLD", "NONE"]);
+    expect(dueForFilings(["FS", "FSFAIL", "NEW", "OLD", "OLDMETHOD", "NONE"].map(t), store, now).map((x) => x.ticker)).toEqual(["FSFAIL", "OLD", "OLDMETHOD", "NONE"]);
   });
 });

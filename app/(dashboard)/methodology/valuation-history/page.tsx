@@ -24,7 +24,7 @@ type Month = { month: string; price: number; quarterEnd: string | null; marketCa
 type Stat = { median: number; average: number; months: number; dropped: number; first: string; last: string };
 type Read = { stat?: Stat; pending?: string; current?: number };
 type Resp = {
-  ticker: string; covered?: boolean; reason?: string; error?: string; secTicker?: string; company?: string; crossListed?: boolean; financial?: boolean; filingsPage?: string;
+  ticker: string; covered?: boolean; reason?: string; error?: string; secTicker?: string; company?: string; crossListed?: boolean; currency?: "USD" | "CAD"; financial?: boolean; filingsPage?: string;
   reads?: Record<string, Read>; months?: Month[]; quarters?: Quarter[]; splits?: { date: string; ratio: number }[]; notes?: string[];
 };
 
@@ -92,8 +92,8 @@ export default function ValuationHistoryPage() {
       {data?.covered && (
         <>
           <p className="text-[13px] text-ink-2">
-            <b className="font-medium text-ink">{data.company}</b> · priced on the US listing {data.secTicker} in US dollars
-            {data.crossListed ? " (the Canadian listing gives the same multiples; price and reported figures are both in US dollars here)" : ""}
+            <b className="font-medium text-ink">{data.company}</b> · {data.currency === "CAD" ? `priced on the Toronto listing ${data.secTicker} in Canadian dollars, the currency it reports in` : `priced on the US listing ${data.secTicker} in US dollars`}
+            {data.crossListed && data.currency !== "CAD" ? " (the Canadian listing gives the same multiples; price and reported figures are both in US dollars here)" : ""}
             {data.splits?.length ? ` · splits applied: ${data.splits.map((s) => `${s.ratio}-for-1 on ${s.date}`).join(", ")}` : ""}
           </p>
           {(data.notes ?? []).map((n, i) => <p key={i} className="text-[13px] text-warn">{n}</p>)}
@@ -125,7 +125,7 @@ export default function ValuationHistoryPage() {
               <li>A month uses only figures already filed by that month-end. Per-share figures are restated for later stock splits.</li>
               <li>A month with a loss, or with a figure missing, is left out. Nothing is filled in.</li>
               <li>Today&apos;s multiple here uses reported (GAAP) figures, so it can differ from FactSet&apos;s figure shown elsewhere on the grid.</li>
-              <li>To check: click a quarter, open the linked filing, and compare the numbers. Dollar amounts are in US$ millions.</li>
+              <li>To check: click a quarter, open the linked filing, and compare the numbers. Dollar amounts are in millions, in the currency the company reports in.</li>
             </ul>
           </Explain>
 
@@ -153,7 +153,7 @@ export default function ValuationHistoryPage() {
           {q && (
             <div className="rounded border border-line bg-surface p-4 text-[13px] leading-relaxed text-ink-2">
               <div className="mb-1 text-[15px] font-semibold text-ink">Quarter ending {q.end}</div>
-              <p className="mb-2 text-ink-3">Used from {q.availableAt}, the day its figures were filed. Amounts in US$ millions; per-share in US$.</p>
+              <p className="mb-2 text-ink-3">Used from {q.availableAt}, the day its figures were filed. Amounts in {data?.currency === "CAD" ? "C$" : "US$"} millions; per-share in {data?.currency === "CAD" ? "C$" : "US$"}.</p>
               <ul className="flex flex-col gap-1">
                 <Parts title="Diluted EPS, last four quarters" t={q.eps} perShare />
                 <li><span className="text-ink">Diluted shares (millions):</span> <b className="font-medium tabular-nums text-ink">{q.shares ? money(q.shares.value) : "—"}</b>{q.shares ? <span className="text-ink-3"> · {q.shares.basis}{q.shares.part?.url ? <> · <a href={q.shares.part.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">{q.shares.part.form} filed {q.shares.part.filed}</a></> : null}</span> : <span className="text-warn"> not in the filings</span>}</li>

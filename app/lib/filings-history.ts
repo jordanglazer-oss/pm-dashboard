@@ -160,19 +160,20 @@ export type MonthPrice = { month: string; day: string; close: number };
 /** Quarters older than this many days are not used for a month (a company that stopped filing). */
 export const MAX_QUARTER_AGE_DAYS = 200;
 
-export function buildFilingsDetail(c: Concepts, prices: MonthPrice[], splits: Split[], opts: { financial?: boolean } = {}): FilingsDetail {
+export function buildFilingsDetail(c: Concepts, prices: MonthPrice[], splits: Split[], opts: { financial?: boolean; /** The currency the company reports in; the prices must be in the same one. */ currency?: "USD" | "CAD" } = {}): FilingsDetail {
+  const CUR = opts.currency ?? "USD";
   const notes: string[] = [];
-  const flow = (tags: readonly string[], unit = "USD", adjust: Adjust = "none") => tags.map((t) => periodsOf(c, t, unit, splits, adjust));
+  const flow = (tags: readonly string[], unit: string = CUR, adjust: Adjust = "none") => tags.map((t) => periodsOf(c, t, unit, splits, adjust));
   // Labels that mean the same thing are read as ONE series (a company that changes label between
   // filings would otherwise have no year-earlier figure); where two report the same period, the first wins.
-  const same = (tags: readonly string[], unit = "USD", adjust: Adjust = "none"): Period[][] => {
+  const same = (tags: readonly string[], unit: string = CUR, adjust: Adjust = "none"): Period[][] => {
     const by = new Map<string, Period>();
     for (const l of flow(tags, unit, adjust)) for (const x of l) if (!by.has(`${x.start}|${x.end}`)) by.set(`${x.start}|${x.end}`, x);
     return [[...by.values()]];
   };
-  const inst = (tags: readonly string[]) => tags.map((t) => instantsOf(c, t));
+  const inst = (tags: readonly string[]) => tags.map((t) => instantsOf(c, t, CUR));
   const P = {
-    eps: same(TAGS.eps, "USD/shares", "perShare"),
+    eps: same(TAGS.eps, `${CUR}/shares`, "perShare"),
     netIncome: flow(TAGS.netIncome),
     shares: flow(TAGS.shares, "shares", "shares"),
     operatingIncome: flow(TAGS.operatingIncome),
@@ -185,7 +186,7 @@ export function buildFilingsDetail(c: Concepts, prices: MonthPrice[], splits: Sp
     cash: inst(TAGS.cash), shortInvestments: inst(TAGS.shortInvestments), debtCombined: inst(TAGS.debtCombined), debtNoncurrent: inst(TAGS.debtNoncurrent),
     debtCurrentAll: inst(TAGS.debtCurrentAll), debtCurrentLong: inst(TAGS.debtCurrentLong), debtShort: inst(TAGS.debtShort), debtLongTotal: inst(TAGS.debtLongTotal),
   };
-  const everDebt = ALL_DEBT_TAGS.some((t) => instantsOf(c, t).length > 0);
+  const everDebt = ALL_DEBT_TAGS.some((t) => instantsOf(c, t, CUR).length > 0);
   if (!everDebt) notes.push("No debt has ever been reported under the standard labels; debt is taken as zero.");
 
   // The first tag in the list that has the figure for this quarter end.
@@ -304,4 +305,22 @@ export function detailCsv(ticker: string, d: FilingsDetail): string {
   rows.push("", "Quarter end,Filed by,EPS last 4 quarters,Diluted shares,Operating income L4Q,D&A L4Q,EBITDA L4Q,Operating cash flow L4Q,Capital spending L4Q,Free cash flow L4Q,Debt,Cash");
   for (const q of d.quarters) rows.push([q.end, q.availableAt, n(q.eps?.value), n(q.shares?.value, 0), n(q.operatingIncome?.value, 0), n(q.da?.value, 0), n(q.ebitda, 0), n(q.ocf?.value, 0), n(q.capex?.value, 0), n(q.fcf, 0), n(q.debt?.value, 0), n(q.cash?.value, 0)].join(","));
   return rows.join("\n");
+}
+
+const NAME_NOISE = new Set(["INC", "INCORPORATED", "CORP", "CORPORATION", "CO", "COMPANY", "COMPANIES", "LTD", "LIMITED", "PLC", "LP", "LLC", "SA", "NV", "AG", "THE", "CLASS", "A", "B", "CN", "CAN", "DE", "NEW", "HOLDINGS", "HOLDING", "GROUP", "TRUST"]);
+const nameTokens = (s: string) => s.toUpperCase().replace(/&/g, " AND ").replace(/[^A-Z0-9 ]+/g, " ").split(/\s+/).filter((w) => w && !NAME_NOISE.has(w));
+
+/**
+ * Are these two names the same company? Used before trusting an SEC filer found
+ * by dropping a Canadian ticker's suffix: "L" is Loblaw in Toronto and Loews in
+ * New York. The leading words (two, when both names have two) must be equal.
+ * Strict on purpose: a miss reads "source pending", a false match shows another
+ * company's valuation.
+ */
+export function sameCompany(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = nameTokens(a ?? ""), y = nameTokens(b ?? "");
+  if (!x.length || !y.length) return false;
+  const n = Math.min(2, x.length, y.length);
+  for (let i = 0; i < n; i++) if (x[i] !== y[i]) return false;
+  return true;
 }

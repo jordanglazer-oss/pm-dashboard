@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createLogger } from "@/app/lib/logger";
-import { buildFilingsHistory } from "@/app/lib/filings-history-load";
+import { buildFilingsHistory, companyNames } from "@/app/lib/filings-history-load";
 import { detailCsv, filingUrl } from "@/app/lib/filings-history";
 import { isFinancial } from "@/app/lib/signal-fundamentals-shared";
 import { readSignalFundamentals } from "@/app/lib/signal-fundamentals";
@@ -26,7 +26,9 @@ export async function GET(req: NextRequest) {
     const saved = await readSignalFundamentals().catch(() => null);
     const hit = saved ? Object.entries(saved.names).find(([t]) => tickerMatch(t, ticker)) : undefined;
     const financial = isFinancial(hit?.[1]?.sector ?? null);
-    const b = await buildFilingsHistory(hit?.[0] ?? ticker, financial);
+    const names = await companyNames();
+    const onFile = [...names.entries()].find(([t]) => tickerMatch(t, hit?.[0] ?? ticker));
+    const b = await buildFilingsHistory(hit?.[0] ?? onFile?.[0] ?? ticker, financial, onFile?.[1] ?? null);
     if (!b.covered) return NextResponse.json({ ticker, covered: false, reason: b.reason });
     if (q.get("format") === "csv") {
       return new NextResponse(detailCsv(b.ticker, b.detail), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="valuation-history-${b.secTicker}.csv"` } });
@@ -44,7 +46,7 @@ export async function GET(req: NextRequest) {
       shares: x.shares && { ...x.shares, part: x.shares.part ? link(x.shares.part) : undefined },
     }));
     return NextResponse.json({
-      ticker: b.ticker, covered: true, secTicker: b.secTicker, company: b.entityName, crossListed: b.crossListed, financial,
+      ticker: b.ticker, covered: true, secTicker: b.secTicker, company: b.entityName, crossListed: b.crossListed, currency: b.currency, financial,
       filingsPage: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${b.cik}&type=10-&dateb=&owner=include&count=40`,
       reads: b.reads, months: b.detail.months, quarters, splits: b.detail.splits, notes: b.detail.notes,
     });

@@ -30,7 +30,7 @@ const TIERS: HistoryTier[] = ["full", "blocks", "peOnly"];
 
 /** "filings" = built from SEC filings and prices (filings-history-load.ts), not pulled from FactSet. */
 export type EntryTier = HistoryTier | "filings";
-export type HistoryStore = { at: string; tier?: HistoryTier; names: Record<string, NameHistory & { id: string; tier: EntryTier }> };
+export type HistoryStore = { at: string; tier?: HistoryTier; names: Record<string, NameHistory & { id: string; tier: EntryTier; /** Version of the filings method that built the entry; an older one is rebuilt. */ v?: number }> };
 
 export async function readSignalHistory(): Promise<HistoryStore | null> {
   try {
