@@ -62,6 +62,13 @@ export default function MethodologyPage() {
           </p>
         </Sect>
 
+        <Sect title="Check a figure against its source">
+          <ul className="ml-4 list-disc">
+            <li><Link href="/methodology/valuation-history" className="text-accent hover:underline">Valuation history check</Link>: a stock&rsquo;s 5-year trailing P/E, EV/EBITDA and price to free cash flow, with each reported figure linked to its SEC filing.</li>
+            <li><Link href="/methodology/growth-data" className="text-accent hover:underline">Growth score data</Link>: the FactSet inputs and arithmetic behind every growth score.</li>
+          </ul>
+        </Sect>
+
         <section id="growth-score" className="scroll-mt-4">
         <Sect title="How the growth score is calculated (shown on every stock page)">
           <p>

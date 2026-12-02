@@ -107,7 +107,7 @@ export default function HoldingsBoard() {
                   <tr>
                     <td colSpan={withSignals ? columns.length + 4 : 3} className="border-b border-line bg-surface-2 px-4 py-3">
                       {open!.signal && set ? (
-                        <SignalDetail k={open!.signal} s={set[open!.signal]} set={set} />
+                        <SignalDetail k={open!.signal} s={set[open!.signal]} set={set} ticker={h.symbol} />
                       ) : (
                         <div className="max-w-[760px]">
                           <div className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-ink-3">Why we own {h.name || h.symbol}</div>

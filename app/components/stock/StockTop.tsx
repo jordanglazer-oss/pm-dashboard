@@ -65,7 +65,7 @@ export function StockSignals({ stock }: { stock: Stock }) {
           <span className="figure text-[26px] leading-[44px]">{set.positives} of {set.withData}</span>
         </div>
       </div>
-      {open && <div className="border-t border-line-soft bg-surface-2 px-4 py-3"><SignalDetail k={open} s={set[open]} set={set} /></div>}
+      {open && <div className="border-t border-line-soft bg-surface-2 px-4 py-3"><SignalDetail k={open} s={set[open]} set={set} ticker={stock.ticker} /></div>}
     </section>
   );
 }

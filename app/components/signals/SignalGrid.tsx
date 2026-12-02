@@ -410,9 +410,11 @@ function DetailSources({ s }: { s: Signal }) {
  * and Quality & Growth, each with its own read, under the one combined read
  * the cell shows (pass `set` for that).
  */
-export function SignalDetail({ k, s, set }: { k: SignalKey; s: Signal; set?: SignalSet | null }) {
+export function SignalDetail({ k, s, set, ticker }: { k: SignalKey; s: Signal; set?: SignalSet | null; ticker?: string }) {
   const col = signalColumn(k);
   const parts: SignalKey[] = k === "fundamentals" && set ? ["valuation", "quality"] : [];
+  // The "vs its own 5-year" rows built from SEC filings can be checked figure by figure against the filings.
+  const fromFilings = !!ticker && (k === "fundamentals" || k === "valuation") && [...s.rows, ...(set?.valuation.rows ?? [])].some((r) => r.source?.includes("SEC filings"));
   return (
     <div className="rounded-control border border-line bg-surface px-4 py-3">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -421,6 +423,11 @@ export function SignalDetail({ k, s, set }: { k: SignalKey; s: Signal; set?: Sig
         <span className="text-[13px] text-ink-3">{parts.length ? `${s.summary} · both parts together` : s.summary}</span>
       </div>
       <DetailSources s={s} />
+      {fromFilings && (
+        <a href={`/methodology/valuation-history?ticker=${encodeURIComponent(ticker!)}`} target="_blank" rel="noreferrer" className="mt-1 inline-block text-[12.5px] text-accent hover:underline">
+          Check the 5-year history against the filings
+        </a>
+      )}
       {parts.length ? (
         <div className="mt-2 grid gap-x-8 gap-y-3 xl:grid-cols-2">
           {parts.map((p) => {

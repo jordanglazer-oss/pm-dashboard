@@ -248,7 +248,7 @@ export default function IdeasBoard() {
                 </tr>
                 {isOpen && set && (
                   <tr>
-                    <td colSpan={columns.length + 6} className="border-b border-line bg-surface-2 px-4 py-3"><SignalDetail k={open!.signal} s={set[open!.signal]} set={set} /></td>
+                    <td colSpan={columns.length + 6} className="border-b border-line bg-surface-2 px-4 py-3"><SignalDetail k={open!.signal} s={set[open!.signal]} set={set} ticker={i.ticker} /></td>
                   </tr>
                 )}
               </React.Fragment>
