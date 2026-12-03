@@ -11,6 +11,7 @@
  */
 
 import { classifySubject } from "./inbox-dispatch";
+import { parseReportSubject } from "./strategist-reports";
 
 export type IntakeRoute = { subject: string; label: string };
 
@@ -52,6 +53,10 @@ const RESEARCH_LABEL: Record<string, string> = {
   "seeking-alpha-picks": "Seeking Alpha: Alpha Picks",
 };
 
+const OUTLOOK_LABEL = "Year-ahead outlooks (kept a year, with the full PDF)";
+/** A year next to "outlook" (either order, a few words apart), or "year ahead". */
+const OUTLOOK_NAME_RE = /\b20\d\d\b[^.]{0,40}\boutlook\b|\boutlook\b[^.]{0,25}\b20\d\d\b|\byear[\s-]ahead\b/i;
+
 /** The file name without its extension, with underscores read as spaces. */
 export function cleanName(filename: string): string {
   return filename
@@ -75,13 +80,25 @@ export function routeForFile(filename: string): IntakeRoute | null {
 
   // "Strategy - RBC - …" / "Technical - JPM - …" / "FX - RBC - …": a report named the way its email subject would be.
   // Checked first, so "Technical - JPM" is never read as a J.P. Morgan report on a stock called TECHNICAL.
-  if (classifySubject(name) === "strategy-report") return seriesIn(name, name) ?? { subject: name, label: KIND_LABEL["strategy-report"] };
+  if (classifySubject(name) === "strategy-report") {
+    // "Outlook - RBC - 2027 …": a year-ahead outlook goes to its own shelf, whatever series it names.
+    if (parseReportSubject(name)?.kind === "outlook") return { subject: name, label: OUTLOOK_LABEL };
+    return seriesIn(name, name) ?? { subject: name, label: KIND_LABEL["strategy-report"] };
+  }
 
   // A report on one stock or fund: "AVGO_RBC.pdf", "AVGO JPM.pdf", "FID5982 - Morningstar.pdf".
   const report = /^([A-Za-z0-9.\-]{1,12})[\s\-]+(rbc|jpm|morn|morningstar)\b/i.exec(name);
   if (report && /\.pdf$/i.test(filename)) {
     const firm = /^morn/i.test(report[2]) ? "Morningstar" : report[2].toUpperCase();
     return { subject: `Analyst Report: ${report[1].toUpperCase()}`, label: `${firm} report on ${report[1].toUpperCase()}` };
+  }
+
+  // A year-ahead outlook named by the firm ("JPM 2027 US Equity Outlook", "RBC Year Ahead 2027"): a year beside
+  // the word outlook, or "year ahead". Checked before the report series, so a strategist's annual outlook goes
+  // to the outlooks shelf and their regular notes stay on their card. The page asks to confirm either way.
+  if (OUTLOOK_NAME_RE.test(name) && /\.(pdf|png|jpe?g|gif|webp)$/i.test(filename)) {
+    const firm = /\brbc/i.test(name) ? "RBC" : /\bjpm|j\.?\s?p\.?\s?morgan/i.test(name) ? "JPM" : "Other";
+    return { subject: `Outlook: ${firm} – ${name}`, label: OUTLOOK_LABEL };
   }
 
   // A named report series (checked before the general rules, so "RBCCM Canadian Compass" is not read as the RBC Canadian list).

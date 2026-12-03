@@ -26,3 +26,18 @@ describe("Strategist reports are kept 90 days", () => {
     expect(remainingSeconds({ source: "pdf" }, now)).toBeNull();
   });
 });
+
+describe("year-ahead outlooks are kept on their own, longer schedule", () => {
+  const now = Date.parse("2027-03-01T00:00:00Z");
+  const DAY2 = 86_400_000;
+  it("the 90-day clean-up never touches an outlook's files or shortens its record", async () => {
+    const { outlookFileIsStale } = await import("@/app/lib/strategist-report-prune");
+    expect(fileIsStale("strategist-outlooks/2026-12-01-rbc-outlook-abc.pdf", now - 200 * DAY2, now)).toBe(false);
+    expect(outlookFileIsStale("strategist-outlooks/2026-12-01-rbc-outlook-abc.pdf", now - 200 * DAY2, now)).toBe(false);
+    expect(outlookFileIsStale("strategist-outlooks/2026-12-01-rbc-outlook-abc.pdf", now - 366 * DAY2, now)).toBe(false);
+    expect(outlookFileIsStale("strategist-outlooks/2025-12-01-rbc-outlook-abc.pdf", now - 401 * DAY2, now)).toBe(true);
+    expect(outlookFileIsStale("strategist-reports/x.pdf", now - 900 * DAY2, now)).toBe(false);
+    expect(remainingSeconds({ source: "pdf", kind: "outlook", receivedAt: "2026-12-01T00:00:00Z" }, now)).toBeNull();
+    expect(remainingSeconds({ source: "pdf", kind: "strategy", receivedAt: "2027-02-01T00:00:00Z" }, now)).not.toBeNull();
+  });
+});

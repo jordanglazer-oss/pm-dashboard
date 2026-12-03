@@ -5,7 +5,7 @@
  * the key reads stay on the page, everything else sits one click away.
  *
  *   StockSignals  the same four reads as Holdings and Ideas (Fundamentals,
- *                 Analysts, Technicals, Relative strength) with the count of
+ *                 Analysts, Technicals incl. relative strength) with the count of
  *                 positives; click a read for its numbers. READ-ONLY.
  *   WhyCard       "why we own it" for a holding (the Holdings panel).
  *   TileGroup     an expandable tile: its title and one line of what is inside

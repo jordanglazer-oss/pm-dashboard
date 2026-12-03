@@ -1462,7 +1462,7 @@ export function PortfolioOverview({
             </div>
             {!fundCollapsed && (
             <div className="overflow-x-auto">
-              <table className="data-table min-w-[800px]">
+              <table data-nosort className="data-table min-w-[800px]">
                 <thead>
                   <tr className="border-b border-line text-xs text-ink-3">
                     <th className={fThClass} onClick={() => handleFundSort("ticker")}>
@@ -2295,7 +2295,7 @@ function RankingTable({
         })}
       </div>
       <div className="hidden md:block max-h-[80vh] overflow-auto">
-        <table className="data-table">
+        <table data-nosort className="data-table">
           <thead className="sticky top-0 z-20 bg-surface">
             <tr>
               <th className={stickyHeadCls} onClick={() => toggleSort("ticker")}>

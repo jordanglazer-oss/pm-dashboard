@@ -180,7 +180,7 @@ export function SuggestedWatchlist({ onCountChange }: { onCountChange?: (n: numb
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="data-table min-w-[720px]">
+          <table data-nosort className="data-table min-w-[720px]">
             <thead>
               <tr>
                 <th className={`!pl-3.5 ${TH_SORT}`} onClick={() => toggle("ticker")}>Ticker<SortIcon col="ticker" sortKey={sortKey} dir={sortDir} /></th>

@@ -58,3 +58,15 @@ describe("a report that is a ranked list (SIA's Asset Class Rank)", () => {
     expect(shapeRanks([{ rank: 1, name: "A" }, { rank: 1, name: "Dup" }, { rank: "x", name: "B" }])).toEqual([]);
   });
 });
+
+describe("year-ahead outlooks", () => {
+  it("an Outlook: subject is its own kind, with the firm read the same way", () => {
+    expect(parseReportSubject("Outlook: RBC – 2027 Global Investment Outlook")).toMatchObject({ kind: "outlook", firm: "RBC", title: "2027 Global Investment Outlook" });
+    expect(parseReportSubject("Outlook - JPM - 2027 Year Ahead")).toMatchObject({ kind: "outlook", firm: "JPM" });
+    expect(parseReportSubject("Outlook: Other – BCA Research – 2027")).toMatchObject({ kind: "outlook", firm: "Other", firmName: "BCA Research" });
+    // A strategy report that merely mentions an outlook is unchanged.
+    expect(parseReportSubject("Strategy: JPM – US Equity Strategy Outlook")).toMatchObject({ kind: "strategy" });
+    // "Outlook" with no separator after it is not one of ours.
+    expect(parseReportSubject("Outlook calendar invite")).toBeNull();
+  });
+});

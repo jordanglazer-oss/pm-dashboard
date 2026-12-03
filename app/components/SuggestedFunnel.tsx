@@ -347,7 +347,7 @@ export function SuggestedFunnel({ onCountChange }: { onCountChange?: (n: number)
         />
       ) : (
         <div className="overflow-x-auto">
-          <table className="data-table min-w-[820px]">
+          <table data-nosort className="data-table min-w-[820px]">
             <thead>
               <tr>
                 <th className={`!pl-3.5 ${TH_SORT}`} onClick={() => toggle("ticker")}>Name<SortIcon col="ticker" sortKey={sortKey} dir={sortDir} /></th>

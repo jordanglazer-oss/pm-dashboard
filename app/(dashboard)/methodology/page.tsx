@@ -117,12 +117,12 @@ export default function MethodologyPage() {
               ["Price vs its 200-day average", "at or above it", "below it"],
               ["RSI (14-day)", `50 to just under ${t.rsi.overbought}`, `${t.rsi.overbought} or above (overbought), or ${t.rsi.oversold} or below (oversold)`],
               ["MarketEdge opinion", `"${t.marketEdge.positive}"`, `"${t.marketEdge.negative}"`],
-              ["On-balance volume", "source pending", "source pending"],
+              ["Relative strength: SIA SMAX (0 to 10)", `${C.relStrength.positiveAtOrAbove} or above`, `${C.relStrength.negativeAtOrBelow} or below`],
             ]}
           />
           <p>
-            <b>Relative strength</b> (SIA upload): the SMAX score from 0 to 10. Positive at {C.relStrength.positiveAtOrAbove} or
-            above, negative at {C.relStrength.negativeAtOrBelow} or below.
+            <b>Relative strength</b> (SIA upload) is one of the checks above, not a column of its own. A name with an SIA
+            reading but too few price checks on file is read on the SIA reading alone, and says so.
           </p>
           <p>
             <b>Freshness.</b> Every check shows its source and date. An input more than {C.staleAfterDays} days old is

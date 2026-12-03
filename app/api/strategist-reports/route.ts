@@ -20,7 +20,11 @@ export async function GET(req: NextRequest) {
       if (!report) return NextResponse.json({ error: "Not found" }, { status: 404 });
       return NextResponse.json({ report });
     }
-    return NextResponse.json({ reports: await listStrategistReports() });
+    // Year-ahead outlooks are their own shelf: only returned when asked for (?kind=outlook), so the
+    // strategist cards, the Market Brief and the currency views never mix one in with the regular reports.
+    const wantOutlooks = new URL(req.url).searchParams.get("kind") === "outlook";
+    const all = await listStrategistReports();
+    return NextResponse.json({ reports: all.filter((r) => (r.kind === "outlook") === wantOutlooks) });
   } catch (e) {
     log.error("read failed:", e);
     return id ? NextResponse.json({ error: "Read failed" }, { status: 500 }) : NextResponse.json({ reports: [] });

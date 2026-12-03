@@ -8,7 +8,13 @@ describe("drop box: where a file belongs, from its name", () => {
     expect(routeForFile("RBCCM_Canadian_Compass_11.27.26.pdf")?.subject).toBe("Strategy: RBC – Canadian Compass");
     expect(routeForFile("RBCCM_The_Pulse_of_the_Market_11.27.26.pdf")?.subject).toBe("Strategy: RBC – The Pulse of the Market");
     expect(routeForFile("JPM - Eye on the Market (Michael Cembalest).pdf")?.subject).toBe("Strategy: JPM – Eye on the Market");
-    expect(routeForFile("JPM_US_Equity_Strategy_2027_US_Equity_Outlook_11.27.26.pdf")?.subject).toBe("Strategy: JPM – US Equity Strategy");
+    // A strategist's YEAR-AHEAD outlook goes to the outlooks shelf (Dec 2026); the same series without a year stays on the card.
+    expect(routeForFile("JPM_US_Equity_Strategy_2027_US_Equity_Outlook_11.27.26.pdf")?.subject).toMatch(/^Outlook: JPM – /);
+    expect(routeForFile("JPM_US_Equity_Strategy_Outlook.pdf")?.subject).toBe("Strategy: JPM – US Equity Strategy");
+    expect(routeForFile("Outlook - RBC - Canadian Compass 2027.pdf")?.label).toMatch(/^Year-ahead outlooks/);
+    expect(routeForFile("RBC Year Ahead.pdf")?.subject).toBe("Outlook: RBC – RBC Year Ahead");
+    // The explicit prefix always wins.
+    expect(routeForFile("Strategy - Other - BCA - 2027 Outlook.pdf")?.subject).toMatch(/^Strategy - Other/);
     expect(routeForFile("Trend & Cycle Roadmap - Nov 25.pdf")?.subject).toMatch(/^Technical: RBC – /);
     expect(routeForFile("The Long View - November 2026.pdf")?.subject).toMatch(/^Technical: RBC – /);
     expect(routeForFile("SIA Asset Class Rank.png")?.subject).toBe("Strategy: Other – SIA – Equity Action Call");
@@ -56,6 +62,8 @@ describe("the naming table shown on the drop box", () => {
     "Mark Newton daily note": /^Newton/,
     "RBC currency forecast": /^FX: RBC/,
     "Any other strategy report": /^Strategy - Other/,
+    "Year-ahead outlook, named by the firm": /^Outlook: RBC – /,
+    "Any other year-ahead outlook": /^Outlook - Other/,
     "Any other technical report": /^Technical - JPM/,
     "RBC report on a stock": /^Analyst Report: AVGO$/,
     "J.P. Morgan report on a stock": /^Analyst Report: AVGO$/,

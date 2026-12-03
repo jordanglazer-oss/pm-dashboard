@@ -76,6 +76,7 @@ export function StrategyReportUpload({ onFiled }: { onFiled?: () => void }) {
           <option value="Strategy">Strategy</option>
           <option value="Technical">Technical</option>
           <option value="FX">Currency</option>
+          <option value="Outlook">Year-ahead outlook</option>
         </select>
         <select aria-label="Firm" className={SEL} value={firm} onChange={(e) => setFirm(e.target.value)}>
           <option value="RBC">RBC</option>

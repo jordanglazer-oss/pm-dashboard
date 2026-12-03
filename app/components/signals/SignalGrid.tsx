@@ -246,7 +246,7 @@ export const nextSort = (cur: GridSort, key: string, firstDir: "asc" | "desc" = 
 
 const TH_BASE = "border-b border-line px-1.5 py-2 text-[11.5px] font-semibold uppercase tracking-wide";
 /** Column widths (px) for a grid's fixed layout, so a table always fits its card: no sideways scroll. */
-export const SIGNAL_COL_W = 104;
+export const SIGNAL_COL_W = 124;
 export const POSITIVE_COL_W = 80;
 export function SortTh({ k, label, sort, onSort, align = "left", title, firstDir = "desc", compact = false }: { k: string; label: string; sort: GridSort; onSort: (s: GridSort) => void; align?: "left" | "right" | "center"; title?: string; firstDir?: "asc" | "desc"; /** A narrow column: the arrow shows only on the column the table is sorted by. */ compact?: boolean }) {
   const on = sort.key === k;
@@ -453,5 +453,5 @@ export function SignalDetail({ k, s, set, ticker }: { k: SignalKey; s: Signal; s
   );
 }
 
-/** Columns for a page: Fundamentals, Analysts, Technicals, Relative strength. */
+/** Columns for a page: Fundamentals, Analysts, Technicals (which includes relative strength). */
 export const GRID_COLUMNS: SignalColumn[] = signalColumns(false);

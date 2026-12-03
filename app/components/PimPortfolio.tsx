@@ -3724,7 +3724,7 @@ export function PimPortfolio({ groups }: Props) {
               </div>
             ) : (
               <div className="tbl-wrap min-w-0">
-                <table className="data-table">
+                <table data-nosort className="data-table">
                   <thead>
                     <tr>
                       <th className="pl-3.5">Symbol</th>
@@ -3952,7 +3952,7 @@ export function PimPortfolio({ groups }: Props) {
             <div className="p-3.5"><SkeletonTable rows={8} cols={6} /></div>
           ) : (
             <div className="tbl-wrap min-w-0">
-              <table className="data-table">
+              <table data-nosort className="data-table">
                 <thead>
                   <tr>
                     {sortTh("symbol", "Symbol", false, "pl-3.5")}
@@ -4295,7 +4295,7 @@ export function PimPortfolio({ groups }: Props) {
           </div>
           {settleOpen && (
             <div className="tbl-wrap min-w-0">
-              <table className="data-table">
+              <table data-nosort className="data-table">
                 <thead>
                   <tr>
                     <th className="pl-3.5">Symbol</th>
@@ -4617,7 +4617,7 @@ export function PimPortfolio({ groups }: Props) {
                           </p>
                         ) : (
                           <div className="tbl-wrap min-w-0">
-                            <table className="data-table">
+                            <table data-nosort className="data-table">
                               <thead>
                                 <tr>
                                   <th className="pl-3">Model · Profile</th>
@@ -4738,7 +4738,7 @@ export function PimPortfolio({ groups }: Props) {
           </div>
           {fillPlan.rows.length > 0 && (
             <div className="tbl-wrap min-w-0">
-              <table className="data-table">
+              <table data-nosort className="data-table">
                 <thead>
                   <tr><th className="pl-3.5">Name</th><th className="n">Model weight</th><th className="n">Price C$</th></tr>
                 </thead>
@@ -4817,7 +4817,7 @@ export function PimPortfolio({ groups }: Props) {
               </div>
 
               <div className="tbl-wrap min-w-0">
-                <table className="data-table">
+                <table data-nosort className="data-table">
                   <thead>
                     <tr>
                       <th className="pl-3.5">Holding</th>

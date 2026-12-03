@@ -227,7 +227,7 @@ function LeadershipTable({ title, rows }: { title: string; rows: LeadershipRow[]
 
   return (
     <div className="min-w-0">
-      <table className="data-table">
+      <table data-nosort className="data-table">
         <thead>
           <tr>
             {th("label", title, "left")}
@@ -794,7 +794,7 @@ export default function SynthesisPage() {
                row expander), and the wrapper is only a phone-sized fallback so
                a narrow screen scrolls the table rather than the whole page. */
             <div className="min-w-0 overflow-x-auto">
-              <table className="data-table">
+              <table data-nosort className="data-table">
                 <thead>
                   <tr>
                     <th className="w-8 pl-3.5 pr-0">

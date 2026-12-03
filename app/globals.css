@@ -299,6 +299,11 @@ body {
      Add `.nw` to a cell that must stay on one line. */
   .data-table td.n, .data-table td.nw, .data-table th.nw { white-space: nowrap; }
   .data-table th.n, .data-table td.n { text-align: right; }
+  /* Click a heading to sort (app/components/AutoSortTables.tsx marks every plain table). */
+  table[data-autosort] thead th { cursor: pointer; user-select: none; }
+  table[data-autosort] thead th:hover { color: var(--color-ink); }
+  table[data-autosort] thead th[aria-sort="ascending"]::after { content: " \25B2"; font-size: 9px; }
+  table[data-autosort] thead th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
   .data-table td.n { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .data-table tbody tr:hover td { background: var(--color-surface-hover); }
   .data-table tbody tr.sel td { background: var(--color-accent-soft); }

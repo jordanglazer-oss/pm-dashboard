@@ -44,6 +44,16 @@ describe("Signal grid — each signal on its own", () => {
     expect(s.rows.find((r) => r.label.startsWith("Net debt"))?.value).toBe("no debt");
   });
 
+  it("relative strength is one check inside technicals; on-balance volume is gone", () => {
+    const t = technicalsSignal({ price: 100, sma50: 95, sma200: 90, rsi14: 58, week52High: 104, sia: 2 });
+    expect(t.rows.some((r) => /SIA SMAX/.test(r.label) && r.read === "negative")).toBe(true);
+    expect(t.rows.some((r) => /on-balance/i.test(r.label))).toBe(false);
+    expect(t.figure).toContain("SMAX 2");
+    // An SIA reading with no price checks on file is read on its own, and says so.
+    const only = technicalsSignal({ sia: 9 });
+    expect(only.state).toBe("positive");
+    expect(only.summary).toMatch(/SIA reading only/);
+  });
   it("technicals: above both averages near the high reads positive", () => {
     expect(technicalsSignal({ price: 100, sma50: 95, sma200: 90, rsi14: 58, week52High: 104 }).state).toBe("positive");
     expect(technicalsSignal({ price: 70, sma50: 85, sma200: 95, rsi14: 40, week52High: 110 }).state).toBe("negative");
@@ -60,7 +70,7 @@ describe("Signal grid — each signal on its own", () => {
     expect(analystsSignal({}).state).toBe("pending");
   });
 
-  it("four signals; counts positives; there is no combined score", () => {
+  it("three columns; counts positives; there is no combined score", () => {
     const s = computeSignals({ price: 100, avgTarget: 120, sia: 8, rbc: { rating: "outperform" }, jpm: { rating: "outperform" } });
     expect(s.analysts.state).toBe("positive");
     expect(s.positives).toBe(2);

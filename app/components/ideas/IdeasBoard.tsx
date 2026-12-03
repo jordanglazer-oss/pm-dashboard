@@ -212,7 +212,7 @@ export default function IdeasBoard() {
   const table = (list: typeof rows.active) => (
     // Fixed columns that always fit the card: no sideways scroll on a PC. Only a screen under ~860px (a phone) scrolls.
     <div className="overflow-x-auto">
-      <table className="w-full table-fixed border-collapse" style={{ minWidth: 800 }}>
+      <table data-nosort className="w-full table-fixed border-collapse" style={{ minWidth: 800 }}>
         <colgroup>
           <col />
           <col style={{ width: 56 }} />

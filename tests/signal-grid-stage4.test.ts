@@ -151,8 +151,8 @@ describe("Signal grid (Nov 27) — market benchmark by listing", () => {
 describe("Signal grid (Nov 27) — Fundamentals as one signal, or Valuation and Quality & Growth", () => {
   const input = { peVsMarketPct: -20, peVsSectorPct: -15, peg: 1.2, revenueGrowth: 1, epsGrowth: -5, operMargin: 4, roic: 5, sia: 8 };
   it("the switch changes the columns and the count, never the underlying reads", () => {
-    expect(signalColumns(false).map((c) => c.key)).toEqual(["fundamentals", "analysts", "technicals", "relStrength"]);
-    expect(signalColumns(true).map((c) => c.key)).toEqual(["valuation", "quality", "analysts", "technicals", "relStrength"]);
+    expect(signalColumns(false).map((c) => c.key)).toEqual(["fundamentals", "analysts", "technicals"]);
+    expect(signalColumns(true).map((c) => c.key)).toEqual(["valuation", "quality", "analysts", "technicals"]);
     const one = computeSignals(input);
     const two = computeSignals(input, SIGNAL_CONFIG, { split: true });
     expect(one.split).toBe(false);
@@ -161,8 +161,8 @@ describe("Signal grid (Nov 27) — Fundamentals as one signal, or Valuation and 
     expect(two.quality.state).toBe("negative");
     // Cheap but weak: together they net out; apart, each says its own thing.
     expect(one.fundamentals.state).toBe("neutral");
-    expect(one.positives).toBe(1); // relative strength
-    expect(two.positives).toBe(2); // valuation + relative strength
+    expect(one.positives).toBe(1); // technicals, on the SIA reading alone
+    expect(two.positives).toBe(2); // valuation + technicals (SIA reading alone)
     expect(two.withData).toBe(3);
     expect(one.valuation).toEqual(two.valuation);
   });

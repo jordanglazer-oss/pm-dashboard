@@ -43,7 +43,7 @@ import { Explain } from "@/app/components/Explain";
 import { useGet } from "@/app/components/redesign/data";
 import { Bullets, Card, Empty, fmtAsOf, Loading, More, Page, Table, Tag, TD } from "@/app/components/redesign/ui";
 
-const KIND_LABEL: Record<ReportKind, string> = { strategy: "Strategy", technical: "Technical", fx: "Currency" };
+const KIND_LABEL: Record<ReportKind, string> = { strategy: "Strategy", technical: "Technical", fx: "Currency", outlook: "Year-ahead outlook" };
 type Filter = "all" | ReportKind;
 const STANCES: Stance[] = ["Positive", "Neutral", "Negative"];
 
@@ -194,6 +194,13 @@ function FullSummary({ r }: { r: StrategistReport }) {
         <div>
           <div className="mb-1 text-[14px] font-bold">Currency views</div>
           <Bullets items={s.fx.map((f) => <><span className="font-semibold">{f.pair}</span> · {f.view}{f.forecast ? ` · ${f.forecast}` : ""}{f.horizon ? ` (${f.horizon})` : ""}</>)} />
+        </div>
+      )}
+      {pdf && (
+        <div>
+          <a href={pdf} target="_blank" rel="noreferrer" className={LINK}>
+            Open the full PDF{r.pages ? ` (${r.pages} pages)` : ""}
+          </a>
         </div>
       )}
       <div>
@@ -375,6 +382,9 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
 export default function StrategistsPage() {
   const { uiPrefs, setUiPref } = useStocks();
   const reports = useGet<StrategistReport[]>("/api/strategist-reports", (raw) => (raw as { reports?: StrategistReport[] })?.reports ?? null);
+  // Year-ahead outlooks are their own shelf (kept a year, with the whole PDF); the list above never includes one.
+  const outlookReports = useGet<StrategistReport[]>("/api/strategist-reports?kind=outlook", (raw) => (raw as { reports?: StrategistReport[] })?.reports ?? null);
+  const outlooks = outlookReports.data ?? [];
   const fs = useGet<FundstratView>("/api/fundstrat-view", (raw) => (raw as { result?: FundstratView | null })?.result ?? null);
   const stored = useGet<StanceOverrides>("/api/strategist-stance");
   const [saved, setSaved] = useState<StanceOverrides | null>(null);
@@ -429,6 +439,18 @@ export default function StrategistsPage() {
       </Card>
       {group("strategists")}
       {group("technicals")}
+
+      {/* Year-ahead outlooks: the same summary as any report, the whole PDF kept, on file for a year. */}
+      <div className="flex flex-col gap-3">
+        <h2 className="px-1 text-[20px] font-bold tracking-tight text-ink">Year-ahead outlooks</h2>
+        <Card title="Outlooks on file" sub={`${outlooks.length} · kept a year, with the full PDF`}>
+          {outlooks.length ? (
+            <ReportList reports={outlooks} overrides={overrides} showFirm />
+          ) : (
+            <Empty>{outlookReports.loading ? "Loading…" : "None on file yet. Drop the PDF on the Inbox, or email it with a subject that starts \"Outlook: RBC –\" (or JPM, or Other – the firm)."}</Empty>
+          )}
+        </Card>
+      </div>
 
       {/* Currency: every FX view or forecast stated in ANY report on file surfaces here on its own. */}
       <div className="flex flex-col gap-3">

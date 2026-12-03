@@ -148,8 +148,6 @@ export const SIGNAL_CONFIG = {
     high52: { positiveWithinPct: 10, negativeBeyondPct: 30 },
     /** MarketEdge opinion. */
     marketEdge: { positive: "long", negative: "avoid" },
-    /** On-balance volume: no source on file yet. */
-    obvPending: true,
   },
 
   /** Ideas: a name off every source list for this many days leaves the active view (unless pinned). */

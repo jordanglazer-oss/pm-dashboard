@@ -19,7 +19,7 @@
 import { list, del } from "@vercel/blob";
 import { blobConfigured } from "./blob-store";
 import { getRedis } from "./redis";
-import { REPORT_KEY_PREFIX, RETENTION_DAYS } from "./strategist-reports";
+import { OUTLOOK_FOLDER, OUTLOOK_RETENTION_DAYS, REPORT_KEY_PREFIX, RETENTION_DAYS } from "./strategist-reports";
 import { createLogger } from "./logger";
 
 const log = createLogger("Strategist-report-prune");
@@ -35,9 +35,16 @@ export function fileIsStale(pathname: string, uploadedAtMs: number, nowMs: numbe
   return Number.isFinite(uploadedAtMs) && nowMs - uploadedAtMs > days * DAY;
 }
 
+/** PURE: a year-ahead outlook's file (its own folder) goes only after OUTLOOK_RETENTION_DAYS. */
+export function outlookFileIsStale(pathname: string, uploadedAtMs: number, nowMs: number, days = OUTLOOK_RETENTION_DAYS): boolean {
+  if (!pathname.startsWith(OUTLOOK_FOLDER)) return false;
+  return Number.isFinite(uploadedAtMs) && nowMs - uploadedAtMs > days * DAY;
+}
+
 /** PURE: seconds an emailed report's record should still live, from when it was received. Null = leave it alone. */
-export function remainingSeconds(report: { source?: string; receivedAt?: string }, nowMs: number, days = RETENTION_DAYS): number | null {
-  if (report.source === "note") return null;
+export function remainingSeconds(report: { source?: string; receivedAt?: string; kind?: string }, nowMs: number, days = RETENTION_DAYS): number | null {
+  // A daily note and a year-ahead outlook are on their own, longer schedules: never shortened here.
+  if (report.source === "note" || report.kind === "outlook") return null;
   const at = Date.parse(report.receivedAt ?? "");
   if (!Number.isFinite(at)) return null;
   return Math.max(60, Math.ceil((at + (days + 1) * DAY - nowMs) / 1000));
@@ -64,6 +71,22 @@ export async function pruneStrategistReports(now = Date.now()): Promise<{ filesD
         }
         cursor = res.hasMore ? res.cursor : undefined;
       } while (cursor);
+      // Year-ahead outlooks: their own folder, their own (longer) window.
+      let next: string | undefined;
+      do {
+        const res = await list({ prefix: OUTLOOK_FOLDER, cursor: next, token });
+        for (const b of res.blobs) {
+          const at = b.uploadedAt instanceof Date ? b.uploadedAt.getTime() : Date.parse(String(b.uploadedAt));
+          if (!outlookFileIsStale(b.pathname, at, now)) continue;
+          try {
+            await del(b.url, { token });
+            filesDeleted++;
+          } catch {
+            /* best-effort */
+          }
+        }
+        next = res.hasMore ? res.cursor : undefined;
+      } while (next);
     }
   } catch (e) {
     log.warn("file prune failed:", e);
@@ -81,7 +104,7 @@ export async function pruneStrategistReports(now = Date.now()): Promise<{ filesD
       if (!raw) continue;
       let want: number | null = null;
       try {
-        want = remainingSeconds(JSON.parse(raw) as { source?: string; receivedAt?: string }, now);
+        want = remainingSeconds(JSON.parse(raw) as { source?: string; receivedAt?: string; kind?: string }, now);
       } catch {
         continue; // an unreadable record is left alone
       }

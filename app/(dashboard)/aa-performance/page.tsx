@@ -1139,7 +1139,7 @@ export default function AAPerformancePage() {
                             return (
                               <td key={col.key} className={`n !px-1 !text-[12.5px] ${perfColor(val)}`}>
                                 {formatPerf(val)}
-                                {showVs && <div title="Points versus Core over the same period" className={`text-[12.5px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)}`}</div>}
+                                {showVs && <div title="This sleeve minus Core over the same period" className={`font-sans text-[12.5px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)}%`}</div>}
                               </td>
                             );
                           })}
@@ -1151,7 +1151,7 @@ export default function AAPerformancePage() {
                               <td className={`n !px-1 !text-[12.5px] ${perfColor(r?.pct ?? null)}`}>
                                 {formatPerf(r?.pct ?? null)}
                                 {r?.partial && r.base && <div className="whitespace-normal font-sans text-[12.5px] font-normal leading-tight text-warn">from {new Date(`${r.base}T12:00:00`).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" })}</div>}
-                                {showVs && !r?.partial && <div title="Points versus Core over the same period" className={`text-[12.5px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)}`}</div>}
+                                {showVs && !r?.partial && <div title="This sleeve minus Core over the same period" className={`font-sans text-[12.5px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)}%`}</div>}
                               </td>
                             );
                           })()}
@@ -1167,7 +1167,7 @@ export default function AAPerformancePage() {
         <Explain prefKey="explain.perf.table" label="About these numbers" className="px-3.5 py-2.5">
           <ul className="list-disc pl-4">
             <li>Every model and sleeve is its recorded daily series, measured close to close. MTD, QTD and YTD start from the last close before the period; the custom range works the same way.</li>
-            <li>Every figure is a percentage. The small figure under Managed Alpha, Individual Stocks and Total Alpha is that sleeve minus Core over the same period, in points. It is left blank when the two are not measured from the same day.</li>
+            <li>Every figure is a percentage. The small figure under Managed Alpha, Individual Stocks and Total Alpha is that sleeve&apos;s return minus Core&apos;s over the same period, in percent. It is left blank when the two are not measured from the same day.</li>
             <li>A custom figure marked &quot;from&quot; a date means the series starts later than the range asked for.</li>
             <li>The indexes are price indexes with no dividends.</li>
             <li>A sleeve &quot;on model weights&quot; has no positions yet; add them on Positioning to track it on live weights.</li>

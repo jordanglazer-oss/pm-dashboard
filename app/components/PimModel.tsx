@@ -1451,7 +1451,7 @@ export function PimModel({ groups, onOpenScenarios, onOpenStaging }: Props) {
                 instead of compressing into unreadable slivers; the container
                 owns the overflow so the page never scrolls horizontally. */}
             <div className="max-w-full tbl-wrap">
-              <table className="data-table min-w-[760px]">
+              <table data-nosort className="data-table min-w-[760px]">
                 <thead>
                   <tr>
                     <th className="cursor-pointer select-none pl-3.5 hover:text-ink" onClick={() => handleSort("name")}>
@@ -1614,7 +1614,7 @@ export function PimModel({ groups, onOpenScenarios, onOpenStaging }: Props) {
           </div>
           {changesOpen && (
             <div className="max-w-full tbl-wrap">
-              <table className="data-table">
+              <table data-nosort className="data-table">
                 <thead>
                   <tr>
                     <th className="pl-3.5">Date</th>

@@ -41,13 +41,17 @@ const COL: Record<SignalKey, SignalColumn> = {
   valuation: { key: "valuation", label: "Valuation: cheap or expensive against the market, its sector and its own history", short: "Valuation" },
   quality: { key: "quality", label: "Quality & Growth: revenue and earnings growth, margins, balance sheet", short: "Quality & Growth" },
   analysts: { key: "analysts", label: "Analysts (street target, estimate revisions, RBC, J.P. Morgan)", short: "Analysts" },
-  technicals: { key: "technicals", label: "Technicals", short: "Technicals" },
+  technicals: { key: "technicals", label: "Technicals and relative strength (price trend, Market Edge, SIA)", short: "Technicals & rel. strength" },
   relStrength: { key: "relStrength", label: "Relative strength", short: "Rel. strength" },
 };
 
-/** The columns shown: one Fundamentals column, or Valuation + Quality & Growth when the split is on. */
+/**
+ * The columns shown: one Fundamentals column, or Valuation + Quality & Growth when the split is on.
+ * Relative strength (SIA) is no longer a column of its own: it is one of the checks inside
+ * Technicals (the team's call, Dec 2026). `relStrengthSignal` is still computed, for the detail.
+ */
 export function signalColumns(split = false): SignalColumn[] {
-  return split ? [COL.valuation, COL.quality, COL.analysts, COL.technicals, COL.relStrength] : [COL.fundamentals, COL.analysts, COL.technicals, COL.relStrength];
+  return split ? [COL.valuation, COL.quality, COL.analysts, COL.technicals] : [COL.fundamentals, COL.analysts, COL.technicals];
 }
 /** The default (unsplit) columns. */
 export const SIGNAL_COLUMNS: SignalColumn[] = signalColumns(false);
@@ -400,11 +404,18 @@ export function technicalsSignal(i: SignalInput, cfg: SignalConfig = SIGNAL_CONF
   } else rows.push({ label: "Below 52-week high", value: "no data", read: "pending" });
   const me = i.marketEdgeOpinion;
   rows.push({ label: "Market Edge opinion", value: me ? `${me.charAt(0).toUpperCase() + me.slice(1)}${day(i.marketEdgeSince) ? ` · since ${day(i.marketEdgeSince)}` : ""}` : "no data", read: !me ? "pending" : me === t.marketEdge.positive ? "positive" : me === t.marketEdge.negative ? "negative" : "neutral", ...(me ? { source: "Market Edge upload" } : {}) });
-  rows.push({ label: "On-balance volume", value: "source pending", read: "pending" });
+  // Relative strength (SIA) is one more check in this read (the team's call, Dec 2026).
+  const rs = relStrengthSignal(i, cfg);
+  rows.push(...rs.rows);
   if (!figure && num(px) && num(i.sma200) && i.sma200 > 0) figure = `${signed(pctVs(px, i.sma200), 0)}% vs 200-day`;
   const sources: SignalSource[] = [source("Yahoo price history", i.technicalsAsOf, i.today, cfg.staleAfterDays)];
   if (me) sources.push({ label: "Market Edge upload (date the opinion last changed)", asOf: day(i.marketEdgeSince), stale: false });
-  return { ...tally(rows, t.minChecks, t.netForPositive, t.netForNegative), rows, figure, asOf: techAsOf, sources, stale: anyStale(sources) };
+  if (rs.sources) sources.push(...rs.sources);
+  if (num(i.sia)) figure = figure ? `${figure} · SMAX ${fmt(i.sia, 0)}` : `SMAX ${fmt(i.sia, 0)} of 10`;
+  const read = tally(rows, t.minChecks, t.netForPositive, t.netForNegative);
+  // Too few price checks on file but an SIA reading exists (a name we only have the SIA export for): the SIA read stands alone, and says so.
+  const out = read.state === "pending" && rs.state !== "pending" ? { state: rs.state, summary: `SIA reading only: ${rs.summary}` } : read;
+  return { ...out, rows, figure, asOf: techAsOf, sources, stale: anyStale(sources) };
 }
 
 export function relStrengthSignal(i: SignalInput, cfg: SignalConfig = SIGNAL_CONFIG): Signal {

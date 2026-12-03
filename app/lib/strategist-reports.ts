@@ -46,9 +46,17 @@ const log = createLogger("Strategist-reports");
 export const REPORT_KEY_PREFIX = "pm:strategist-report:";
 /** Emailed / uploaded reports are kept this long (the PM's call, 2026-11-29; one year before). Files are pruned nightly (strategist-report-prune.ts). */
 export const RETENTION_DAYS = 90;
-const TTL_SECONDS = (RETENTION_DAYS + 1) * 24 * 60 * 60;
 /** The Fundstrat daily notes (Newton / Lee): tiny text, kept a year as before. */
 export const NOTE_RETENTION_DAYS = 365;
+/**
+ * Year-ahead outlooks (kind "outlook", Dec 2026): kept at least a year, WITH the whole PDF, in their own
+ * Blob folder so the 90-day report clean-up never touches them.
+ */
+export const OUTLOOK_RETENTION_DAYS = 400;
+export const OUTLOOK_FOLDER = "strategist-outlooks/";
+const REPORT_FOLDER = "strategist-reports/";
+const folderFor = (kind: ReportKind) => (kind === "outlook" ? OUTLOOK_FOLDER : REPORT_FOLDER);
+const ttlFor = (kind: ReportKind) => ((kind === "outlook" ? OUTLOOK_RETENTION_DAYS : RETENTION_DAYS) + 1) * 24 * 60 * 60;
 const NOTE_TTL_SECONDS = (NOTE_RETENTION_DAYS + 1) * 24 * 60 * 60;
 /** Text kept on the record when Blob is unavailable (local dev). */
 const INLINE_TEXT_CAP = 40_000;
@@ -68,7 +76,7 @@ export const MAX_CHARTS = 6;
 export type ReportChart = { page: number; title: string; takeaway: string };
 
 export type ReportFirm = "RBC" | "JPM" | "Fundstrat" | "Other";
-export type ReportKind = "strategy" | "technical" | "fx";
+export type ReportKind = "strategy" | "technical" | "fx" | "outlook";
 
 export type ReportLevel = { instrument: string; kind: "support" | "resistance" | "target" | "other"; value: string; note?: string };
 export type ReportFxView = { pair: string; view: string; forecast?: string; horizon?: string };
@@ -138,7 +146,7 @@ export type StrategistReport = {
 
 // ── Subject → firm / kind / title ─────────────────────────────────
 
-const PREFIX_RE = /^(strategy|strategist\s+report|technicals?|fx|currency|currencies)\s*[:\-–—]\s*(.+)$/i;
+const PREFIX_RE = /^(strategy|strategist\s+report|technicals?|fx|currency|currencies|outlooks?|year[\s-]ahead(?:\s+outlook)?)\s*[:\-–—]\s*(.+)$/i;
 
 export type ParsedSubject = { kind: ReportKind; firm: ReportFirm; firmName?: string; title: string; date?: string };
 
@@ -147,7 +155,7 @@ export function parseReportSubject(subject: string): ParsedSubject | null {
   const m = subject.trim().match(PREFIX_RE);
   if (!m) return null;
   const head = m[1].toLowerCase();
-  const kind: ReportKind = head.startsWith("tech") ? "technical" : head.startsWith("fx") || head.startsWith("curr") ? "fx" : "strategy";
+  const kind: ReportKind = head.startsWith("tech") ? "technical" : head.startsWith("fx") || head.startsWith("curr") ? "fx" : head.startsWith("outlook") || head.startsWith("year") ? "outlook" : "strategy";
   let rest = m[2].trim();
   const date = rest.match(/(\d{4}-\d{2}-\d{2})/)?.[1];
   let firm: ReportFirm = "Other";
@@ -394,9 +402,9 @@ async function extract(text: string, doc?: Doc, prior?: PriorForPrompt | null): 
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24);
 
-async function saveText(id: string, text: string): Promise<{ textRef?: string; text?: string }> {
+async function saveText(id: string, text: string, kind: ReportKind = "strategy"): Promise<{ textRef?: string; text?: string }> {
   if (!blobConfigured()) return { text: text.slice(0, INLINE_TEXT_CAP) };
-  const path = `strategist-reports/${id}.txt`;
+  const path = `${folderFor(kind)}${id}.txt`;
   try {
     await putDataUrl(path, `data:text/plain;base64,${Buffer.from(text, "utf8").toString("base64")}`);
     return { textRef: path };
@@ -415,11 +423,16 @@ export const needsSummary = (r: Pick<StrategistReport, "source" | "summary">): b
 async function priorFor(parsed: ParsedSubject, subject: string, text: string, notId?: string): Promise<PriorForPrompt | null> {
   try {
     const all = await listStrategistReports();
+    const newest = (list: StrategistReport[]) => list.sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0];
+    // An outlook is compared with the same firm's previous OUTLOOK, never with a weekly note (and the reverse).
+    if (parsed.kind === "outlook") {
+      const sameFirm = (r: StrategistReport) => r.firm === parsed.firm && (parsed.firm !== "Other" || (Boolean(parsed.firmName) && r.firmName === parsed.firmName));
+      const hit = newest(all.filter((r) => r.id !== notId && r.kind === "outlook" && r.summary && sameFirm(r)));
+      return hit?.summary ? { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary } : null;
+    }
     const source = sourceForFiling(parsed.firm, parsed.kind, `${parsed.title} ${subject}`, text.slice(0, 4000));
     const hit = source
-      ? all
-          .filter((r) => r.id !== notId && r.source !== "note" && r.summary && sourceOf(r)?.id === source.id)
-          .sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0]
+      ? newest(all.filter((r) => r.id !== notId && r.kind !== "outlook" && r.source !== "note" && r.summary && sourceOf(r)?.id === source.id))
       : undefined;
     return hit?.summary ? { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary } : null;
   } catch (e) {
@@ -443,9 +456,9 @@ async function addSummary(key: string, onFile: StrategistReport, text: string, d
     const ex = got.ex;
     if (prior && ex.summary.changeVsPrior) ex.summary.priorId = prior.id;
     let pdfRef = onFile.pdfRef;
-    if (pdf && ex.summary.charts?.length && blobConfigured() && !pdfRef) {
+    if (pdf && (ex.summary.charts?.length || onFile.kind === "outlook") && blobConfigured() && !pdfRef) {
       try {
-        pdfRef = `strategist-reports/${onFile.id}.pdf`;
+        pdfRef = `${folderFor(onFile.kind)}${onFile.id}.pdf`;
         await putDataUrl(pdfRef, pdf.dataUrl);
       } catch (e) {
         pdfRef = undefined;
@@ -581,12 +594,12 @@ export async function fileStrategistReport(input: {
     }
   }
 
-  const stored = text ? await saveText(id, text) : {};
-  // The original PDF is kept only when a chart points into it (and never fails the filing).
+  const stored = text ? await saveText(id, text, parsed.kind) : {};
+  // The original PDF is kept when a chart points into it, and ALWAYS for a year-ahead outlook (never fails the filing).
   let pdfRef: string | undefined;
-  if (input.pdfDataUrl && ex?.summary.charts?.length && blobConfigured()) {
+  if (input.pdfDataUrl && (ex?.summary.charts?.length || parsed.kind === "outlook") && blobConfigured()) {
     try {
-      pdfRef = `strategist-reports/${id}.pdf`;
+      pdfRef = `${folderFor(parsed.kind)}${id}.pdf`;
       await putDataUrl(pdfRef, input.pdfDataUrl);
     } catch (e) {
       pdfRef = undefined;
@@ -612,7 +625,7 @@ export async function fileStrategistReport(input: {
     ...(ex ? { summary: ex.summary } : {}),
     ...(summaryError ? { summaryError } : {}),
   };
-  const wrote = await redis.set(key, JSON.stringify(report), { NX: true, EX: TTL_SECONDS });
+  const wrote = await redis.set(key, JSON.stringify(report), { NX: true, EX: ttlFor(parsed.kind) });
   return { ok: true, report, duplicate: wrote === null };
 }
 

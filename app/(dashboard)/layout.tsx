@@ -9,6 +9,7 @@ import { ToastHost } from "../components/ToastHost";
 import { ModelChangeWhy } from "../components/ModelChangeWhy";
 import { PageTransition } from "../components/PageTransition";
 import { AuthGate } from "../components/AuthGate";
+import { AutoSortTables } from "../components/AutoSortTables";
 import { NavHistoryTracker, BackCrumb } from "../lib/nav-history";
 
 export default function DashboardLayout({
@@ -32,6 +33,7 @@ export default function DashboardLayout({
           <BackCrumb />
           <PageTransition>{children}</PageTransition>
         </div>
+        <AutoSortTables />
         <ScrollToTop />
         <ToastHost />
         <ModelChangeWhy />

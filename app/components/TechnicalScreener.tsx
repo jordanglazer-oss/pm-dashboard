@@ -592,7 +592,7 @@ export function TechnicalScreener({ stocks, onAddToWatchlist }: Props) {
           />
         ) : (
           <div className="tbl-wrap">
-            <table className="data-table min-w-[1000px]">
+            <table data-nosort className="data-table min-w-[1000px]">
               <thead>
                 <tr>
                   <SortHeader label="Ticker" sortId="ticker" className="pl-3.5" />
@@ -711,7 +711,7 @@ export function TechnicalScreener({ stocks, onAddToWatchlist }: Props) {
 
         {scanResults.length > 0 && (
           <div className="tbl-wrap">
-            <table className="data-table min-w-[1100px]">
+            <table data-nosort className="data-table min-w-[1100px]">
               <thead>
                 <tr>
                   <ScanSortHeader label="Ticker" sortId="ticker" className="pl-3.5" />

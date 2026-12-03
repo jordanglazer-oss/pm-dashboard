@@ -80,7 +80,7 @@ function WorkedExample({ row, data }: { row: Row; data: Resp }) {
       <p>Ranked in <b className="font-medium text-ink">{row.rankedIn}</b> ({row.groupSize} companies){row.foldedFrom ? `; its own group, ${row.foldedFrom}, has too few names to rank in` : ""}.{m.groupRules[row.group] ? ` ${m.groupRules[row.group].note}` : ""}</p>
 
       <h4 className="mt-3 text-[11px] font-bold uppercase tracking-wide text-accent">1 · Raw FactSet inputs</h4>
-      <div className="overflow-x-auto"><table className="text-[12px]"><tbody>
+      <div className="overflow-x-auto"><table data-nosort className="text-[12px]"><tbody>
         {(data.sources ?? []).map((s) => (
           <tr key={s.key} className="border-b border-line"><td className="py-0.5 pr-4 text-ink">{s.label}</td><td className="pr-4 text-right tabular-nums">{num(r[s.key] as number | null)}</td><td className="font-mono text-[11px] text-ink-3">{s.formula}</td></tr>
         ))}
@@ -172,7 +172,7 @@ export default function GrowthDataPage() {
           <div className="flex flex-col gap-4 border-t border-line px-4 py-4 text-[13px] leading-relaxed text-ink-2">
             <div>
               <h3 className="mb-1 text-[11px] font-bold uppercase tracking-wide text-accent">Raw inputs — the exact FactSet formulas</h3>
-              <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-[12.5px]">
+              <div className="overflow-x-auto"><table data-nosort className="w-full min-w-[720px] text-[12.5px]">
                 <thead><tr className="border-b border-line text-left text-[10.5px] uppercase tracking-wide text-ink-3"><th className="py-1 pr-3">Input</th><th className="px-3">FactSet formula</th><th className="px-3">What it is</th><th className="pl-3">Unit</th></tr></thead>
                 <tbody>{(data.sources ?? []).map((s) => (
                   <tr key={s.key} className="border-b border-line align-top"><td className="py-1.5 pr-3 text-ink">{s.label}</td><td className="px-3 font-mono text-[11.5px] text-ink">{s.formula}</td><td className="px-3">{s.meaning}</td><td className="pl-3 text-ink-3">{s.unit}</td></tr>
@@ -214,7 +214,7 @@ export default function GrowthDataPage() {
 
       {/* Table */}
       <div className="mt-4 overflow-x-auto rounded border border-line bg-surface">
-        <table className="w-full min-w-[860px] text-[12.5px]">
+        <table data-nosort className="w-full min-w-[860px] text-[12.5px]">
           <thead>
             <tr className="border-b border-line text-left text-[10.5px] uppercase tracking-wide text-ink-3">
               <th className="px-3 py-2">Ticker</th><th className="px-2">Peer group</th>

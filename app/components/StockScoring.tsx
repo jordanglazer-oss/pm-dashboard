@@ -570,7 +570,7 @@ export function StockScoring({ stocks, onScoreStock, onUpdateCostBasis, onRefres
             {/* Fits its tile on a PC (Dec 2026): fixed columns, the name under the ticker, and the two
                 descriptions on a line of their own under the row (full width) instead of two more columns. */}
             <div className="hidden overflow-x-auto md:block">
-              <table className="data-table table-fixed" style={{ minWidth: 720 }}>
+              <table data-nosort className="data-table table-fixed" style={{ minWidth: 720 }}>
                 <colgroup>
                   <col />
                   <col style={{ width: isFundsSection ? 110 : 140 }} />

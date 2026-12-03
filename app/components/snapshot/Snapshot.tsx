@@ -25,6 +25,8 @@ import { useStocks } from "@/app/lib/StockContext";
 import { useReportData, type ReportAllocationSlice } from "@/app/lib/useReportData";
 import type { PimProfileType } from "@/app/lib/pim-types";
 import { useBenchmarkHistory } from "@/app/lib/useBenchmarkHistory";
+import { useLiveTodayReturn } from "@/app/lib/useLiveTodayReturn";
+import { isUsTradingDay } from "@/app/lib/last-close";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { holdingsEarnings, withinWindow, type LiveEarningsDate } from "@/app/lib/holdings-earnings";
 import { yahooClassShare } from "@/app/lib/yahoo-symbol";
@@ -63,9 +65,11 @@ const MANDATES: { id: PimProfileType; label: string }[] = [
   { id: "allEquity", label: "All-Equity" },
 ];
 
-type Period = "1d" | "1w" | "1m" | "3m" | "ytd" | "1y" | "si";
+type Period = "intraday" | "1d" | "1w" | "1m" | "3m" | "ytd" | "1y" | "si";
+/** Intraday = today's move so far; 1D = the last COMPLETED trading day before today (the team's call, Dec 2026). */
 const PERIODS: { id: Period; label: string; long: string }[] = [
-  { id: "1d", label: "1D", long: "1 day" },
+  { id: "intraday", label: "Intraday", long: "today so far: latest value vs the prior close" },
+  { id: "1d", label: "1D", long: "the previous trading day, close to close" },
   { id: "1w", label: "1W", long: "1 week" },
   { id: "1m", label: "1M", long: "1 month" },
   { id: "3m", label: "3M", long: "3 months" },
@@ -76,9 +80,10 @@ const PERIODS: { id: Period; label: string; long: string }[] = [
 const TRADING_DAYS: Partial<Record<Period, number>> = { "1d": 1, "1w": 5, "1m": 21, "3m": 63 };
 
 /** The one return column on the Holdings card (Nov 25 team session): chosen from a dropdown, default Today. */
-type Ret = "today" | "1w" | "1m" | "3m" | "ytd";
+type Ret = "today" | "1d" | "1w" | "1m" | "3m" | "ytd";
 const RETS: { id: Ret; label: string; long: string }[] = [
-  { id: "today", label: "Today", long: "today (latest price vs the prior close)" },
+  { id: "today", label: "Intraday", long: "today so far (latest price vs the prior close)" },
+  { id: "1d", label: "1D", long: "the previous trading day, close to close" },
   { id: "1w", label: "1W", long: "1 week" },
   { id: "1m", label: "1M", long: "1 month" },
   { id: "3m", label: "3M", long: "3 months" },
@@ -91,6 +96,8 @@ const dayOf = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: ET })
 
 /** Return (%) over a period on one series. `inception` = the model's first recorded day. Null when the series does not reach back far enough. */
 function periodReturn(series: Pt[], p: Period, inception: string | null): number | null {
+  if (p === "intraday") return intradayReturn(series, null);
+  if (p === "1d") return prevDayReturn(series);
   if (series.length < 2) return null;
   const last = series[series.length - 1];
   let base: Pt | null = null;
@@ -113,6 +120,29 @@ function periodReturn(series: Pt[], p: Period, inception: string | null): number
   }
   if (!base || !(base.value > 0)) return null;
   return (last.value / base.value - 1) * 100;
+}
+
+/** Today's move (%): the series' own entry for today vs the close before it; else the live figure passed in. Null on a day with neither. */
+function intradayReturn(series: Pt[], live: number | null, today: string = dayOf(Date.now())): number | null {
+  const last = series[series.length - 1];
+  if (last && last.date === today && series.length >= 2) {
+    const prev = series[series.length - 2];
+    return prev.value > 0 ? (last.value / prev.value - 1) * 100 : null;
+  }
+  return live != null && Number.isFinite(live) ? live : null;
+}
+/** The last completed trading day BEFORE today (%), close to close. */
+function prevDayReturn(series: Pt[], today: string = dayOf(Date.now())): number | null {
+  let i = series.length - 1;
+  while (i >= 0 && series[i].date >= today) i--;
+  if (i < 1) return null;
+  return series[i - 1].value > 0 ? (series[i].value / series[i - 1].value - 1) * 100 : null;
+}
+/** The day the 1D figure is for. */
+function prevDayDate(series: Pt[], today: string = dayOf(Date.now())): string | null {
+  let i = series.length - 1;
+  while (i >= 0 && series[i].date >= today) i--;
+  return i >= 1 ? series[i].date : null;
 }
 
 const pct = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? "—" : `${v.toFixed(d)}%`);
@@ -426,6 +456,12 @@ export default function Snapshot() {
 
   const modelSeries: Pt[] = useMemo(() => (data?.tracker?.history ?? []).map((h) => ({ date: h.date, value: h.value })), [data]);
   const inception = modelSeries[0]?.date ?? null;
+  // Intraday for the model: its own recorded entry for today once the day is recorded, else the live
+  // re-pricing of the positions book (the same figure the Performance page uses). Only on a trading day.
+  const liveToday = useLiveTodayReturn("pim", mandate).value;
+  const todayET = dayOf(Date.now());
+  const tradingToday = isUsTradingDay(todayET);
+  const oneDayFor = prevDayDate(modelSeries, todayET);
   const perfRows = useMemo(() => {
     const b = (k: "sp500cad" | "tsx" | "sp500" | "nasdaq" | "nasdaqcad") => (bench?.[k] ?? []).map((p) => ({ date: p.date, value: p.value }));
     // Once the LIVE benchmarks have answered, an index with no series reads "source pending" (never a guess).
@@ -598,12 +634,12 @@ export default function Snapshot() {
         {/* Performance by period */}
         <CardBox eyebrow="Performance by period" right={<span className="text-[13px]" style={{ color: T.muted }}>recorded daily values, close to close · through {fmtDay(modelSeries[modelSeries.length - 1]?.date)}</span>}>
           <div className="-mx-2 overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse">
+            <table className="w-full min-w-[640px] border-collapse lg:min-w-0">
               <thead>
                 <tr style={{ color: T.muted }}>
                   <th className={`${TH} text-left`} />
                   {PERIODS.map((p) => (
-                    <th key={p.id} className={`${TH} text-right`} title={p.long}>{p.label}</th>
+                    <th key={p.id} className={`${TH.replace("whitespace-nowrap", "whitespace-normal leading-tight align-bottom").replace("px-2", "px-1.5")} text-right`} title={p.long}>{p.label}</th>
                   ))}
                 </tr>
               </thead>
@@ -615,9 +651,9 @@ export default function Snapshot() {
                       <td colSpan={PERIODS.length} className={`${TDc} text-right text-[14px]`} style={{ borderColor: T.rule, color: T.muted }}>source pending</td>
                     ) : (
                       PERIODS.map((p) => {
-                        const v = periodReturn(row.series, p.id, inception);
+                        const v = p.id === "intraday" ? (tradingToday ? intradayReturn(row.series, row.model ? liveToday : null, todayET) : null) : periodReturn(row.series, p.id, inception);
                         return (
-                          <td key={p.id} className={`${TDc} text-right tabular-nums ${row.model ? "text-[19px] font-semibold" : "text-[15px]"}`} style={{ borderColor: T.rule, color: tone(v) }}>
+                          <td key={p.id} className={`${TDc.replace("px-2", "px-1.5")} whitespace-nowrap text-right tabular-nums ${row.model ? "text-[17px] font-semibold" : "text-[15px]"}`} style={{ borderColor: T.rule, color: tone(v) }}>
                             {signed(v)}
                           </td>
                         );
@@ -629,6 +665,7 @@ export default function Snapshot() {
             </table>
           </div>
           <p className="mt-2 text-[12.5px]" style={{ color: T.muted }}>
+            Intraday = today so far{tradingToday ? "" : " (markets are closed today)"}. 1D = the previous trading day{oneDayFor ? `, ${fmtDay(oneDayFor)}` : ""}, close to close.{" "}
             {inception ? `Since inception = from ${fmtDay(inception)}, the model's first recorded day; the indices are measured from the same day.` : "No recorded model history yet."}
           </p>
           <Explain prefKey="explain.snapshot.performance" label="Which indices these are" className="mt-1">
@@ -718,7 +755,7 @@ export default function Snapshot() {
               <>
                 <div className="-mx-2 overflow-x-auto">
                   {/* Fits the card on a desktop with no sideways scroll (headings wrap, names wrap); a phone still scrolls. */}
-                  <table className="w-full min-w-[520px] border-collapse lg:min-w-0">
+                  <table data-nosort className="w-full min-w-[520px] border-collapse lg:min-w-0">
                     <thead>
                       <tr style={{ color: T.muted }}>
                         <SortTh k="name" label="Holding" sort={heldSort} onSort={setHeldSort} text />
@@ -755,7 +792,7 @@ export default function Snapshot() {
                   <span className="font-normal" style={{ color: T.muted }}>The fund companies&apos; own as-of date is not stored yet (source pending); their lists are typically a quarter-end.</span>
                 </p>
                 <div className="-mx-2 overflow-x-auto">
-                  <table className="w-full min-w-[520px] border-collapse lg:min-w-0">
+                  <table data-nosort className="w-full min-w-[520px] border-collapse lg:min-w-0">
                     <thead>
                       <tr style={{ color: T.muted }}>
                         <th className={`${TH} text-left`}>#</th>

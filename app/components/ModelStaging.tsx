@@ -468,7 +468,7 @@ export function ModelStaging() {
         {error && <div className="border-t border-line-soft bg-neg-soft px-3.5 py-2 text-[12px] text-neg">{error}</div>}
         {draft && showParsed && (
           <div className="tbl-wrap max-h-[260px] overflow-auto border-t border-line-soft">
-            <table className="data-table">
+            <table data-nosort className="data-table">
               <thead><tr><th className="pl-3.5">Name</th><th>Symbol</th><th>Ccy</th><th>Class</th><th>Kind</th><th className="text-right">Asset class %</th><th className="text-right">Portfolio %</th></tr></thead>
               <tbody>
                 {draft.parsed.map((r, i) => (
@@ -756,7 +756,7 @@ function ModelDiffPanel({
       )}
       {errors.length > 0 && <div className="border-b border-line-soft bg-neg-soft px-3.5 py-1.5 text-[12px] text-neg">{errors.join(" · ")}</div>}
       <div className="tbl-wrap overflow-x-auto">
-        <table className="data-table">
+        <table data-nosort className="data-table">
           <thead>
             <tr>
               {sortTh("name", "Holding", false, "pl-3.5")}
@@ -1149,7 +1149,7 @@ function StagedRebalancePanel({
           </div>
           {csvNote && <div className="rounded-control bg-surface-2 px-2.5 py-1.5 text-[12px] text-ink-2">{csvNote}</div>}
           <div className="tbl-wrap overflow-x-auto">
-            <table className="data-table">
+            <table data-nosort className="data-table">
               <thead>
                 <tr>
                   <th className="pl-3.5">Holding</th><th>Symbol</th>
@@ -1203,7 +1203,7 @@ function StagedRebalancePanel({
               {plan.books.map((b) => (
                 <div key={b.profile} className="rounded-card border border-line">
                   <div className="border-b border-line-soft px-3 py-1.5 text-[12px] font-medium text-ink">{b.profile} <span className="font-normal text-ink-3">· value {fmt(b.totalCad, 0)} CAD at the prior close · cash {fmt(b.cash, 0)}</span></div>
-                  <table className="data-table">
+                  <table data-nosort className="data-table">
                     <thead><tr><th className="pl-3">Symbol</th><th className="text-right">Target</th><th className="text-right">Units now</th><th className="text-right">Units after</th><th>Trade</th></tr></thead>
                     <tbody>
                       {b.rows.map((r) => (

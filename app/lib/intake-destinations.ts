@@ -7,6 +7,9 @@ export const DESTINATIONS: { id: string; label: string; subject: string; needs?:
   { id: "strategy-rbc", label: "Strategist report · RBC", subject: "Strategy: RBC" },
   { id: "strategy-jpm", label: "Strategist report · J.P. Morgan", subject: "Strategy: JPM" },
   { id: "strategy-other", label: "Strategist report · another firm", subject: "Strategy: Other" },
+  { id: "outlook-rbc", label: "Year-ahead outlook · RBC", subject: "Outlook: RBC" },
+  { id: "outlook-jpm", label: "Year-ahead outlook · J.P. Morgan", subject: "Outlook: JPM" },
+  { id: "outlook-other", label: "Year-ahead outlook · another firm", subject: "Outlook: Other" },
   { id: "technical-rbc", label: "Technical report · RBC (Sluymer, PAG)", subject: "Technical: RBC" },
   { id: "technical-other", label: "Technical report · another firm", subject: "Technical: Other" },
   { id: "fx-rbc", label: "Currency report · RBC", subject: "FX: RBC" },
@@ -60,6 +63,14 @@ export const NAMING: { group: string; note?: string; rules: NamingRule[] }[] = [
       { goesTo: "RBC currency forecast", rule: "includes RBC and Currency", example: "RBC Currency Report Card.pdf", email: "FX: RBC", attach: REPORT },
       { goesTo: "Any other strategy report", rule: "starts with Strategy - then the firm (RBC, JPM or Other)", example: "Strategy - Other - BCA - 2027 Outlook.pdf", email: "Strategy: Other – Firm – Title", attach: REPORT },
       { goesTo: "Any other technical report", rule: "starts with Technical - then the firm", example: "Technical - JPM - Chart Book.pdf", email: "Technical: JPM – Title", attach: REPORT },
+    ],
+  },
+  {
+    group: "Year-ahead outlooks",
+    note: "kept a year, with the whole PDF",
+    rules: [
+      { goesTo: "Year-ahead outlook, named by the firm", rule: "includes the year and Outlook, or Year Ahead", example: "RBC 2027 Global Investment Outlook.pdf", email: "Outlook: RBC – 2027 Global Investment Outlook", attach: "The PDF" },
+      { goesTo: "Any other year-ahead outlook", rule: "starts with Outlook - then the firm (RBC, JPM or Other)", example: "Outlook - Other - BCA - 2027.pdf", email: "Outlook: Other – Firm – Title", attach: "The PDF" },
     ],
   },
   {

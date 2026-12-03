@@ -46,7 +46,7 @@ function SummaryTable({ title, rows }: { title: string; rows: ShiftRow[] }) {
   return (
     <div className="rounded border border-line bg-surface p-3">
       <h3 className="text-[11px] font-bold uppercase tracking-wide text-accent">{title}</h3>
-      <table className="mt-1.5 w-full text-[12.5px] tabular-nums">
+      <table data-nosort className="mt-1.5 w-full text-[12.5px] tabular-nums">
         <thead><tr className="text-left text-ink-3"><th className="font-normal">Group</th><th className="text-right font-normal">Names</th><th className="text-right font-normal">Today</th><th className="text-right font-normal">Shadow</th><th className="text-right font-normal">Shift</th><th className="text-right font-normal">Up / down</th></tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -153,7 +153,7 @@ export default function ScoringShadowPage() {
       )}
 
       <div className="mt-5 overflow-x-auto">
-        <table className="w-full text-[12.5px] tabular-nums">
+        <table data-nosort className="w-full text-[12.5px] tabular-nums">
           <thead>
             <tr className="border-b border-line text-ink-3">
               {head("ticker", "Stock")}{head("country", "Market")}{head("size", "Size")}{head("current", "Today", true)}{head("shadow", "Shadow", true)}{head("shift", "Shift", true)}
