@@ -35,18 +35,19 @@ function Movers({ title, rows }: { title: string; rows: MonthMover[] }) {
         <p className="px-3.5 py-3 text-[12.5px] text-ink-3">None.</p>
       ) : (
         <div className="tbl-wrap">
-          <table className="data-table">
+          <table className="data-table table-fixed">
+            <colgroup><col /><col style={{ width: 80 }} /><col style={{ width: 62 }} /><col style={{ width: 70 }} /><col style={{ width: 100 }} /></colgroup>
             <thead>
-              <tr><th className="pl-3.5">Holding</th><th>Bucket</th><th className="n">Weight</th><th className="n">Return (C$)</th><th className="n">Contribution</th></tr>
+              <tr><th className="pl-3.5">Holding</th><th>Bucket</th><th className="n !px-1.5">Weight</th><th className="n !px-1.5">Return (C$)</th><th className="n !px-1.5 !tracking-normal">Contribution</th></tr>
             </thead>
             <tbody>
               {rows.map((m) => (
                 <tr key={m.symbol}>
-                  <td className="pl-3.5"><span className="font-mono font-medium">{displayTicker(m.symbol)}</span>{m.name && <span className="ml-2 text-[12px] text-ink-3">{m.name}</span>}</td>
+                  <td className="break-words !py-1 pl-3.5"><span className="font-mono font-medium">{displayTicker(m.symbol)}</span>{m.name && <div className="text-[12.5px] leading-snug text-ink-3">{m.name}</div>}</td>
                   <td className="capitalize text-ink-2">{m.bucket}</td>
-                  <td className="n">{(m.weightInClass * 100).toFixed(1)}%</td>
-                  <td className={`n ${tone(m.returnPct)}`}>{fmt(m.returnPct, 1)}</td>
-                  <td className={`n ${tone(m.contributionPts)}`}>{m.contributionPts > 0 ? "+" : ""}{m.contributionPts.toFixed(2)} pts</td>
+                  <td className="n !px-1.5">{(m.weightInClass * 100).toFixed(1)}%</td>
+                  <td className={`n !px-1.5 ${tone(m.returnPct)}`}>{fmt(m.returnPct, 1)}</td>
+                  <td className={`n !px-1.5 ${tone(m.contributionPts)}`}>{m.contributionPts > 0 ? "+" : ""}{m.contributionPts.toFixed(2)} pts</td>
                 </tr>
               ))}
             </tbody>

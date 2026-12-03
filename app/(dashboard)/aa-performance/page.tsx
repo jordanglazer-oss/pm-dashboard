@@ -260,10 +260,10 @@ function AllocationEditor({
     <div className="min-w-0 px-3.5 py-3">
       <div className="text-[13px] font-semibold text-ink">{title}</div>
       <div className="mt-2 max-w-full tbl-wrap">
-        <table className="w-full">
+        <table className="w-full table-fixed">
           <thead>
             <tr>
-              <th className="w-12 pb-1 text-left text-[11px] font-normal text-ink-3"></th>
+              <th className="w-9 pb-1 text-left text-[11px] font-normal text-ink-3"></th>
               {AA_COLS.map((col) => (
                 <th key={col.key} className="pb-1 text-center text-[11px] font-normal text-ink-3">
                   {col.label}
@@ -285,7 +285,7 @@ function AllocationEditor({
                         <NumericInput
                           value={table[row.key][col.key]}
                           onChange={(n) => onUpdate(row.key, col.key, n ?? 0)}
-                          className={`h-7 w-12 rounded-control border bg-surface px-1 text-center font-mono text-[12.5px] tabular-nums outline-none focus:border-accent-border ${
+                          className={`h-7 w-full min-w-0 max-w-12 rounded-control border bg-surface px-0.5 text-center font-mono text-[12.5px] tabular-nums outline-none focus:border-accent-border ${
                             isCurrent ? "border-pos-border text-pos" : "border-line text-ink"
                           }`}
                         />
@@ -1074,7 +1074,7 @@ export default function AAPerformancePage() {
       <section className="panel">
         <div className="panel-h flex-wrap gap-y-1.5 py-1.5">
           <span className="t">Performance</span>
-          <span className="m">1Y and longer are annualized</span>
+          <span className="m">In %. 1Y and longer annualized</span>
           <span className="ml-auto flex flex-wrap items-center gap-1.5 text-[13px] text-ink-2">
             Custom range
             <input type="date" aria-label="Custom range from" value={customFrom} max={customTo || undefined} onChange={(e) => setUiPref("perf.table.from", e.target.value)} className="h-8 rounded-control border border-line bg-surface px-2 text-[13px] text-ink" />
@@ -1084,19 +1084,27 @@ export default function AAPerformancePage() {
           </span>
           {(pimLoading || indexLoading) && <span className="m animate-pulse">refreshing…</span>}
         </div>
+        {/* Fits its tile on a PC (Dec 2026): fixed columns, figures without a % sign (the header says "In %"),
+            the name's note wraps. No sideways scroll from a ~1100px window up. */}
         <div className="max-w-full tbl-wrap">
-          <table className="data-table">
+          <table className="data-table table-fixed" style={{ minWidth: 800 }}>
+            <colgroup>
+              <col style={{ width: "16%" }} />
+              <col style={{ width: 52 }} />
+              {PERF_COLUMNS.map((col) => <col key={col.key} />)}
+              {hasCustom && <col style={{ width: 62 }} />}
+            </colgroup>
             <thead>
               <tr>
-                <th className="sticky left-0 z-10 min-w-[190px] bg-surface pl-3.5">Name</th>
-                <th>This year</th>
+                <th className="pl-3.5">Name</th>
+                <th className="!px-1">This year</th>
                 {PERF_COLUMNS.map((col) => (
-                  <th key={col.key} className="n">
+                  <th key={col.key} className="n !px-1">
                     {col.label}
-                    {col.annualized && <span className="ml-1 text-ink-faint">ann.</span>}
+                    {col.annualized && <div className="font-normal normal-case tracking-normal text-ink-faint">ann.</div>}
                   </th>
                 ))}
-                {hasCustom && <th className="n">Custom</th>}
+                {hasCustom && <th className="n !px-1 !tracking-normal">Custom</th>}
               </tr>
             </thead>
             <tbody>
@@ -1116,12 +1124,12 @@ export default function AAPerformancePage() {
                       const spark = row.history.filter((p) => p.date >= ytdStart);
                       return (
                         <tr key={row.key} className="group">
-                          <td className="sticky left-0 z-10 bg-surface pl-3.5 group-hover:bg-surface-hover">
+                          <td className="break-words !py-1.5 pl-3.5">
                             <span className="font-medium text-ink">{row.name}</span>
-                            {row.note && <div className="whitespace-nowrap text-[12.5px] text-ink-3">{row.note}</div>}
-                            {row.warn && <div className="whitespace-nowrap text-[12.5px] font-medium text-warn">{row.warn}</div>}
+                            {row.note && <div className="text-[12.5px] leading-snug text-ink-3">{row.note}</div>}
+                            {row.warn && <div className="text-[12.5px] font-medium leading-snug text-warn">{row.warn}</div>}
                           </td>
-                          <td><Sparkline points={spark} width={110} height={26} /></td>
+                          <td className="!px-1"><Sparkline points={spark} width={50} height={24} /></td>
                           {PERF_COLUMNS.map((col) => {
                             const val = col.key === "mtd" ? row.mtd.pct : col.key === "qtd" ? row.qtd.pct : row[col.key];
                             const coreVal = !coreRow ? null : col.key === "mtd" ? coreRow.mtd.pct : col.key === "qtd" ? coreRow.qtd.pct : coreRow[col.key];
@@ -1129,10 +1137,9 @@ export default function AAPerformancePage() {
                             const sameBase = col.key === "mtd" ? row.mtd.base === coreRow?.mtd.base : col.key === "qtd" ? row.qtd.base === coreRow?.qtd.base : true;
                             const vs = showVs && val != null && coreVal != null && sameBase ? val - coreVal : null;
                             return (
-                              <td key={col.key} className={`n ${perfColor(val)}`}>
+                              <td key={col.key} className={`n !px-1 !text-[12.5px] ${perfColor(val)}`}>
                                 {formatPerf(val)}
-                                {val !== null && <span className="ml-0.5 text-ink-3">%</span>}
-                                {showVs && <div className={`text-[12px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)} pts`}</div>}
+                                {showVs && <div title="Points versus Core over the same period" className={`text-[12.5px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)}`}</div>}
                               </td>
                             );
                           })}
@@ -1141,11 +1148,10 @@ export default function AAPerformancePage() {
                             const c = coreRow?.custom ?? null;
                             const vs = showVs && r?.pct != null && c?.pct != null && r.base === c.base ? r.pct - c.pct : null;
                             return (
-                              <td className={`n ${perfColor(r?.pct ?? null)}`}>
+                              <td className={`n !px-1 !text-[12.5px] ${perfColor(r?.pct ?? null)}`}>
                                 {formatPerf(r?.pct ?? null)}
-                                {r?.pct != null && <span className="ml-0.5 text-ink-3">%</span>}
-                                {r?.partial && r.base && <div className="text-[12px] font-normal text-warn">from {r.base}</div>}
-                                {showVs && !r?.partial && <div className={`text-[12px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)} pts`}</div>}
+                                {r?.partial && r.base && <div className="whitespace-normal font-sans text-[12.5px] font-normal leading-tight text-warn">from {new Date(`${r.base}T12:00:00`).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" })}</div>}
+                                {showVs && !r?.partial && <div title="Points versus Core over the same period" className={`text-[12.5px] font-normal ${vs == null ? "text-ink-faint" : vs > 0 ? "text-pos" : vs < 0 ? "text-neg" : "text-ink-3"}`}>{vs == null ? "—" : `${vs > 0 ? "+" : ""}${vs.toFixed(2)}`}</div>}
                               </td>
                             );
                           })()}
@@ -1161,7 +1167,7 @@ export default function AAPerformancePage() {
         <Explain prefKey="explain.perf.table" label="About these numbers" className="px-3.5 py-2.5">
           <ul className="list-disc pl-4">
             <li>Every model and sleeve is its recorded daily series, measured close to close. MTD, QTD and YTD start from the last close before the period; the custom range works the same way.</li>
-            <li>The small figure under Managed Alpha, Individual Stocks and Total Alpha is that sleeve minus Core over the same period, in points. It is left blank when the two are not measured from the same day.</li>
+            <li>Every figure is a percentage. The small figure under Managed Alpha, Individual Stocks and Total Alpha is that sleeve minus Core over the same period, in points. It is left blank when the two are not measured from the same day.</li>
             <li>A custom figure marked &quot;from&quot; a date means the series starts later than the range asked for.</li>
             <li>The indexes are price indexes with no dividends.</li>
             <li>A sleeve &quot;on model weights&quot; has no positions yet; add them on Positioning to track it on live weights.</li>

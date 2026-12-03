@@ -1051,36 +1051,6 @@ export default function StockDetailPage() {
   };
   const fromSuffix = from ? `?from=${from}` : "";
 
-  // Preserve the horizontal scroll position of the ticker nav bar across
-  // ticker → ticker navigations. Each click is a full client-side route
-  // transition that remounts this page component and resets the bar to
-  // scrollLeft=0, which threw the PM back to the first ticker every time.
-  // We stash the last scrollLeft in sessionStorage (per-tab, cleared when
-  // the tab closes) and rehydrate on mount before the browser paints.
-  const tickerBarRef = useRef<HTMLDivElement | null>(null);
-  const TICKER_BAR_SCROLL_KEY = "stock-ticker-bar-scroll";
-  useEffect(() => {
-    const el = tickerBarRef.current;
-    if (!el) return;
-    try {
-      const raw = sessionStorage.getItem(TICKER_BAR_SCROLL_KEY);
-      if (raw) {
-        const n = Number(raw);
-        if (Number.isFinite(n)) el.scrollLeft = n;
-      }
-    } catch {
-      /* sessionStorage disabled — accept the reset, no-op */
-    }
-    const onScroll = () => {
-      try {
-        sessionStorage.setItem(TICKER_BAR_SCROLL_KEY, String(el.scrollLeft));
-      } catch {
-        /* quota / privacy mode — silently drop */
-      }
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, []);
   const { loading: stocksLoading, getStock, scoredStocks, marketData, updateScore, clearManualScore, updateExplanations, updateLastScored, updatePrice, updateHealthData, updateTechnicals, updateStockFields, updateWeight, updateFundData, moveBucket, removeStock, pimModels, toggleModelEligibility, updateModelWeight, getAnalystSnapshot, updateAnalystSnapshot, getAnalystReports, uploadAnalystReport, removeAnalystReport, convertAnalystTarget, tickerCurrency, uiPrefs, setUiPref } = useStocks();
   const { notify } = useNotifications();
   const stock = getStock(ticker);
@@ -1556,26 +1526,20 @@ export default function StockDetailPage() {
 
   const factsetSnap = getAnalystSnapshot(ticker)?.factset;
 
-  // Ticker rail group — a quiet strip of mono chips; the current name is
-  // selected. Alt+←/→ walks the same order (see the keydown effect above).
-  const railGroup = (label: string, list: string[]) =>
-    list.length === 0 ? null : (
-      <React.Fragment key={label}>
-        <span className="h-4 w-px shrink-0 bg-line" />
-        <span className="shrink-0 text-[11px] text-ink-3">{label}</span>
-        {list.map((t) => (
-          <Link
-            key={t}
-            href={`/stock/${t.toLowerCase()}${fromSuffix}`}
-            className={`inline-flex h-7 shrink-0 items-center rounded-control px-2 font-mono text-[12px] transition-colors ${
-              t === ticker ? "bg-accent-soft text-accent-ink" : "text-ink-2 hover:bg-surface-hover hover:text-ink"
-            }`}
-          >
-            {displayTicker(t)}
-          </Link>
-        ))}
-      </React.Fragment>
-    );
+  // Name picker (Dec 2026): Previous / a grouped drop-down of every name / Next,
+  // in place of the long strip that had to be scrolled sideways (awkward on a
+  // PC). Alt+←/→ walks the same order (see the keydown effect above).
+  const railGroups: { label: string; list: string[] }[] = [
+    { label: "Portfolio", list: portfolioStockTickers },
+    { label: "Funds & ETFs", list: portfolioFundTickers },
+    { label: "Watchlist", list: watchlistStockTickers },
+    { label: "Watchlist funds & ETFs", list: watchlistFundTickers },
+  ].filter((g) => g.list.length > 0);
+  const railOrder = railGroups.flatMap((g) => g.list);
+  const railIdx = railOrder.indexOf(ticker);
+  const railHref = (t: string) => `/stock/${t.toLowerCase()}${fromSuffix}`;
+  const railPrev = railIdx > 0 ? railOrder[railIdx - 1] : null;
+  const railNext = railIdx >= 0 && railIdx < railOrder.length - 1 ? railOrder[railIdx + 1] : null;
 
   // Fund MER precedence (manual override wins) — same rule the Client
   // Report's blended-fee calculation uses.
@@ -1624,10 +1588,8 @@ export default function StockDetailPage() {
 
   return (
     <main className="flex flex-col gap-3.5 text-ink">
-      {/* ── Ticker rail: back control + every name in the book, current one
-          selected. Horizontal scroll position is preserved across ticker →
-          ticker navigations by the sessionStorage effect above. ── */}
-      <div ref={tickerBarRef} className="flex items-center gap-1.5 overflow-x-auto">
+      {/* ── Back control and the name picker (no sideways strip). ── */}
+      <div className="flex flex-wrap items-center gap-1.5">
         <Link
           href={backHref}
           onClick={goBack}
@@ -1636,10 +1598,38 @@ export default function StockDetailPage() {
         >
           <AppIcon name="arrowL" size={13} /> {backLabel}
         </Link>
-        {railGroup("Portfolio", portfolioStockTickers)}
-        {railGroup("Funds & ETFs", portfolioFundTickers)}
-        {railGroup("Watchlist", watchlistStockTickers)}
-        {railGroup("WL funds & ETFs", watchlistFundTickers)}
+        {railOrder.length > 1 && (
+          <>
+            <span className="mx-1 h-4 w-px shrink-0 bg-line" />
+            {railPrev ? (
+              <Link href={railHref(railPrev)} className={`${BTN} shrink-0`} title={`Previous: ${displayTicker(railPrev)}`}>Previous</Link>
+            ) : (
+              <span className={`${BTN} shrink-0 opacity-40`} aria-disabled="true">Previous</span>
+            )}
+            <select
+              aria-label="Go to another name"
+              value={railIdx >= 0 ? ticker : ""}
+              onChange={(e) => { if (e.target.value) router.push(railHref(e.target.value)); }}
+              className="h-8 max-w-full rounded-control border border-line bg-surface px-2 text-[13px] font-medium text-ink"
+            >
+              {railIdx < 0 && <option value="">Go to another name</option>}
+              {railGroups.map((g) => (
+                <optgroup key={g.label} label={`${g.label} (${g.list.length})`}>
+                  {g.list.map((t) => {
+                    const nm = getStock(t)?.name;
+                    return <option key={t} value={t}>{displayTicker(t)}{nm ? ` · ${nm}` : ""}</option>;
+                  })}
+                </optgroup>
+              ))}
+            </select>
+            {railNext ? (
+              <Link href={railHref(railNext)} className={`${BTN} shrink-0`} title={`Next: ${displayTicker(railNext)}`}>Next</Link>
+            ) : (
+              <span className={`${BTN} shrink-0 opacity-40`} aria-disabled="true">Next</span>
+            )}
+            {railIdx >= 0 && <span className="text-[12.5px] text-ink-3">{railIdx + 1} of {railOrder.length}</span>}
+          </>
+        )}
       </div>
 
       {/* The banner only shows for a name on the thesis-watch "missing" list

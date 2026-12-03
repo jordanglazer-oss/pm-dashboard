@@ -567,8 +567,27 @@ export function StockScoring({ stocks, onScoreStock, onUpdateCostBasis, onRefres
             </div>
 
             {/* Desktop table */}
+            {/* Fits its tile on a PC (Dec 2026): fixed columns, the name under the ticker, and the two
+                descriptions on a line of their own under the row (full width) instead of two more columns. */}
             <div className="hidden overflow-x-auto md:block">
-              <table className={"data-table"}>
+              <table className="data-table table-fixed" style={{ minWidth: 720 }}>
+                <colgroup>
+                  <col />
+                  <col style={{ width: isFundsSection ? 110 : 140 }} />
+                  <col style={{ width: 70 }} />
+                  {showCostBasis && <col style={{ width: 84 }} />}
+                  {showCostBasis && <col style={{ width: 58 }} />}
+                  {!isFundsSection && (
+                    <>
+                      <col style={{ width: 58 }} />
+                      <col style={{ width: 58 }} />
+                      <col style={{ width: 72 }} />
+                      <col style={{ width: 80 }} />
+                      <col style={{ width: 66 }} />
+                    </>
+                  )}
+                  {isFundsSection && <col style={{ width: 80 }} />}
+                </colgroup>
                 <thead>
                   <tr>
                     <th className="cursor-pointer select-none pl-3.5 hover:text-ink" onClick={() => toggleSort("ticker")}>
@@ -589,8 +608,6 @@ export function StockScoring({ stocks, onScoreStock, onUpdateCostBasis, onRefres
                         <SortHead k="rating" label="Rating" />
                         <SortHead k="risk" label="Risk" />
                         <SortHead k="effect" label="Regime" right />
-                        <th>What they do</th>
-                        <th>Why own it</th>
                       </>
                     )}
                     {isFundsSection && <th className="n">Weight</th>}
@@ -603,20 +620,24 @@ export function StockScoring({ stocks, onScoreStock, onUpdateCostBasis, onRefres
                     const cb = s.costBasis;
                     const isPortfolioHolding = s.bucket === "Portfolio";
                     const pnlPct = livePrice && cb ? ((livePrice - cb) / cb * 100) : null;
+                    const hasBlurb = !isFundsSection && Boolean(s.companySummary || s.investmentThesis);
+                    const colCount = isFundsSection ? 6 : showCostBasis ? 10 : 8;
+                    // With a description line under it, the row's own bottom rule moves to that line.
+                    const noRule = hasBlurb ? "[&>td]:!border-b-0" : "";
                     return (
+                      <React.Fragment key={`${s.ticker}-${s.bucket}`}>
                       <tr
-                        key={`${s.ticker}-${s.bucket}`}
-                        className="cursor-pointer"
+                        className={`cursor-pointer ${noRule}`}
                         onClick={() => router.push(`/stock/${s.ticker.toLowerCase()}`)}
                       >
                         <td className="pl-3.5">
                           <span className="flex items-center gap-2">
                             <span className="font-mono font-medium text-ink">{displayTicker(s.ticker)}</span>
                             {s.instrumentType && s.instrumentType !== "stock" && (
-                              <span className="text-[11px] text-ink-3">{INSTRUMENT_LABELS[s.instrumentType]}</span>
+                              <span className="text-[12.5px] text-ink-3">{INSTRUMENT_LABELS[s.instrumentType]}</span>
                             )}
-                            <span className="max-w-[160px] truncate text-[11.5px] text-ink-3">{s.name}</span>
                           </span>
+                          <span className="block truncate text-[12.5px] text-ink-3" title={s.name}>{s.name}</span>
                         </td>
                         {isFundsSection && <td className="text-ink-2">{s.bucket}</td>}
                         {!isFundsSection && <td className="text-ink-2">{s.sector}</td>}
@@ -643,7 +664,7 @@ export function StockScoring({ stocks, onScoreStock, onUpdateCostBasis, onRefres
                                   if (onUpdateCostBasis && !isNaN(val)) onUpdateCostBasis(s.ticker, val);
                                   else if (onUpdateCostBasis && e.target.value === "") onUpdateCostBasis(s.ticker, 0);
                                 }}
-                                className="h-7 w-20 rounded-control border border-transparent bg-transparent px-1.5 text-right font-mono text-[12.5px] text-ink-2 outline-none transition-colors hover:border-line focus:border-accent-border focus:bg-surface focus:ring-1 focus:ring-accent-border"
+                                className="h-7 w-full rounded-control border border-transparent bg-transparent px-1.5 text-right font-mono text-[12.5px] text-ink-2 outline-none transition-colors hover:border-line focus:border-accent-border focus:bg-surface focus:ring-1 focus:ring-accent-border"
                               />
                             ) : (
                               <span className="text-ink-faint">&mdash;</span>
@@ -678,20 +699,19 @@ export function StockScoring({ stocks, onScoreStock, onUpdateCostBasis, onRefres
                             <td className={`n ${Number(effect) >= 0 ? "text-pos" : "text-neg"}`}>
                               {Number(effect) >= 0 ? "+" : ""}{effect}
                             </td>
-                            <td className="max-w-[240px]">
-                              <span className="block truncate text-[12px] text-ink-2" title={s.companySummary || undefined}>
-                                {s.companySummary || <span className="text-ink-faint">Score to generate</span>}
-                              </span>
-                            </td>
-                            <td className="max-w-[240px]">
-                              <span className="block truncate text-[12px] text-ink-2" title={s.investmentThesis || undefined}>
-                                {s.investmentThesis || <span className="text-ink-faint">Score to generate</span>}
-                              </span>
-                            </td>
                           </>
                         )}
                         {isFundsSection && <td className="n text-ink-2">{s.weights.portfolio}%</td>}
                       </tr>
+                      {hasBlurb && (
+                        <tr className="cursor-pointer" onClick={() => router.push(`/stock/${s.ticker.toLowerCase()}`)}>
+                          <td colSpan={colCount} className="!h-auto !pb-2 !pt-0 pl-3.5 text-[12.5px] leading-snug text-ink-2">
+                            {s.companySummary && <div><span className="font-semibold text-ink-3">What they do: </span>{s.companySummary}</div>}
+                            {s.investmentThesis && <div><span className="font-semibold text-ink-3">Why own it: </span>{s.investmentThesis}</div>}
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

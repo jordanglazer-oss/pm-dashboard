@@ -521,7 +521,7 @@ export default function Snapshot() {
             <tr key={h.symbol}>
               <td className={TDc} style={{ borderColor: T.rule }}>
                 <div className="flex items-center justify-between gap-2">
-                  <Link href={`/stock/${encodeURIComponent(h.symbol.toLowerCase())}`} className="text-[15px] font-medium hover:underline" style={{ color: T.ink }}>{h.name || h.symbol}</Link>
+                  <Link href={`/stock/${encodeURIComponent(h.symbol.toLowerCase())}`} className="min-w-0 text-[15px] font-medium [overflow-wrap:anywhere] hover:underline" style={{ color: T.ink }}>{h.name || h.symbol}</Link>
                   <button type="button" onClick={() => setWhyFor({ symbol: h.symbol, name: h.name || h.symbol })} title="Why we own it" aria-label={`Why we own ${h.name || h.symbol}`} className="shrink-0 rounded-full border px-2 py-0.5 text-[11.5px] font-semibold" style={{ borderColor: T.rule, color: T.navy }}>Why</button>
                 </div>
               </td>
@@ -649,7 +649,7 @@ export default function Snapshot() {
                 <p className="py-1 text-[14.5px]" style={{ color: T.muted }}>None in the next 6 weeks.</p>
               ) : (
                 <div className="-mx-2 overflow-x-auto">
-                  <table className="w-full min-w-[560px] border-collapse">
+                  <table className="w-full min-w-[460px] border-collapse lg:min-w-0">
                     <thead>
                       <tr style={{ color: T.muted }}>
                         <th className={`${TH} text-left`}>Date</th>
@@ -718,7 +718,7 @@ export default function Snapshot() {
               <>
                 <div className="-mx-2 overflow-x-auto">
                   {/* Fits the card on a desktop with no sideways scroll (headings wrap, names wrap); a phone still scrolls. */}
-                  <table className="w-full min-w-[560px] border-collapse xl:min-w-0">
+                  <table className="w-full min-w-[520px] border-collapse lg:min-w-0">
                     <thead>
                       <tr style={{ color: T.muted }}>
                         <SortTh k="name" label="Holding" sort={heldSort} onSort={setHeldSort} text />
@@ -755,7 +755,7 @@ export default function Snapshot() {
                   <span className="font-normal" style={{ color: T.muted }}>The fund companies&apos; own as-of date is not stored yet (source pending); their lists are typically a quarter-end.</span>
                 </p>
                 <div className="-mx-2 overflow-x-auto">
-                  <table className="w-full min-w-[600px] border-collapse">
+                  <table className="w-full min-w-[520px] border-collapse lg:min-w-0">
                     <thead>
                       <tr style={{ color: T.muted }}>
                         <th className={`${TH} text-left`}>#</th>
