@@ -827,21 +827,26 @@ export function cleanTitle(raw: unknown): string | null {
   return t ? t : null;
 }
 
-/** Change the title shown for ONE filed report (that record only; everything else on it is kept). */
-export async function renameStrategistReport(id: string, rawTitle: unknown): Promise<ManageResult> {
+/** Change the title and / or the author shown for ONE filed report (that record only; everything else on it is kept). */
+export async function renameStrategistReport(id: string, rawTitle: unknown, rawAuthor?: unknown): Promise<ManageResult> {
   const title = cleanTitle(rawTitle);
   if (!title) return { ok: false, error: "Type a title." };
   const cur = await rawReport(id);
   if (!cur) return { ok: false, error: "That report is not on file." };
   if (cur.source === "note") return { ok: false, error: "A Fundstrat daily note cannot be renamed." };
-  if (title === cur.title) return { ok: true, report: { ...cur, text: undefined } };
+  // The author is changed only when one is sent: typed text sets it, an empty box clears it.
+  const setAuthor = typeof rawAuthor === "string";
+  const author = setAuthor ? cleanTitle(rawAuthor) : (cur.author ?? null);
+  if (title === cur.title && (author ?? "") === (cur.author ?? "")) return { ok: true, report: { ...cur, text: undefined } };
   // Other reports may sit in the tile this report's title named: keep that tile's name, so they stay together.
   let keepTile: string | undefined;
-  if (isShelfKind(cur.kind) && !cur.tile) {
+  if (title !== cur.title && isShelfKind(cur.kind) && !cur.tile) {
     const others = await listStrategistReports().catch(() => [] as StrategistReport[]);
     if (others.some((o) => o.id !== cur.id && o.kind === cur.kind && o.tile && sameTile(o.tile, cur.title))) keepTile = cur.title;
   }
-  const report: StrategistReport = { ...cur, title, ...(keepTile ? { tile: keepTile } : {}) };
+  const { author: _was, ...rest } = cur;
+  void _was;
+  const report: StrategistReport = { ...rest, ...(author ? { author } : {}), title, ...(keepTile ? { tile: keepTile } : {}) };
   await (await getRedis()).set(`${REPORT_KEY_PREFIX}${id}`, JSON.stringify(report), { KEEPTTL: true });
   return { ok: true, report: { ...report, text: undefined } };
 }

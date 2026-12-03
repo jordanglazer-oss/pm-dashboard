@@ -12,7 +12,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import type { StrategistReport } from "@/app/lib/strategist-reports";
-import { placeOf, places } from "@/app/lib/strategist-sources";
+import { authorOf, placeOf, places } from "@/app/lib/strategist-sources";
 import { ReportManage } from "@/app/components/strategists/ReportManage";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { fmtAsOf } from "@/app/components/redesign/ui";
@@ -69,7 +69,7 @@ export function FiledReports({ tick = 0 }: { tick?: number }) {
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <span className="min-w-0 flex-1 basis-[320px] break-words text-[14px] text-ink">
                     <span className="font-semibold">{r.title}</span>
-                    <span className="text-ink-3"> · {[firmLabel(r), r.author, `filed ${fmtAsOf((r.receivedAt || r.date).slice(0, 10))}`].filter(Boolean).join(" · ")}</span>
+                    <span className="text-ink-3"> · {[authorOf(r) ?? "Author not stated", firmLabel(r), `filed ${fmtAsOf((r.receivedAt || r.date).slice(0, 10))}`].filter(Boolean).join(" · ")}</span>
                   </span>
                   <span className="text-[13px] text-ink-2">In: <span className="font-semibold text-ink">{label(r)}</span></span>
                   {!r.summary && <span className="text-[13px] text-neg">no summary</span>}

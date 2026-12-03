@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PLACE_OTHER, placeOf, places, planMove, sameTile, shelfTiles, sourceOf, tileName } from "@/app/lib/strategist-sources";
+import { PLACE_OTHER, authorOf, placeOf, places, planMove, sameTile, shelfTiles, sourceOf, tileName } from "@/app/lib/strategist-sources";
 import { cleanTitle, type StrategistReport } from "@/app/lib/strategist-reports";
 
 const rep = (over: Partial<StrategistReport>): StrategistReport => ({
@@ -62,5 +62,11 @@ describe("moving a filed report to another area", () => {
     expect(tileName(a)).toBe("Newton 2027 Technical Outlook");
     expect(sameTile("Fundstrat 2027", " fundstrat  2027 ")).toBe(true);
     expect(shelfTiles([a]).map((t) => t.reports.length)).toEqual([1]);
+  });
+
+  it("the author shown is the one on the report, else a strategist named in its title, else none", () => {
+    expect(authorOf(rep({ author: "Lori Calvasina" }))).toBe("Lori Calvasina");
+    expect(authorOf(rep({ firm: "Fundstrat", kind: "outlook", title: "Newton - 2027 Technical Outlook" }))).toBe("Mark Newton");
+    expect(authorOf(rep({ firm: "Other", title: "Global outlook 2027" }))).toBeNull();
   });
 });

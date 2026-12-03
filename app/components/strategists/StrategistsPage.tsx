@@ -27,6 +27,7 @@ import {
   GROUP_LABEL,
   REGION_LABEL,
   STRATEGIST_SOURCES,
+  authorOf,
   fundstratKey,
   reportsFor,
   resolveStance,
@@ -240,6 +241,7 @@ function ShelfTileBlock({ name, reports, plain }: { name: string; reports: Strat
     <section className="flex flex-col gap-3 rounded-card border border-line-soft bg-surface px-5 py-4 shadow-[var(--shadow-card)]">
       <div>
         <h3 className="text-[18px] font-bold leading-tight tracking-tight text-ink">{name}</h3>
+        <div className="text-[14px] font-semibold text-ink-2">{[...new Set(reports.map((x) => authorOf(x) ?? "Author not stated"))].join(" · ")}</div>
         <div className="text-[13px] text-ink-3">{reports.length} {reports.length === 1 ? "report" : "reports"}</div>
       </div>
       {reports.map((r) => (
@@ -257,11 +259,14 @@ function ThematicBlock({ r, plain, inTile }: { r: StrategistReport; /** Any othe
   const stocks = s?.stocks ?? [];
   const favoured = stocks.filter((x) => x.stance === "positive");
   const pdf = r.pdfRef ? `/api/strategist-reports/file?id=${encodeURIComponent(r.id)}` : null;
-  const sub = [firmLabel(r), r.author, plain ? KIND_LABEL[r.kind] : null, fmtAsOf(r.date), r.pages ? `${r.pages} pages` : null].filter(Boolean).join(" · ");
+  const who = authorOf(r);
+  const sub = [firmLabel(r), plain ? KIND_LABEL[r.kind] : null, fmtAsOf(r.date), r.pages ? `${r.pages} pages` : null].filter(Boolean).join(" · ");
   return (
     <section className={inTile ? "flex flex-col gap-3" : "flex flex-col gap-3 rounded-card border border-line-soft bg-surface px-5 py-4 shadow-[var(--shadow-card)]"}>
       <div>
         {inTile ? <h4 className="text-[15.5px] font-bold leading-tight text-ink">{r.title}</h4> : <h3 className="text-[18px] font-bold leading-tight tracking-tight text-ink">{r.title}</h3>}
+        {/* The author, always, right under the title. */}
+        <div className={`text-[14px] ${who ? "font-semibold text-ink-2" : "text-ink-3"}`}>{who ?? "Author not stated"}</div>
         <div className="text-[13px] text-ink-3">{sub}</div>
       </div>
       {s ? (
@@ -289,7 +294,7 @@ function ThematicBlock({ r, plain, inTile }: { r: StrategistReport; /** Any othe
         {pdf && <a href={pdf} target="_blank" rel="noreferrer" className={LINK}>Open the full PDF</a>}
       </div>
       {open && (
-        <DetailWindow title={r.title} sub={sub} onClose={() => setOpen(false)}>
+        <DetailWindow title={r.title} sub={[who ?? "Author not stated", sub].join(" · ")} onClose={() => setOpen(false)}>
           {stocks.length > 0 && (
             <div>
               <div className="mb-1 text-[14px] font-bold text-ink">Stocks named in the report · {stocks.length}</div>

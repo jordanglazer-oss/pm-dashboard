@@ -26,6 +26,7 @@ export function ReportManage({ r, onDone }: { r: StrategistReport; /** Called af
   const [to, setTo] = useState("");
   const [ask, setAsk] = useState<"move" | "remove" | "rename" | "tile" | null>(null);
   const [title, setTitle] = useState(r.title);
+  const [author, setAuthor] = useState(r.author ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // The tiles already on the shelf being chosen (the report's own tile left out), for "add it to an existing tile".
@@ -113,10 +114,13 @@ export function ReportManage({ r, onDone }: { r: StrategistReport; /** Called af
           </div>
         </div>
       ) : ask === "rename" ? (
-        <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} aria-label="Title" className={FIELD} />
-          <button type="button" disabled={busy || !title.trim() || title.trim() === r.title} onClick={() => send({ action: "rename", title, confirm: "RENAME" })} className={SMALL_BTN_P}>{busy ? "Saving…" : "Save title"}</button>
-          <button type="button" disabled={busy} onClick={() => { setTitle(r.title); setAsk(null); }} className={SMALL_BTN}>Cancel</button>
+        <div className="flex flex-col gap-2 text-[13.5px] text-ink">
+          <label className="flex flex-wrap items-center gap-2"><span className="w-[52px] text-ink-3">Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} aria-label="Title" className={FIELD} /></label>
+          <label className="flex flex-wrap items-center gap-2"><span className="w-[52px] text-ink-3">Author</span><input value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={200} aria-label="Author" placeholder="Author not stated" className={FIELD} /></label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy || !title.trim() || (title.trim() === r.title && author.trim() === (r.author ?? ""))} onClick={() => send({ action: "rename", title, author, confirm: "RENAME" })} className={SMALL_BTN_P}>{busy ? "Saving…" : "Save"}</button>
+            <button type="button" disabled={busy} onClick={() => { setTitle(r.title); setAuthor(r.author ?? ""); setAsk(null); }} className={SMALL_BTN}>Cancel</button>
+          </div>
         </div>
       ) : ask === "remove" ? (
         <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink">
@@ -134,7 +138,7 @@ export function ReportManage({ r, onDone }: { r: StrategistReport; /** Called af
           </select>
           <button type="button" disabled={!to} onClick={() => start("move")} className={SMALL_BTN}>Move</button>
           {isShelf(here) && <button type="button" onClick={() => start("tile")} className={SMALL_BTN}>Change tile</button>}
-          <button type="button" onClick={() => setAsk("rename")} className={SMALL_BTN}>Edit title</button>
+          <button type="button" onClick={() => setAsk("rename")} className={SMALL_BTN}>Edit title or author</button>
           <button type="button" onClick={() => setAsk("remove")} className={SMALL_BTN}>Remove report</button>
         </div>
       )}

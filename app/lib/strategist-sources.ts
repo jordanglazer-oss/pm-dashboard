@@ -148,6 +148,14 @@ const tileKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ")
 /** Do two tile names mean the same tile (case and spacing ignored)? */
 export const sameTile = (a: string, b: string): boolean => tileKey(a) === tileKey(b);
 
+/**
+ * Who wrote a report, for the line under its tile's title: the author read from the report (or typed by hand),
+ * else a strategist we know named in its title or subject. Null when neither says: shown as "Author not stated".
+ */
+export function authorOf(r: StrategistReport, sources: StrategistSource[] = STRATEGIST_SOURCES): string | null {
+  return r.author?.trim() || outlookPerson(r, "", sources)?.name || null;
+}
+
 export type ShelfTile = { name: string; reports: StrategistReport[] };
 
 /**
