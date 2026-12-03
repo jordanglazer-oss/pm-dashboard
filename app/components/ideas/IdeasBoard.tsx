@@ -20,6 +20,7 @@ import { rankResearch } from "@/app/lib/research-ranked";
 import type { RankedHistory } from "@/app/lib/ranked-source-history";
 import type { ResearchState } from "@/app/lib/defaults";
 import { WATCH_LIST_SOURCE, buildIdeas, checkAddName } from "@/app/lib/ideas";
+import { THEMATIC_SOURCE, thematicMentions, type ThematicReportLike } from "@/app/lib/thematic-ideas";
 import { SIGNAL_CONFIG } from "@/app/lib/signal-config";
 import { canonicalTicker, displayTicker } from "@/app/lib/ticker";
 import type { SignalKey } from "@/app/lib/signals";
@@ -168,6 +169,8 @@ export default function IdeasBoard() {
   const columns = GRID_COLUMNS;
   const [query, setQuery] = useState("");
   const movers = useGet<{ date: string | null; movers: { ticker: string; wChg?: number; smax?: number | null; sector?: string | null }[] }>("/api/sia-universe");
+  // Thematic outlooks on file: a stock a report is positive on shows here as a source and counts like a list.
+  const thematicReports = useGet<ThematicReportLike[]>("/api/strategist-reports?kind=thematic", (raw) => (raw as { reports?: ThematicReportLike[] })?.reports ?? null);
   const [sort, setSort] = useState<GridSort>({ key: "positives", dir: "desc" });
   const [open, setOpen] = useState<{ key: string; signal: SignalKey } | null>(null);
   const [archiveOpen, toggleArchive] = usePersistedOpen("ideas.archive", false);
@@ -177,8 +180,8 @@ export default function IdeasBoard() {
 
   const ideas = useMemo(() => {
     const ranked = rankResearch(research.data ?? {}, stocks);
-    return buildIdeas({ ranked, watchlist: stocks.filter((s) => s.bucket === "Watchlist"), suggested: suggested.data ?? [], history: history.data?.tickers ? history.data : null, pinned, today: todayET(), dropAfterDays: SIGNAL_CONFIG.ideas.dropAfterDays, movers: movers.data?.movers ?? [], held: stocks.filter((s) => s.bucket === "Portfolio").map((s) => s.ticker) });
-  }, [research.data, stocks, suggested.data, history.data, pinned, movers.data]);
+    return buildIdeas({ ranked, watchlist: stocks.filter((s) => s.bucket === "Watchlist"), suggested: suggested.data ?? [], history: history.data?.tickers ? history.data : null, pinned, today: todayET(), dropAfterDays: SIGNAL_CONFIG.ideas.dropAfterDays, movers: movers.data?.movers ?? [], held: stocks.filter((s) => s.bucket === "Portfolio").map((s) => s.ticker), thematic: thematicMentions(thematicReports.data ?? [], todayET(), SIGNAL_CONFIG.ideas.thematicDays) });
+  }, [research.data, stocks, suggested.data, history.data, pinned, movers.data, thematicReports.data]);
 
   const rows = useMemo(() => {
     const pool = [...stocks, ...(suggested.data ?? [])];
@@ -238,7 +241,7 @@ export default function IdeasBoard() {
                     {stock ? <Link href={`/stock/${encodeURIComponent(stock.ticker.toLowerCase())}`} className="font-semibold !text-ink hover:underline">{i.name}</Link> : <span className="font-semibold text-ink">{i.name}</span>}
                     <div className="text-[12px] tabular-nums text-ink-3">{displayTicker(i.ticker)}{i.sector ? ` · ${i.sector}` : ""}</div>
                     <div className="mt-1 flex flex-wrap gap-1">
-                      {i.sources.map((s) => <span key={s} className={`rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${s === WATCH_LIST_SOURCE ? "border-accent/40 bg-accent/10 text-ink" : s === "SIA mover" ? "border-pos/30 bg-pos-soft text-pos" : "border-line bg-surface-2 text-ink-2"}`}>{s}</span>)}
+                      {i.sources.map((s) => <span key={s} title={s === THEMATIC_SOURCE && i.thematic?.length ? i.thematic.map((t) => `${t.title}${t.theme ? ` (${t.theme})` : ""}`).join("; ") : undefined} className={`rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${s === WATCH_LIST_SOURCE ? "border-accent/40 bg-accent/10 text-ink" : s === "SIA mover" ? "border-pos/30 bg-pos-soft text-pos" : "border-line bg-surface-2 text-ink-2"}`}>{s}</span>)}
                       {i.bearish.map((s) => <span key={`b-${s}`} className="rounded-full border border-neg/30 bg-neg-soft px-2 py-0.5 text-[11.5px] font-medium text-neg" title="On a bearish list">{s}</span>)}
                       <button type="button" onClick={() => togglePin(i.key)} aria-pressed={i.pinned} title={i.pinned ? "Pinned: stays in the list. Click to unpin." : "Pin to keep it in the list"} className={`rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${i.pinned ? "border-ink bg-ink text-white" : "border-dashed border-line bg-surface text-ink-3 hover:bg-surface-hover hover:text-ink-2"}`}>{i.pinned ? "Pinned" : "Pin"}</button>
                     </div>

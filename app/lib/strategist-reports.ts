@@ -55,8 +55,19 @@ export const NOTE_RETENTION_DAYS = 365;
 export const OUTLOOK_RETENTION_DAYS = 400;
 export const OUTLOOK_FOLDER = "strategist-outlooks/";
 const REPORT_FOLDER = "strategist-reports/";
-const folderFor = (kind: ReportKind) => (kind === "outlook" ? OUTLOOK_FOLDER : REPORT_FOLDER);
-const ttlFor = (kind: ReportKind) => ((kind === "outlook" ? OUTLOOK_RETENTION_DAYS : RETENTION_DAYS) + 1) * 24 * 60 * 60;
+/**
+ * Thematic outlooks (kind "thematic", Dec 2026): one block per report on Strategists, titled by the name the
+ * team gave the file ("Thematic Outlook - <REPORT NAME>"). Kept two years WITH the whole PDF, in their own
+ * Blob folder. The summary also lists the stocks the report names, by theme (`summary.stocks`); the ones it is
+ * positive on show on Ideas as a source (app/lib/thematic-ideas.ts). Read-only there: nothing is written to
+ * pm:research, pm:stocks or the Suggested store.
+ */
+export const THEMATIC_RETENTION_DAYS = 730;
+export const THEMATIC_FOLDER = "thematic-outlooks/";
+/** Kinds kept on their own shelf: their own folder and retention, the whole PDF, never mixed into the strategist cards. */
+export const isShelfKind = (kind: string | undefined): kind is "outlook" | "thematic" => kind === "outlook" || kind === "thematic";
+const folderFor = (kind: ReportKind) => (kind === "outlook" ? OUTLOOK_FOLDER : kind === "thematic" ? THEMATIC_FOLDER : REPORT_FOLDER);
+const ttlFor = (kind: ReportKind) => ((kind === "outlook" ? OUTLOOK_RETENTION_DAYS : kind === "thematic" ? THEMATIC_RETENTION_DAYS : RETENTION_DAYS) + 1) * 24 * 60 * 60;
 const NOTE_TTL_SECONDS = (NOTE_RETENTION_DAYS + 1) * 24 * 60 * 60;
 /** Text kept on the record when Blob is unavailable (local dev). */
 const INLINE_TEXT_CAP = 40_000;
@@ -76,7 +87,10 @@ export const MAX_CHARTS = 6;
 export type ReportChart = { page: number; title: string; takeaway: string };
 
 export type ReportFirm = "RBC" | "JPM" | "Fundstrat" | "Other";
-export type ReportKind = "strategy" | "technical" | "fx" | "outlook";
+export type ReportKind = "strategy" | "technical" | "fx" | "outlook" | "thematic";
+
+/** A stock a thematic report names: how the report speaks of it, the theme it sits under, and why (the report's words). */
+export type ReportStock = { ticker: string; name: string; stance: "positive" | "neutral" | "negative"; theme: string; why: string };
 
 export type ReportLevel = { instrument: string; kind: "support" | "resistance" | "target" | "other"; value: string; note?: string };
 export type ReportFxView = { pair: string; view: string; forecast?: string; horizon?: string };
@@ -112,6 +126,8 @@ export type ReportSummary = {
   ranksTitle?: string;
   /** The few charts that carry the report's main points (only when the report was read as pages). */
   charts?: ReportChart[];
+  /** Thematic reports only: every listed company the report names, with the theme and how it is spoken of. */
+  stocks?: ReportStock[];
   model: string;
   at: string;
 };
@@ -146,7 +162,7 @@ export type StrategistReport = {
 
 // ── Subject → firm / kind / title ─────────────────────────────────
 
-const PREFIX_RE = /^(strategy|strategist\s+report|technicals?|fx|currency|currencies|outlooks?|year[\s-]ahead(?:\s+outlook)?)\s*[:\-–—]\s*(.+)$/i;
+const PREFIX_RE = /^(thematic(?:\s+(?:outlooks?|reports?))?|strategy|strategist\s+report|technicals?|fx|currency|currencies|outlooks?|year[\s-]ahead(?:\s+outlook)?)\s*[:\-–—]\s*(.+)$/i;
 
 export type ParsedSubject = { kind: ReportKind; firm: ReportFirm; firmName?: string; title: string; date?: string };
 
@@ -155,11 +171,19 @@ export function parseReportSubject(subject: string): ParsedSubject | null {
   const m = subject.trim().match(PREFIX_RE);
   if (!m) return null;
   const head = m[1].toLowerCase();
-  const kind: ReportKind = head.startsWith("tech") ? "technical" : head.startsWith("fx") || head.startsWith("curr") ? "fx" : head.startsWith("outlook") || head.startsWith("year") ? "outlook" : "strategy";
+  const kind: ReportKind = head.startsWith("them") ? "thematic" : head.startsWith("tech") ? "technical" : head.startsWith("fx") || head.startsWith("curr") ? "fx" : head.startsWith("outlook") || head.startsWith("year") ? "outlook" : "strategy";
   let rest = m[2].trim();
   const date = rest.match(/(\d{4}-\d{2}-\d{2})/)?.[1];
   let firm: ReportFirm = "Other";
   let firmName: string | undefined;
+  // A thematic report: everything after the prefix IS the report's name (the title of its block). The firm is
+  // read from how the name starts, and stays in the title ("RBC Imagine - Physical AI").
+  if (kind === "thematic") {
+    const name = rest.replace(/^[\s:\-–—|,]+/, "").replace(/\.(pdf|png|jpe?g|gif|webp)$/i, "").trim();
+    if (!name) return null;
+    const f: ReportFirm = /^rbc(?![a-z0-9])/i.test(name) ? "RBC" : /^(?:jpm(?:organ)?|j\.?\s?p\.?\s?morgan)(?![a-z0-9])/i.test(name) ? "JPM" : /^fundstrat(?![a-z0-9])/i.test(name) ? "Fundstrat" : "Other";
+    return { kind, firm: f, title: name.slice(0, 200), ...(date ? { date } : {}) };
+  }
   const take = (re: RegExp) => {
     const hit = rest.match(re);
     if (!hit) return false;
@@ -215,6 +239,38 @@ number = moved down, 0 when the row shows no change). An empty array for every o
 
 "full" is the complete summary: someone who reads only it should not need the document. Cover every section that
 carries a view, a forecast or a recommendation. "levels" and "fx" are empty arrays when the document has none.`;
+
+/** Added to the instructions for a thematic report only: the stocks it names, by theme. */
+const THEMATIC_ADDENDUM = `This document is a THEMATIC report. Add one more field to the JSON object:
+  "stocks": [{ "ticker": "CRWD", "name": "CrowdStrike", "stance": "positive | neutral | negative", "theme": "the theme or section it is named under, in a few words", "why": "one sentence, close to the report's wording: why it is named" }]
+
+"stocks" lists every LISTED company the report names in connection with a theme, at most 60, each once (its
+main mention). "ticker" is the ticker as the report prints it; for a company listed in Toronto add ".TO"
+(e.g. "SHOP.TO"). Leave out private companies and any company the report gives no ticker for.
+"stance" is how THIS REPORT speaks of the company, never your own view:
+  positive = named as a beneficiary, a favoured or best-positioned name, a top idea, or rated Outperform / Buy in the text;
+  negative = named as at risk, a likely loser, or rated Underperform / Sell;
+  neutral  = mentioned as an example, a participant or a comparison with no stated preference.
+When in doubt use neutral. Ignore the disclosure pages and any list of covered companies printed there.
+"full" should have one section per theme.`;
+
+const STOCK_STANCES = ["positive", "neutral", "negative"] as const;
+/** The stocks as read: a ticker-shaped symbol, a known stance, each ticker once (the first mention kept). */
+export function shapeStocks(raw: unknown): ReportStock[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ReportStock[] = [];
+  for (const x of raw) {
+    const o = (x ?? {}) as Record<string, unknown>;
+    const ticker = str(o.ticker, 16).toUpperCase().replace(/\s+/g, "");
+    const stance = str(o.stance, 12).toLowerCase() as ReportStock["stance"];
+    if (!/^[A-Z][A-Z0-9]{0,5}(?:[.\-][A-Z]{1,3})?$/.test(ticker) || !STOCK_STANCES.includes(stance) || seen.has(ticker)) continue;
+    seen.add(ticker);
+    out.push({ ticker, name: str(o.name, 80) || ticker, stance, theme: str(o.theme, 120), why: str(o.why, 320) });
+    if (out.length >= 60) break;
+  }
+  return out;
+}
 
 const str = (v: unknown, max = 400) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const strs = (v: unknown, n: number, max = 400) => (Array.isArray(v) ? v.map((x) => str(x, max)).filter(Boolean).slice(0, n) : []);
@@ -299,6 +355,7 @@ function shape(raw: Record<string, unknown>): Extracted {
         .slice(0, MAX_CHARTS)
     : [];
   const ranks = shapeRanks(raw.ranks);
+  const stocks = shapeStocks(raw.stocks);
   const reportDate = str(raw.reportDate, 10);
   return {
     author: str(raw.author, 120),
@@ -310,7 +367,7 @@ function shape(raw: Record<string, unknown>): Extracted {
       ...(str(raw.viewBasis, 260) ? { viewBasis: str(raw.viewBasis, 260) } : {}),
       ...(str(raw.headline, 220) ? { headline: str(raw.headline, 220) } : {}),
       ...(str(raw.changeVsPrior, 500) ? { changeVsPrior: str(raw.changeVsPrior, 500) } : {}),
-      stance: str(raw.stance, 120) || "No overall stance stated", bullets: strs(raw.bullets, 6, 300), full, levels, fx, topics: strs(raw.topics, 6, 40), ...(ranks.length ? { ranks, ...(str(raw.ranksTitle, 80) ? { ranksTitle: str(raw.ranksTitle, 80) } : {}) } : {}), ...(charts.length ? { charts } : {}), model: SONNET_MODEL, at: new Date().toISOString() },
+      stance: str(raw.stance, 120) || "No overall stance stated", bullets: strs(raw.bullets, 6, 300), full, levels, fx, topics: strs(raw.topics, 6, 40), ...(ranks.length ? { ranks, ...(str(raw.ranksTitle, 80) ? { ranksTitle: str(raw.ranksTitle, 80) } : {}) } : {}), ...(charts.length ? { charts } : {}), ...(stocks.length ? { stocks } : {}), model: SONNET_MODEL, at: new Date().toISOString() },
   };
 }
 
@@ -337,8 +394,8 @@ const TOKENS_PER_PAGE = 3_500;
  * the watcher is switched off or the month's stop line would be crossed; the
  * report is then stored without a summary (it never falls back to the main key).
  */
-async function ask(content: Anthropic.ContentBlockParam[], promptTokens: number, note: string): Promise<Extracted> {
-  const r = await agentCall("report-reader", { thinking: THINKING_OFF, max_tokens: 8000, messages: [{ role: "user", content }], promptTokensEstimate: promptTokens, note });
+async function askModel(content: Anthropic.ContentBlockParam[], promptTokens: number, note: string, maxTokens = 8000): Promise<Extracted> {
+  const r = await agentCall("report-reader", { thinking: THINKING_OFF, max_tokens: maxTokens, messages: [{ role: "user", content }], promptTokensEstimate: promptTokens, note });
   const res = parseAgentJson<Record<string, unknown>>(r);
   if (!res.ok) throw new Error(`unreadable summary: ${res.error}`);
   return shape(res.value);
@@ -350,8 +407,12 @@ async function ask(content: Anthropic.ContentBlockParam[], promptTokens: number,
  * plus the text of the rest (`tailText`). If that request fails and there is
  * a text layer, the report is read from its text as before (no charts).
  */
-async function extract(text: string, doc?: Doc, prior?: PriorForPrompt | null): Promise<{ ex: Extracted; readAs: ReadAs }> {
-  const instructions = prior ? `${SCHEMA}\n\n${priorBlock(prior)}` : SCHEMA;
+async function extract(text: string, doc?: Doc, prior?: PriorForPrompt | null, kind?: ReportKind): Promise<{ ex: Extracted; readAs: ReadAs }> {
+  const thematic = kind === "thematic";
+  const base = thematic ? `${SCHEMA}\n\n${THEMATIC_ADDENDUM}` : SCHEMA;
+  const instructions = prior ? `${base}\n\n${priorBlock(prior)}` : base;
+  // A thematic report also returns its list of stocks, so its answer is longer.
+  const ask = (content: Anthropic.ContentBlockParam[], promptTokens: number, note: string) => askModel(content, promptTokens, note, thematic ? 12_000 : 8000);
   const pdf = doc?.pdf;
   // A screenshot or photo of the report: read as a picture.
   const m = doc?.image ? REPORT_IMAGE_RE.exec(doc.image) : null;
@@ -424,6 +485,8 @@ async function priorFor(parsed: ParsedSubject, subject: string, text: string, no
   try {
     const all = await listStrategistReports();
     const newest = (list: StrategistReport[]) => list.sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0];
+    // A thematic report stands on its own: there is no "previous report" to compare it with.
+    if (parsed.kind === "thematic") return null;
     // An outlook is compared with the same firm's previous OUTLOOK, never with a weekly note (and the reverse).
     if (parsed.kind === "outlook") {
       const sameFirm = (r: StrategistReport) => r.firm === parsed.firm && (parsed.firm !== "Other" || (Boolean(parsed.firmName) && r.firmName === parsed.firmName));
@@ -432,7 +495,7 @@ async function priorFor(parsed: ParsedSubject, subject: string, text: string, no
     }
     const source = sourceForFiling(parsed.firm, parsed.kind, `${parsed.title} ${subject}`, text.slice(0, 4000));
     const hit = source
-      ? newest(all.filter((r) => r.id !== notId && r.kind !== "outlook" && r.source !== "note" && r.summary && sourceOf(r)?.id === source.id))
+      ? newest(all.filter((r) => r.id !== notId && !isShelfKind(r.kind) && r.source !== "note" && r.summary && sourceOf(r)?.id === source.id))
       : undefined;
     return hit?.summary ? { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary } : null;
   } catch (e) {
@@ -452,11 +515,12 @@ async function addSummary(key: string, onFile: StrategistReport, text: string, d
   const redis = await getRedis();
   const prior = await priorFor(parsed, subject, text, onFile.id);
   try {
-    const got = await extract(text, doc, prior);
+    const got = await extract(text, doc, prior, onFile.kind);
     const ex = got.ex;
+    if (onFile.kind !== "thematic") delete ex.summary.stocks;
     if (prior && ex.summary.changeVsPrior) ex.summary.priorId = prior.id;
     let pdfRef = onFile.pdfRef;
-    if (pdf && (ex.summary.charts?.length || onFile.kind === "outlook") && blobConfigured() && !pdfRef) {
+    if (pdf && (ex.summary.charts?.length || isShelfKind(onFile.kind)) && blobConfigured() && !pdfRef) {
       try {
         pdfRef = `${folderFor(onFile.kind)}${onFile.id}.pdf`;
         await putDataUrl(pdfRef, pdf.dataUrl);
@@ -471,7 +535,7 @@ async function addSummary(key: string, onFile: StrategistReport, text: string, d
     const report: StrategistReport = {
       ...rest,
       ...(ex.author && !onFile.author ? { author: ex.author } : {}),
-      title: ex.title || onFile.title,
+      title: onFile.kind === "thematic" ? onFile.title : ex.title || onFile.title,
       ...(pdfRef ? { pdfRef } : {}),
       ...(got.readAs.mode === "pages" ? { readPages: got.readAs.readPages } : {}),
       summary: ex.summary,
@@ -566,8 +630,9 @@ export async function fileStrategistReport(input: {
   let readPages: number | undefined;
   let summaryError: string | undefined;
   try {
-    const got = await extract(text, docOf(input), prior);
+    const got = await extract(text, docOf(input), prior, parsed.kind);
     ex = got.ex;
+    if (parsed.kind !== "thematic") delete ex.summary.stocks;
     if (got.readAs.mode === "pages") readPages = got.readAs.readPages;
     if (ex && prior && ex.summary.changeVsPrior) ex.summary.priorId = prior.id;
   } catch (e) {
@@ -584,7 +649,7 @@ export async function fileStrategistReport(input: {
       const onFile = JSON.parse(existing) as StrategistReport;
       // The same record, filed earlier without a summary, and this pass read it: add the summary to it.
       if (needsSummary(onFile) && ex) {
-        const report: StrategistReport = { ...onFile, summaryError: undefined, title: ex.title || onFile.title, ...(ex.author && !onFile.author ? { author: ex.author } : {}), ...(readPages ? { readPages } : {}), summary: { ...ex.summary, charts: undefined } };
+        const report: StrategistReport = { ...onFile, summaryError: undefined, title: onFile.kind === "thematic" ? onFile.title : ex.title || onFile.title, ...(ex.author && !onFile.author ? { author: ex.author } : {}), ...(readPages ? { readPages } : {}), summary: { ...ex.summary, charts: undefined } };
         await redis.set(key, JSON.stringify(report), { KEEPTTL: true });
         return { ok: true, report, duplicate: true, repaired: true };
       }
@@ -597,7 +662,7 @@ export async function fileStrategistReport(input: {
   const stored = text ? await saveText(id, text, parsed.kind) : {};
   // The original PDF is kept when a chart points into it, and ALWAYS for a year-ahead outlook (never fails the filing).
   let pdfRef: string | undefined;
-  if (input.pdfDataUrl && (ex?.summary.charts?.length || parsed.kind === "outlook") && blobConfigured()) {
+  if (input.pdfDataUrl && (ex?.summary.charts?.length || isShelfKind(parsed.kind)) && blobConfigured()) {
     try {
       pdfRef = `${folderFor(parsed.kind)}${id}.pdf`;
       await putDataUrl(pdfRef, input.pdfDataUrl);
@@ -614,7 +679,8 @@ export async function fileStrategistReport(input: {
     ...(parsed.firmName || (parsed.firm === "Other" && ex?.firm) ? { firmName: parsed.firmName ?? ex?.firm } : {}),
     kind: parsed.kind,
     ...(ex?.author ? { author: ex.author } : {}),
-    title: ex?.title || parsed.title,
+    // A thematic report keeps the name the team gave it; the report's own printed title is used otherwise.
+    title: parsed.kind === "thematic" ? parsed.title : ex?.title || parsed.title,
     subject: input.subject.slice(0, 300),
     source: input.source,
     chars: text.length,

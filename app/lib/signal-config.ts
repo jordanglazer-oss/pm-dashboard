@@ -153,7 +153,8 @@ export const SIGNAL_CONFIG = {
   },
 
   /** Ideas: a name off every source list for this many days leaves the active view (unless pinned). */
-  ideas: { dropAfterDays: 90 },
+  /** `thematicDays`: a thematic outlook's positive mention counts on Ideas for this long after the report's date (a starting value). */
+  ideas: { dropAfterDays: 90, thematicDays: 365 },
 } as const;
 
 export type SignalConfig = typeof SIGNAL_CONFIG;

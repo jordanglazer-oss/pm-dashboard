@@ -11,6 +11,7 @@
 
 import type { RankedRow } from "./research-ranked";
 import type { RankedHistory } from "./ranked-source-history";
+import { THEMATIC_SOURCE, type ThematicMention } from "./thematic-ideas";
 
 export type IdeaStockLike = { ticker: string; name?: string; bucket?: string; sector?: string; watch?: { addedOn?: string } | null; suggestedSince?: string };
 export type Idea = {
@@ -20,8 +21,10 @@ export type Idea = {
   sector: string;
   /** Where it came from: list short names, plus "Watchlist" (added by hand) / "Suggested". */
   sources: string[];
-  /** Bullish research lists it is on now. */
+  /** Bullish research lists it is on now, plus one for each thematic outlook that is positive on it. */
   listCount: number;
+  /** The thematic outlooks that are positive on it (each counts in `listCount`). */
+  thematic?: ThematicMention["reports"];
   /** Bearish lists it is on (a flag, never counted). */
   bearish: string[];
   onWatchlist: boolean;
@@ -56,7 +59,7 @@ export function checkAddName(input: string, book: { ticker: string; bucket?: str
 
 export type IdeaMover = { ticker: string; wChg?: number; smax?: number | null; sector?: string | null };
 
-export function buildIdeas(opts: { ranked: RankedRow[]; watchlist: IdeaStockLike[]; suggested: IdeaStockLike[]; history: RankedHistory | null; pinned: string[]; today: string; dropAfterDays: number; movers?: IdeaMover[]; held?: string[] }): Idea[] {
+export function buildIdeas(opts: { ranked: RankedRow[]; watchlist: IdeaStockLike[]; suggested: IdeaStockLike[]; history: RankedHistory | null; pinned: string[]; today: string; dropAfterDays: number; movers?: IdeaMover[]; held?: string[]; thematic?: ThematicMention[] }): Idea[] {
   const { ranked, watchlist, suggested, history, today, dropAfterDays } = opts;
   const pinned = new Set(opts.pinned.map(root));
   const out = new Map<string, Idea>();
@@ -76,6 +79,15 @@ export function buildIdeas(opts: { ranked: RankedRow[]; watchlist: IdeaStockLike
     for (const l of r.lists) if (!i.sources.includes(l.short)) i.sources.push(l.short);
     i.bearish = r.bearish.map((b) => b.short);
   }
+  // Thematic outlooks: a stock a report is positive on counts like a list mention, one per report.
+  const heldRoots = new Set((opts.held ?? []).map(root));
+  for (const m of opts.thematic ?? []) {
+    if (!m?.ticker || !m.reports.length || heldRoots.has(root(m.ticker))) continue;
+    const i = get(m.ticker, m.name, "");
+    i.listCount += m.reports.length;
+    i.thematic = m.reports;
+    if (!i.sources.includes(THEMATIC_SOURCE)) i.sources.push(THEMATIC_SOURCE);
+  }
   for (const s of suggested) {
     const i = get(s.ticker, s.name ?? "", s.sector ?? "");
     if (!i.sources.includes("Suggested")) i.sources.push("Suggested");
@@ -91,7 +103,6 @@ export function buildIdeas(opts: { ranked: RankedRow[]; watchlist: IdeaStockLike
     if (added && (!i.lastSeen || added > i.lastSeen)) i.lastSeen = added;
   }
   // SIA movers: names gaining relative strength in the latest SIA export. A source of its own, seen today.
-  const heldRoots = new Set((opts.held ?? []).map(root));
   for (const m of opts.movers ?? []) {
     if (!m?.ticker || heldRoots.has(root(m.ticker))) continue;
     const i = get(m.ticker, "", m.sector ?? "");

@@ -58,7 +58,10 @@ export function StrategyReportUpload({ onFiled }: { onFiled?: () => void }) {
     try {
       const where = await stage(file);
       // The title comes from the document itself; the file name helps place the series.
-      const d = await send({ kind: "strategy", subject: `${kind}: ${firm} – ${file.name.replace(/\.pdf$/i, "").replace(/[_]+/g, " ")}`, filename: file.name, ...where });
+      const plain = file.name.replace(/\.pdf$/i, "").replace(/[_]+/g, " ");
+      // A thematic outlook's block is titled by the file's own name (after "Thematic Outlook - "), whatever firm is picked.
+      const subject = kind === "Thematic Outlook" ? `Thematic Outlook: ${plain.replace(/^thematic(?:\s+outlooks?)?\s*[-–—:]\s*/i, "")}` : `${kind}: ${firm} – ${plain}`;
+      const d = await send({ kind: "strategy", subject, filename: file.name, ...where });
       setMsg({ ok: d.ok === true, text: String(d.message ?? d.error ?? "Done.") });
       if (d.ok === true) onFiled?.();
     } catch (e) {
@@ -77,6 +80,7 @@ export function StrategyReportUpload({ onFiled }: { onFiled?: () => void }) {
           <option value="Technical">Technical</option>
           <option value="FX">Currency</option>
           <option value="Outlook">Year-ahead outlook</option>
+          <option value="Thematic Outlook">Thematic outlook</option>
         </select>
         <select aria-label="Firm" className={SEL} value={firm} onChange={(e) => setFirm(e.target.value)}>
           <option value="RBC">RBC</option>

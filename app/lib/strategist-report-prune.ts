@@ -19,7 +19,7 @@
 import { list, del } from "@vercel/blob";
 import { blobConfigured } from "./blob-store";
 import { getRedis } from "./redis";
-import { OUTLOOK_FOLDER, OUTLOOK_RETENTION_DAYS, REPORT_KEY_PREFIX, RETENTION_DAYS } from "./strategist-reports";
+import { OUTLOOK_FOLDER, OUTLOOK_RETENTION_DAYS, REPORT_KEY_PREFIX, RETENTION_DAYS, THEMATIC_FOLDER, THEMATIC_RETENTION_DAYS, isShelfKind } from "./strategist-reports";
 import { createLogger } from "./logger";
 
 const log = createLogger("Strategist-report-prune");
@@ -41,10 +41,16 @@ export function outlookFileIsStale(pathname: string, uploadedAtMs: number, nowMs
   return Number.isFinite(uploadedAtMs) && nowMs - uploadedAtMs > days * DAY;
 }
 
+/** PURE: a thematic outlook's file (its own folder) goes only after THEMATIC_RETENTION_DAYS. */
+export function thematicFileIsStale(pathname: string, uploadedAtMs: number, nowMs: number, days = THEMATIC_RETENTION_DAYS): boolean {
+  if (!pathname.startsWith(THEMATIC_FOLDER)) return false;
+  return Number.isFinite(uploadedAtMs) && nowMs - uploadedAtMs > days * DAY;
+}
+
 /** PURE: seconds an emailed report's record should still live, from when it was received. Null = leave it alone. */
 export function remainingSeconds(report: { source?: string; receivedAt?: string; kind?: string }, nowMs: number, days = RETENTION_DAYS): number | null {
-  // A daily note and a year-ahead outlook are on their own, longer schedules: never shortened here.
-  if (report.source === "note" || report.kind === "outlook") return null;
+  // A daily note, a year-ahead outlook and a thematic outlook are on their own, longer schedules: never shortened here.
+  if (report.source === "note" || isShelfKind(report.kind)) return null;
   const at = Date.parse(report.receivedAt ?? "");
   if (!Number.isFinite(at)) return null;
   return Math.max(60, Math.ceil((at + (days + 1) * DAY - nowMs) / 1000));
@@ -71,22 +77,24 @@ export async function pruneStrategistReports(now = Date.now()): Promise<{ filesD
         }
         cursor = res.hasMore ? res.cursor : undefined;
       } while (cursor);
-      // Year-ahead outlooks: their own folder, their own (longer) window.
-      let next: string | undefined;
-      do {
-        const res = await list({ prefix: OUTLOOK_FOLDER, cursor: next, token });
-        for (const b of res.blobs) {
-          const at = b.uploadedAt instanceof Date ? b.uploadedAt.getTime() : Date.parse(String(b.uploadedAt));
-          if (!outlookFileIsStale(b.pathname, at, now)) continue;
-          try {
-            await del(b.url, { token });
-            filesDeleted++;
-          } catch {
-            /* best-effort */
+      // Year-ahead outlooks and thematic outlooks: their own folders, their own (longer) windows.
+      for (const shelf of [{ prefix: OUTLOOK_FOLDER, stale: outlookFileIsStale }, { prefix: THEMATIC_FOLDER, stale: thematicFileIsStale }]) {
+        let next: string | undefined;
+        do {
+          const res = await list({ prefix: shelf.prefix, cursor: next, token });
+          for (const b of res.blobs) {
+            const at = b.uploadedAt instanceof Date ? b.uploadedAt.getTime() : Date.parse(String(b.uploadedAt));
+            if (!shelf.stale(b.pathname, at, now)) continue;
+            try {
+              await del(b.url, { token });
+              filesDeleted++;
+            } catch {
+              /* best-effort */
+            }
           }
-        }
-        next = res.hasMore ? res.cursor : undefined;
-      } while (next);
+          next = res.hasMore ? res.cursor : undefined;
+        } while (next);
+      }
     }
   } catch (e) {
     log.warn("file prune failed:", e);

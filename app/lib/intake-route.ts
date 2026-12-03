@@ -53,6 +53,7 @@ const RESEARCH_LABEL: Record<string, string> = {
   "seeking-alpha-picks": "Seeking Alpha: Alpha Picks",
 };
 
+const THEMATIC_LABEL = "Thematic outlooks (its own block, kept two years, with the full PDF)";
 const OUTLOOK_LABEL = "Year-ahead outlooks (kept a year, with the full PDF)";
 /** A year next to "outlook" (either order, a few words apart), or "year ahead". */
 const OUTLOOK_NAME_RE = /\b20\d\d\b[^.]{0,40}\boutlook\b|\boutlook\b[^.]{0,25}\b20\d\d\b|\byear[\s-]ahead\b/i;
@@ -82,7 +83,10 @@ export function routeForFile(filename: string): IntakeRoute | null {
   // Checked first, so "Technical - JPM" is never read as a J.P. Morgan report on a stock called TECHNICAL.
   if (classifySubject(name) === "strategy-report") {
     // "Outlook - RBC - 2027 …": a year-ahead outlook goes to its own shelf, whatever series it names.
-    if (parseReportSubject(name)?.kind === "outlook") return { subject: name, label: OUTLOOK_LABEL };
+    const shelf = parseReportSubject(name)?.kind;
+    // "Thematic Outlook - REPORT NAME": its own block, titled by the report name.
+    if (shelf === "thematic") return { subject: name, label: THEMATIC_LABEL };
+    if (shelf === "outlook") return { subject: name, label: OUTLOOK_LABEL };
     return seriesIn(name, name) ?? { subject: name, label: KIND_LABEL["strategy-report"] };
   }
 

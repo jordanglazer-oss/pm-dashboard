@@ -43,7 +43,7 @@ import { Explain } from "@/app/components/Explain";
 import { useGet } from "@/app/components/redesign/data";
 import { Bullets, Card, Empty, fmtAsOf, Loading, More, Page, Table, Tag, TD } from "@/app/components/redesign/ui";
 
-const KIND_LABEL: Record<ReportKind, string> = { strategy: "Strategy", technical: "Technical", fx: "Currency", outlook: "Year-ahead outlook" };
+const KIND_LABEL: Record<ReportKind, string> = { strategy: "Strategy", technical: "Technical", fx: "Currency", outlook: "Year-ahead outlook", thematic: "Thematic outlook" };
 type Filter = "all" | ReportKind;
 const STANCES: Stance[] = ["Positive", "Neutral", "Negative"];
 
@@ -224,6 +224,82 @@ function FullSummary({ r }: { r: StrategistReport }) {
   );
 }
 
+/**
+ * One thematic outlook: a block of its own, titled by the name the team gave
+ * the file. Headline, the main points and the stocks the report favours are on
+ * the block; the full summary, every stock it names and the PDF are one click
+ * away. The report's view, never ours.
+ */
+function ThematicBlock({ r }: { r: StrategistReport }) {
+  const [open, setOpen] = useState(false);
+  const s = r.summary;
+  const stocks = s?.stocks ?? [];
+  const favoured = stocks.filter((x) => x.stance === "positive");
+  const pdf = r.pdfRef ? `/api/strategist-reports/file?id=${encodeURIComponent(r.id)}` : null;
+  const sub = [firmLabel(r), r.author, fmtAsOf(r.date), r.pages ? `${r.pages} pages` : null].filter(Boolean).join(" · ");
+  return (
+    <section className="flex flex-col gap-3 rounded-card border border-line-soft bg-surface px-5 py-4 shadow-[var(--shadow-card)]">
+      <div>
+        <h3 className="text-[18px] font-bold leading-tight tracking-tight text-ink">{r.title}</h3>
+        <div className="text-[13px] text-ink-3">{sub}</div>
+      </div>
+      {s ? (
+        <>
+          {s.headline && <p className="text-[15px] font-semibold leading-snug text-ink">{s.headline}</p>}
+          <Bullets items={s.bullets.slice(0, 5)} />
+          <div>
+            <div className="mb-1 text-[12.5px] font-semibold uppercase tracking-[0.12em] text-accent">Stocks the report favours{favoured.length ? ` · ${favoured.length}` : ""}</div>
+            {favoured.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {favoured.map((x) => (
+                  <span key={x.ticker} title={`${x.name}${x.theme ? ` · ${x.theme}` : ""}${x.why ? `: ${x.why}` : ""}`} className="rounded-full border border-pos-border bg-pos-soft px-2 py-0.5 text-[12.5px] font-semibold tabular-nums text-pos">{x.ticker}</span>
+                ))}
+              </div>
+            ) : (
+              <span className="text-[13.5px] text-ink-3">None named.</span>
+            )}
+          </div>
+        </>
+      ) : (
+        <Empty>{r.summaryError ? `Filed without a summary: ${r.summaryError}` : "No summary yet."}</Empty>
+      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {s && <button type="button" onClick={() => setOpen(true)} className={LINK}>Show the detail</button>}
+        {pdf && <a href={pdf} target="_blank" rel="noreferrer" className={LINK}>Open the full PDF</a>}
+      </div>
+      {open && (
+        <DetailWindow title={r.title} sub={sub} onClose={() => setOpen(false)}>
+          {stocks.length > 0 && (
+            <div>
+              <div className="mb-1 text-[14px] font-bold text-ink">Stocks named in the report · {stocks.length}</div>
+              <table className="w-full table-fixed border-collapse text-left text-[13.5px]">
+                <colgroup><col style={{ width: 84 }} /><col style={{ width: "18%" }} /><col style={{ width: 92 }} /><col style={{ width: "22%" }} /><col /></colgroup>
+                <thead>
+                  <tr className="text-[12.5px] text-ink-3">
+                    {["Ticker", "Company", "Report says", "Theme", "Why it is named"].map((h) => <th key={h} className="border-b border-line py-1.5 pr-3 font-semibold">{h}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {stocks.map((x) => (
+                    <tr key={x.ticker} className="align-top">
+                      <td className="border-b border-line-soft py-1.5 pr-3 font-semibold tabular-nums text-ink">{x.ticker}</td>
+                      <td className="border-b border-line-soft py-1.5 pr-3 text-ink">{x.name}</td>
+                      <td className="border-b border-line-soft py-1.5 pr-3" data-sort={x.stance === "positive" ? 3 : x.stance === "neutral" ? 2 : 1}><Tag kind={x.stance === "positive" ? "green" : x.stance === "negative" ? "red" : "neutral"}>{x.stance === "positive" ? "Positive" : x.stance === "negative" ? "Negative" : "Mentioned"}</Tag></td>
+                      <td className="border-b border-line-soft py-1.5 pr-3 text-ink-2">{x.theme}</td>
+                      <td className="border-b border-line-soft py-1.5 text-ink-2">{x.why}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <FullSummary r={r} />
+        </DetailWindow>
+      )}
+    </section>
+  );
+}
+
 /** A dated list of reports; one opens at a time. */
 function ReportList({ reports, overrides, showFirm }: { reports: StrategistReport[]; overrides: StanceOverrides; showFirm?: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -385,6 +461,9 @@ export default function StrategistsPage() {
   // Year-ahead outlooks are their own shelf (kept a year, with the whole PDF); the list above never includes one.
   const outlookReports = useGet<StrategistReport[]>("/api/strategist-reports?kind=outlook", (raw) => (raw as { reports?: StrategistReport[] })?.reports ?? null);
   const outlooks = outlookReports.data ?? [];
+  // Thematic outlooks: one block per report (kept two years, with the whole PDF), newest first.
+  const thematicReports = useGet<StrategistReport[]>("/api/strategist-reports?kind=thematic", (raw) => (raw as { reports?: StrategistReport[] })?.reports ?? null);
+  const thematic = thematicReports.data ?? [];
   const fs = useGet<FundstratView>("/api/fundstrat-view", (raw) => (raw as { result?: FundstratView | null })?.result ?? null);
   const stored = useGet<StanceOverrides>("/api/strategist-stance");
   const [saved, setSaved] = useState<StanceOverrides | null>(null);
@@ -450,6 +529,22 @@ export default function StrategistsPage() {
             <Empty>{outlookReports.loading ? "Loading…" : "None on file yet. Drop the PDF on the Inbox, or email it with a subject that starts \"Outlook: RBC –\" (or JPM, or Other – the firm)."}</Empty>
           )}
         </Card>
+      </div>
+
+      {/* Thematic outlooks: each report is its own block, titled by the name its file was given. */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 px-1">
+          <h2 className="text-[20px] font-bold tracking-tight text-ink">Thematic outlooks</h2>
+          <span className="text-[13px] text-ink-3">{thematic.length} on file · kept two years, with the full PDF</span>
+        </div>
+        {thematic.length ? (
+          <div className="grid items-start gap-4 lg:grid-cols-2">{thematic.map((r) => <ThematicBlock key={r.id} r={r} />)}</div>
+        ) : (
+          <Card><Empty>{thematicReports.loading ? "Loading…" : "None on file yet. Name the PDF \"Thematic Outlook - REPORT NAME\" and drop it on the Inbox."}</Empty></Card>
+        )}
+        <Explain prefKey="explain.strategists.thematic" label="How thematic outlooks work">
+          <p>Name the file &ldquo;Thematic Outlook - REPORT NAME&rdquo;: the report name becomes the title of its block. Each report is read once when it is filed. The stocks it speaks of positively (a beneficiary, a favoured name, rated Outperform in the text) show on Ideas with the tag &ldquo;Thematic&rdquo; and count like one list mention per report for a year from the report&apos;s date. A stock we already hold is not added. This is the report&apos;s view, never ours, and it never feeds a score or a weight.</p>
+        </Explain>
       </div>
 
       {/* Currency: every FX view or forecast stated in ANY report on file surfaces here on its own. */}

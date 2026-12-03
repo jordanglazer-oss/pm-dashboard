@@ -443,7 +443,7 @@ export function stripEmailFooter(text: string): { text: string; stripped: boolea
 export async function handleStrategyReport(subject: string, bodyText: string, dataUrl?: string): Promise<DispatchResult> {
   const kind: InboxKind = "strategy-report";
   const parsed = parseReportSubject(subject.trim().replace(/^(?:\s*(?:fw|fwd|re|tr|wg|aw|rv)\s*:\s*)+/i, ""));
-  if (!parsed) return { ok: false, kind, status: 400, message: "Subject is not a Strategy: / Technical: / FX: / Outlook: report" };
+  if (!parsed) return { ok: false, kind, status: 400, message: "Subject is not a Strategy: / Technical: / FX: / Outlook: / Thematic Outlook: report" };
 
   let text = "";
   let source: "pdf" | "body" | "image" = "body";

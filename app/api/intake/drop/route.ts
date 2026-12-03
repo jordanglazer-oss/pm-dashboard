@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createLogger } from "@/app/lib/logger";
 import { deleteBlob, getDataUrl } from "@/app/lib/blob-store";
 import { extractPdfText } from "@/app/lib/pdf-text";
-import { DESTINATIONS, routeForFile, routeFromText, type IntakeRoute } from "@/app/lib/intake-route";
+import { DESTINATIONS, cleanName, routeForFile, routeFromText, type IntakeRoute } from "@/app/lib/intake-route";
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_TOKEN } from "@/app/lib/internal-call";
 import { POST as ingest } from "@/app/api/inbox/ingest/route";
 
@@ -58,6 +58,8 @@ export async function POST(req: NextRequest) {
       const ticker = typeof body.ticker === "string" ? body.ticker.trim().toUpperCase() : "";
       if (d.needs === "ticker" && !/^[A-Z0-9][A-Z0-9.\-]{0,13}$/.test(ticker)) return NextResponse.json({ ok: false, error: "Type the ticker or fund code this report is about." }, { status: 400 });
       route = { subject: d.subject.replace("{T}", ticker), label: d.needs === "ticker" ? `${d.label} (${ticker})` : d.label };
+      // A thematic outlook's block is titled by the file's name, so the name goes into the subject.
+      if (d.id === "thematic") route.subject = `Thematic Outlook: ${cleanName(filename).replace(/^thematic(?:\s+outlooks?)?\s*[-–—:]\s*/i, "") || "Untitled"}`;
     } else {
       route = routeForFile(filename);
     }

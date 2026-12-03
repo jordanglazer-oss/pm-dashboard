@@ -62,6 +62,7 @@ describe("the naming table shown on the drop box", () => {
     "Mark Newton daily note": /^Newton/,
     "RBC currency forecast": /^FX: RBC/,
     "Any other strategy report": /^Strategy - Other/,
+    "Thematic outlook": /^Thematic Outlook - RBC Imagine - Physical AI$/,
     "Year-ahead outlook, named by the firm": /^Outlook: RBC – /,
     "Any other year-ahead outlook": /^Outlook - Other/,
     "Any other technical report": /^Technical - JPM/,

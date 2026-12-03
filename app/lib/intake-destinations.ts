@@ -10,6 +10,7 @@ export const DESTINATIONS: { id: string; label: string; subject: string; needs?:
   { id: "outlook-rbc", label: "Year-ahead outlook · RBC", subject: "Outlook: RBC" },
   { id: "outlook-jpm", label: "Year-ahead outlook · J.P. Morgan", subject: "Outlook: JPM" },
   { id: "outlook-other", label: "Year-ahead outlook · another firm", subject: "Outlook: Other" },
+  { id: "thematic", label: "Thematic outlook (its own block; the file name is its title)", subject: "Thematic Outlook" },
   { id: "technical-rbc", label: "Technical report · RBC (Sluymer, PAG)", subject: "Technical: RBC" },
   { id: "technical-other", label: "Technical report · another firm", subject: "Technical: Other" },
   { id: "fx-rbc", label: "Currency report · RBC", subject: "FX: RBC" },
@@ -63,6 +64,13 @@ export const NAMING: { group: string; note?: string; rules: NamingRule[] }[] = [
       { goesTo: "RBC currency forecast", rule: "includes RBC and Currency", example: "RBC Currency Report Card.pdf", email: "FX: RBC", attach: REPORT },
       { goesTo: "Any other strategy report", rule: "starts with Strategy - then the firm (RBC, JPM or Other)", example: "Strategy - Other - BCA - 2027 Outlook.pdf", email: "Strategy: Other – Firm – Title", attach: REPORT },
       { goesTo: "Any other technical report", rule: "starts with Technical - then the firm", example: "Technical - JPM - Chart Book.pdf", email: "Technical: JPM – Title", attach: REPORT },
+    ],
+  },
+  {
+    group: "Thematic outlooks",
+    note: "one block per report, kept two years with the whole PDF; stocks it favours show on Ideas",
+    rules: [
+      { goesTo: "Thematic outlook", rule: "starts with Thematic Outlook - then the report name (the block's title)", example: "Thematic Outlook - RBC Imagine - Physical AI.pdf", email: "Thematic Outlook: RBC Imagine - Physical AI", attach: "The PDF" },
     ],
   },
   {
