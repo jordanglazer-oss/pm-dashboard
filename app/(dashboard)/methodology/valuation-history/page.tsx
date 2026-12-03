@@ -22,7 +22,7 @@ type Quarter = {
   operatingIncome: Ttm; da: Ttm; ebitda: number | null; ocf: Ttm; capex: Ttm; fcf: number | null; debt: Ttm; cash: Ttm;
 };
 type Month = { month: string; price: number; quarterEnd: string | null; marketCap: number | null; trailingPe: number | null; evEbitda: number | null; pFcf: number | null };
-type Stat = { median: number; average: number; months: number; dropped: number; first: string; last: string; high?: number };
+type Stat = { median: number; average: number; months: number; dropped: number; first: string; last: string; high?: number; short?: true };
 type Read = { stat?: Stat; pending?: string; current?: number };
 type Resp = {
   ticker: string; covered?: boolean; reason?: string; error?: string; secTicker?: string; company?: string; crossListed?: boolean; currency?: "USD" | "CAD"; financial?: boolean; filingsPage?: string;
@@ -130,7 +130,7 @@ export default function ValuationHistoryPage() {
                       <div className="text-[18px] font-semibold tabular-nums text-ink">{r.current != null ? x(r.current) : typeof raw === "number" ? x(raw) : "—"} <span className="text-[12px] font-normal text-ink-3">today</span></div>
                       {r.current == null && <div className="text-[12px] text-warn">{out ?? "no figure today: a reported number is missing"}</div>}
                       <div className="text-[12px] tabular-nums text-ink-2">5-year median {x(r.stat.median)} · average {x(r.stat.average)}</div>
-                      <div className={`text-[12px] ${r.stat.dropped > r.stat.months / 2 ? "text-warn" : "text-ink-3"}`}>{r.stat.months} months{r.stat.dropped ? `, ${r.stat.dropped} left out` : ""}{r.stat.dropped > r.stat.months / 2 ? ": losses and missing figures are not counted" : ""}</div>
+                      <div className={`text-[12px] ${r.stat.dropped > r.stat.months / 2 ? "text-warn" : "text-ink-3"}`}>{r.stat.months} months{r.stat.short ? ", short history" : ""}{r.stat.dropped ? `, ${r.stat.dropped} left out` : ""}{r.stat.dropped > r.stat.months / 2 ? ": losses and missing figures are not counted" : ""}</div>
                       {r.stat.high ? <div className="text-[12px] text-ink-3">{r.stat.high} very high months count in the median, not the average</div> : null}
                     </>
                   ) : <div className="text-[12px] text-warn">{r?.pending ?? "source pending"}</div>}

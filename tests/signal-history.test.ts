@@ -55,8 +55,13 @@ describe("5-year history — the summary", () => {
     expect(r.stat?.median).toBeLessThan(20.5);
     expect(r.stat?.average).toBeGreaterThan(30);
   });
-  it("fewer than 24 usable months is not a history, and says how many there are", () => {
-    expect(historyStat(walk(20, 0.1, 11), labels, { above: 0, below: 150 })).toEqual({ pending: "source pending: only 11 usable months of history (24 needed)" });
+  it("under 12 usable months is not a history; 12 to 23 is shown marked short", () => {
+    expect(historyStat(walk(20, 0.1, 11), labels, { above: 0, below: 150 })).toEqual({ pending: "source pending: only 11 usable months of history (12 needed)" });
+    // 12 to 23 usable months: shown, marked short.
+    const short = historyStat(walk(20, 0.1, 22), labels, { above: 0, below: 150 });
+    expect(short.stat?.months).toBe(22);
+    expect(short.stat?.short).toBe(true);
+    expect(vsOwnHistory(25, short)?.text).toMatch(/22-month median .*short history/);
     expect(historyStat([...flat(-5, 50), ...walk(20, 0.1, 10)], labels, { above: 0, below: 150 }).pending).toMatch(/only 10 usable months/);
     expect(historyStat([], labels, { above: 0, below: 150 }).pending).toMatch(/no monthly history/);
   });

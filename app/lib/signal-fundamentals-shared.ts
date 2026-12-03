@@ -48,7 +48,7 @@ export const HISTORY_LABEL: Record<HistoryMetric, string> = { trailingPe: "Trail
 
 /** A 5-year monthly history, summarised. `months` = months used; `dropped` = months left out (a loss, a near-zero denominator, or no value). */
 /** `months` = months in the median; `dropped` = months left out (a loss, zero or no figure); `high` = months above the upper limit, which count in the median but not in the average. */
-export type HistoryStat = { median: number; average: number; months: number; dropped: number; first: string; last: string; high?: number };
+export type HistoryStat = { median: number; average: number; months: number; dropped: number; first: string; last: string; high?: number; /** Fewer usable months than `minMonths`: shown, marked "short history" (the team's call, 2026-12-03). */ short?: true };
 /** One metric's history for one name: the summary and the formula that produced it, or why there is none. */
 /**
  * `basis: "filings"` = computed by the dashboard from SEC filings and month-end prices
@@ -431,13 +431,16 @@ export function historyStat(values: Series, labels: string[], limits: { above: n
     if (fin(v) && v > limits.above) used.push({ v, label: labels[i] ?? "" });
   }
   if (!seen) return { pending: "source pending: FactSet returned no monthly history" };
-  if (used.length < cfg.minMonths) return { pending: `source pending: only ${used.length} usable month${used.length === 1 ? "" : "s"} of history (${cfg.minMonths} needed)` };
+  // A short history is shown, marked, rather than withheld (the team's call, 2026-12-03: Celestica has filed
+  // US-style quarterly reports only since 2024). Under `shortMinMonths` it is still not a history.
+  const short = used.length < cfg.minMonths;
+  if (used.length < cfg.shortMinMonths) return { pending: `source pending: only ${used.length} usable month${used.length === 1 ? "" : "s"} of history (${cfg.shortMinMonths} needed)` };
   const xs = used.map((u) => u.v);
   const med = median(xs) as number;
   const inRange = xs.filter((v) => v < limits.below);
   const avg = inRange.length ? inRange.reduce((a, b) => a + b, 0) / inRange.length : med;
   const high = xs.length - inRange.length;
-  return { stat: { median: round(med, 1), average: round(avg, 1), months: used.length, dropped: seen - used.length, first: used[0].label, last: used[used.length - 1].label, ...(high ? { high } : {}) } };
+  return { stat: { median: round(med, 1), average: round(avg, 1), months: used.length, dropped: seen - used.length, first: used[0].label, last: used[used.length - 1].label, ...(high ? { high } : {}), ...(short ? { short: true as const } : {}) } };
 }
 
 export type HistoryInputs = {
@@ -524,5 +527,5 @@ export function vsOwnHistory(current: number | null | undefined, read: HistoryRe
   if (!fin(current) || !st || !(st.median > 0)) return null;
   const pct = (current / st.median - 1) * 100;
   const sign = pct >= 0 ? "+" : "−";
-  return { pct, text: `${sign}${Math.abs(pct).toFixed(1)}% (${current.toFixed(1)}x vs 5-year median ${st.median.toFixed(1)}x, average ${st.average.toFixed(1)}x, ${st.months} months${st.dropped ? `, ${st.dropped} left out` : ""}${st.high ? `, ${st.high} very high months in the median only` : ""})` };
+  return { pct, text: `${sign}${Math.abs(pct).toFixed(1)}% (${current.toFixed(1)}x vs ${st.short ? `${st.months}-month` : "5-year"} median ${st.median.toFixed(1)}x, average ${st.average.toFixed(1)}x, ${st.months} months${st.short ? ", short history" : ""}${st.dropped ? `, ${st.dropped} left out` : ""}${st.high ? `, ${st.high} very high months in the median only` : ""})` };
 }

@@ -75,6 +75,8 @@ export const SIGNAL_CONFIG = {
     factsetDatedAllowed: false,
     years: 5,
     minMonths: 24,
+    /** From this many usable months up to `minMonths` the comparison is shown marked "short history"; under it there is none. A starting value. */
+    shortMinMonths: 12,
     refreshDays: 7,
     minDistinct: 3,
     limits: {

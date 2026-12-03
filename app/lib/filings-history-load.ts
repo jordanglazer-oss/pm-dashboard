@@ -29,8 +29,9 @@ export const FILINGS = { refreshDays: 7, retryDays: 3, gapMs: 250, saveEvery: 10
  * 2 (2026-12-02): a Canadian ticker was matched to an unrelated US company by its bare letters
  * (L.TO → Loews, EFX.TO → Equifax, PPL.TO → PPL Corp, CNR.TO → Core Natural Resources).
  * 3 (2026-12-02): the median counts months above the upper limit; today's figure is kept when it is above it.
+ * 4 (2026-12-03): a history of 12 to 23 usable months is kept, marked short, instead of withheld.
  */
-export const FILINGS_VERSION = 3;
+export const FILINGS_VERSION = 4;
 const FORWARD_PENDING = "source pending: forward P/E history needs FactSet's dated history, which is not enabled on our account";
 
 /** Monthly closes (split-adjusted) and the split dates for one Yahoo symbol. Throws on a failed fetch. */
@@ -133,7 +134,7 @@ export async function buildFilingsHistory(ticker: string, financial: boolean, na
   const secTicker = currency === "CAD" ? ticker.trim().toUpperCase() : cik.crossListed ? bare : ticker;
   const px = await monthlyPrices(currency === "CAD" ? yahooClassShare(secTicker.replace(/-T$/, ".TO")) : secTicker.replace(/\./g, "-"));
   if (px.currency && px.currency !== currency) return no(`the price history for ${secTicker} is in ${px.currency}, the reported figures in ${currency}`);
-  if (px.prices.length < SIGNAL_CONFIG.history.minMonths) return no(`only ${px.prices.length} months of price history for ${secTicker}`);
+  if (px.prices.length < SIGNAL_CONFIG.history.shortMinMonths) return no(`only ${px.prices.length} months of price history for ${secTicker}`);
   const detail = buildFilingsDetail(gaap as Concepts, px.prices, px.splits, { financial, currency });
   return { covered: true, ticker, secTicker, cik: cik.cik, entityName: cik.entityName, crossListed: cik.crossListed, currency, detail, reads: readsFromDetail(detail, financial) };
 }

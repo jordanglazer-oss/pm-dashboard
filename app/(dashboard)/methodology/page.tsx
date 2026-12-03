@@ -133,7 +133,7 @@ export default function MethodologyPage() {
         <Sect n="2" title="Valuation against a stock's own 5-year history">
           <p>
             Three multiples are compared with the <b>median</b> of the stock&rsquo;s own last five years, month by month
-            (the average is shown beside it). At least {C.history.minMonths} usable months are needed. Within {C.neutralBandPct}%
+            (the average is shown beside it). With fewer than {C.history.minMonths} usable months the comparison is still shown, marked &quot;short history&quot;; under {C.history.shortMinMonths} there is none. Within {C.neutralBandPct}%
             either side of the median reads neutral.
           </p>
           <Table

@@ -105,10 +105,10 @@ describe("buildFilingsDetail", () => {
     const r = readsFromDetail(b, true);
     expect(r.evEbitda?.pending).toMatch(/banks/);
   });
-  it("needs 24 usable months before it calls it a history, and never computes forward P/E", () => {
+  it("marks a history under 24 usable months as short, and never computes forward P/E", () => {
     const r = readsFromDetail(d, false);
-    expect(r.trailingPe?.stat).toBeUndefined();
-    expect(r.trailingPe?.pending).toMatch(/only \d+ usable months/);
+    expect(r.trailingPe?.stat?.months).toBeLessThan(24);
+    expect(r.trailingPe?.stat?.short).toBe(true);
     expect(r.forwardPe?.pending).toMatch(/FactSet/);
   });
   it("writes the working as CSV", () => {
