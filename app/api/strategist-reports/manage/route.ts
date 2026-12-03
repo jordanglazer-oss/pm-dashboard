@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { moveStrategistReport, removeStrategistReport } from "@/app/lib/strategist-reports";
+import { moveStrategistReport, removeStrategistReport, renameStrategistReport } from "@/app/lib/strategist-reports";
 import { createLogger } from "@/app/lib/logger";
 
 /**
@@ -10,6 +10,9 @@ import { createLogger } from "@/app/lib/logger";
  *       → the report moves to another area (a card id, "none" = Other reports,
  *         "outlook", "thematic"). Same record, same summary; see
  *         moveStrategistReport for exactly what changes.
+ *   { id, action: "move", …, title }  → the same, and the title shown is changed too.
+ *   { id, action: "rename", title, confirm: "RENAME" }
+ *       → only the title shown changes.
  *   { id, action: "remove", confirm: "REMOVE" }
  *       → the report, its summary and its files are removed. The record is
  *         kept at pm:strategist-report-removed:<id> for 30 days first.
@@ -24,14 +27,19 @@ export const maxDuration = 300;
 const log = createLogger("Strategist-manage");
 
 export async function POST(req: NextRequest) {
-  const body = (await req.json().catch(() => null)) as { id?: unknown; action?: unknown; to?: unknown; confirm?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { id?: unknown; action?: unknown; to?: unknown; title?: unknown; confirm?: unknown } | null;
   const id = typeof body?.id === "string" ? body.id.trim() : "";
   if (!id) return NextResponse.json({ error: "A report id is required." }, { status: 400 });
   try {
     if (body?.action === "move") {
       if (body.confirm !== "MOVE") return NextResponse.json({ error: "Not confirmed; nothing was changed." }, { status: 400 });
-      const res = await moveStrategistReport(id, typeof body.to === "string" ? body.to : "");
+      const res = await moveStrategistReport(id, typeof body.to === "string" ? body.to : "", body.title);
       log.info("move", id, "->", body.to, res.ok ? "ok" : res.error);
+      return res.ok ? NextResponse.json(res) : NextResponse.json({ error: res.error }, { status: 409 });
+    }
+    if (body?.action === "rename") {
+      if (body.confirm !== "RENAME") return NextResponse.json({ error: "Not confirmed; nothing was changed." }, { status: 400 });
+      const res = await renameStrategistReport(id, body.title);
       return res.ok ? NextResponse.json(res) : NextResponse.json({ error: res.error }, { status: 409 });
     }
     if (body?.action === "remove") {

@@ -818,7 +818,28 @@ async function rawReport(id: string): Promise<StrategistReport | null> {
  * outlooks it is read once more for the stocks it names; if that reading
  * fails the move still stands, without a stock list. A daily note is refused.
  */
-export async function moveStrategistReport(id: string, to: string): Promise<ManageResult> {
+/** A title typed by a person: trimmed, one line, at most 200 characters. Null when nothing usable was typed. */
+export function cleanTitle(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const t = raw.replace(/\s+/g, " ").trim().slice(0, 200);
+  return t ? t : null;
+}
+
+/** Change the title shown for ONE filed report (that record only; everything else on it is kept). */
+export async function renameStrategistReport(id: string, rawTitle: unknown): Promise<ManageResult> {
+  const title = cleanTitle(rawTitle);
+  if (!title) return { ok: false, error: "Type a title." };
+  const cur = await rawReport(id);
+  if (!cur) return { ok: false, error: "That report is not on file." };
+  if (cur.source === "note") return { ok: false, error: "A Fundstrat daily note cannot be renamed." };
+  if (title === cur.title) return { ok: true, report: { ...cur, text: undefined } };
+  const report: StrategistReport = { ...cur, title };
+  await (await getRedis()).set(`${REPORT_KEY_PREFIX}${id}`, JSON.stringify(report), { KEEPTTL: true });
+  return { ok: true, report: { ...report, text: undefined } };
+}
+
+export async function moveStrategistReport(id: string, to: string, rawTitle?: unknown): Promise<ManageResult> {
+  const newTitle = cleanTitle(rawTitle);
   const cur = await rawReport(id);
   if (!cur) return { ok: false, error: "That report is not on file." };
   if (cur.source === "note") return { ok: false, error: "A Fundstrat daily note stays on its strategist's card." };
@@ -871,6 +892,7 @@ export async function moveStrategistReport(id: string, to: string): Promise<Mana
   void _was;
   const report: StrategistReport = {
     ...rest,
+    ...(newTitle ? { title: newTitle } : {}),
     kind: plan.kind,
     firm: plan.firm,
     ...(plan.sourceId ? { sourceId: plan.sourceId } : {}),

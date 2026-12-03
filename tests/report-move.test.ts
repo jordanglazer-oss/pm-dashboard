@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { PLACE_OTHER, placeOf, places, planMove, sourceOf } from "@/app/lib/strategist-sources";
-import type { StrategistReport } from "@/app/lib/strategist-reports";
+import { cleanTitle, type StrategistReport } from "@/app/lib/strategist-reports";
 
 const rep = (over: Partial<StrategistReport>): StrategistReport => ({
   id: "2026-12-01-rbc-strategy-abc", date: "2026-12-01", receivedAt: "2026-12-01T15:00:00Z", firm: "RBC", kind: "strategy", title: "The Pulse of the Market", subject: "Strategy: RBC", source: "pdf", chars: 1000,
@@ -39,5 +39,12 @@ describe("moving a filed report to another area", () => {
     expect(planMove(rep({}), "calvasina")).toBeNull();
     expect(planMove(rep({ kind: "thematic" }), "thematic")).toBeNull();
     expect(planMove(rep({}), "nowhere")).toBeNull();
+  });
+
+  it("a typed title is tidied, and an empty one is refused", () => {
+    expect(cleanTitle("  AI  capex:\n who pays? ")).toBe("AI capex: who pays?");
+    expect(cleanTitle("   ")).toBeNull();
+    expect(cleanTitle(undefined)).toBeNull();
+    expect(cleanTitle("x".repeat(300))?.length).toBe(200);
   });
 });

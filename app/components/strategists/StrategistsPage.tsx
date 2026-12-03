@@ -143,7 +143,9 @@ function ReportManage({ r }: { r: StrategistReport }) {
   const here = placeOf(r);
   const options = places().filter((p) => p.id !== here);
   const [to, setTo] = useState("");
-  const [ask, setAsk] = useState<"move" | "remove" | null>(null);
+  const [ask, setAsk] = useState<"move" | "remove" | "rename" | null>(null);
+  const [title, setTitle] = useState(r.title);
+  const TITLE_FIELD = "h-8 min-w-0 flex-1 basis-[280px] rounded-control border border-line bg-surface px-2 text-[13.5px] text-ink";
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const hereLabel = places().find((p) => p.id === here)?.label ?? "Other reports";
@@ -168,10 +170,22 @@ function ReportManage({ r }: { r: StrategistReport }) {
     <div className="border-t border-line pt-3">
       <div className="mb-1.5 text-[13px] text-ink-3">Filed under: <span className="font-semibold text-ink-2">{hereLabel}</span></div>
       {ask === "move" ? (
-        <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink">
+        <div className="flex flex-col gap-2 text-[13.5px] text-ink">
           <span>Move this report to <span className="font-semibold">{toLabel}</span>?{to === "thematic" ? " It is read once more to list its stocks (a few cents to about 50 cents)." : ""}</span>
-          <button type="button" disabled={busy} onClick={() => send({ action: "move", to, confirm: "MOVE" })} className={SMALL_BTN_P}>{busy ? "Moving…" : "Confirm move"}</button>
-          <button type="button" disabled={busy} onClick={() => setAsk(null)} className={SMALL_BTN}>Cancel</button>
+          <label className="flex flex-wrap items-center gap-2">
+            <span className="text-ink-3">Title shown there</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className={TITLE_FIELD} />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy || !title.trim()} onClick={() => send({ action: "move", to, title, confirm: "MOVE" })} className={SMALL_BTN_P}>{busy ? "Moving…" : "Confirm move"}</button>
+            <button type="button" disabled={busy} onClick={() => setAsk(null)} className={SMALL_BTN}>Cancel</button>
+          </div>
+        </div>
+      ) : ask === "rename" ? (
+        <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink">
+          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} aria-label="Title" className={TITLE_FIELD} />
+          <button type="button" disabled={busy || !title.trim() || title.trim() === r.title} onClick={() => send({ action: "rename", title, confirm: "RENAME" })} className={SMALL_BTN_P}>{busy ? "Saving…" : "Save title"}</button>
+          <button type="button" disabled={busy} onClick={() => { setTitle(r.title); setAsk(null); }} className={SMALL_BTN}>Cancel</button>
         </div>
       ) : ask === "remove" ? (
         <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink">
@@ -188,6 +202,7 @@ function ReportManage({ r }: { r: StrategistReport }) {
             ))}
           </select>
           <button type="button" disabled={!to} onClick={() => setAsk("move")} className={SMALL_BTN}>Move</button>
+          <button type="button" onClick={() => setAsk("rename")} className={SMALL_BTN}>Edit title</button>
           <button type="button" onClick={() => setAsk("remove")} className={SMALL_BTN}>Remove report</button>
         </div>
       )}
@@ -304,13 +319,13 @@ function FullSummary({ r }: { r: StrategistReport }) {
  * the block; the full summary, every stock it names and the PDF are one click
  * away. The report's view, never ours.
  */
-function ThematicBlock({ r }: { r: StrategistReport }) {
+function ThematicBlock({ r, plain }: { r: StrategistReport; /** Any other report: the same block without the stock list. */ plain?: boolean }) {
   const [open, setOpen] = useState(false);
   const s = r.summary;
   const stocks = s?.stocks ?? [];
   const favoured = stocks.filter((x) => x.stance === "positive");
   const pdf = r.pdfRef ? `/api/strategist-reports/file?id=${encodeURIComponent(r.id)}` : null;
-  const sub = [firmLabel(r), r.author, fmtAsOf(r.date), r.pages ? `${r.pages} pages` : null].filter(Boolean).join(" · ");
+  const sub = [firmLabel(r), r.author, plain ? KIND_LABEL[r.kind] : null, fmtAsOf(r.date), r.pages ? `${r.pages} pages` : null].filter(Boolean).join(" · ");
   return (
     <section className="flex flex-col gap-3 rounded-card border border-line-soft bg-surface px-5 py-4 shadow-[var(--shadow-card)]">
       <div>
@@ -321,7 +336,7 @@ function ThematicBlock({ r }: { r: StrategistReport }) {
         <>
           {s.headline && <p className="text-[15px] font-semibold leading-snug text-ink">{s.headline}</p>}
           <Bullets items={s.bullets.slice(0, 5)} />
-          <div>
+          {!plain && <div>
             <div className="mb-1 text-[12.5px] font-semibold uppercase tracking-[0.12em] text-accent">Stocks the report favours{favoured.length ? ` · ${favoured.length}` : ""}</div>
             {favoured.length ? (
               <div className="flex flex-wrap gap-1.5">
@@ -332,13 +347,13 @@ function ThematicBlock({ r }: { r: StrategistReport }) {
             ) : (
               <span className="text-[13.5px] text-ink-3">None named.</span>
             )}
-          </div>
+          </div>}
         </>
       ) : (
         <Empty>{r.summaryError ? `Filed without a summary: ${r.summaryError}` : "No summary yet."}</Empty>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {s && <button type="button" onClick={() => setOpen(true)} className={LINK}>Show the detail</button>}
+        <button type="button" onClick={() => setOpen(true)} className={LINK}>Show the detail</button>
         {pdf && <a href={pdf} target="_blank" rel="noreferrer" className={LINK}>Open the full PDF</a>}
       </div>
       {open && (
@@ -632,11 +647,18 @@ export default function StrategistsPage() {
         <p className="mt-1 text-[13px]">For earlier reports, Positive, Neutral or Negative is read from the report&apos;s own wording (for example &ldquo;constructive&rdquo; reads Positive, &ldquo;cautious&rdquo; reads Negative; the first such word decides). Wording that fits none shows &ldquo;Not stated&rdquo;. It is the author&apos;s view, never ours. Open a card to set the stance by hand; that is marked &ldquo;set by hand&rdquo; and can be undone. Summaries are extracted from each report by AI. Newton and Lee come from the Fundstrat daily notes; the summary covers their latest note. No economists are listed.</p>
       </Explain>
 
-      {other.length > 0 && (
-        <Card title="Other reports on file" sub={`${other.length} not tied to a listed strategist`}>
-          <ReportList reports={other} overrides={overrides} showFirm />
-        </Card>
-      )}
+      {/* Other reports: anything worth keeping that belongs to no listed strategist, one block each. */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 px-1">
+          <h2 className="text-[20px] font-bold tracking-tight text-ink">Other reports</h2>
+          <span className="text-[13px] text-ink-3">{other.length} on file · not tied to a listed strategist · kept 90 days</span>
+        </div>
+        {other.length ? (
+          <div className="grid items-start gap-4 lg:grid-cols-2">{other.map((r) => <ThematicBlock key={r.id} r={r} plain />)}</div>
+        ) : (
+          <Card><Empty>{reports.loading ? "Loading…" : "None on file yet. Name the file \"Strategy - Other - Firm - Title\" and drop it on the Inbox, or move a report here from its detail."}</Empty></Card>
+        )}
+      </div>
 
       <Card title="All reports" sub={`${table.length} on file · kept 90 days`} pad={false}>
         {!reports.loading && !table.length ? (
