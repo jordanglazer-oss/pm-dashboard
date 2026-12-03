@@ -30,6 +30,7 @@ import Link from "next/link";
 import { PageHeading } from "@/app/components/PageHeading";
 import { DropBox } from "@/app/components/intake/DropBox";
 import { ListUpdates } from "@/app/components/intake/ListUpdates";
+import { FiledReports } from "@/app/components/intake/FiledReports";
 
 type Status = {
   events: InboxEvent[];
@@ -638,6 +639,8 @@ export default function InboxPage() {
       {/* The drop box: any file, placed by its name and filed through the email intake. */}
       <DropBox onFiled={() => { setFiledTick((n) => n + 1); void load(true); }} />
       {/* When each research list was last read in, so the newest version is never a guess. */}
+      <FiledReports tick={filedTick} />
+
       <ListUpdates tick={filedTick} />
       {/* Toolbar: the shell's top bar already names the page, so the first row
           is state + controls — webhook health, the last-100 tallies, the
