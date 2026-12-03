@@ -37,7 +37,7 @@ import { getRedis } from "./redis";
 import { blobConfigured, getDataUrl, putDataUrl } from "./blob-store";
 import { SONNET_MODEL, THINKING_OFF } from "./claude-model";
 import { createLogger } from "./logger";
-import { sourceForFiling, sourceOf } from "./strategist-sources";
+import { priorOutlookFor, sourceForFiling, sourceOf } from "./strategist-sources";
 import { firstPages } from "./pdf-pages";
 import { AgentGatewayError, agentCall, parseAgentJson } from "./agents/gateway";
 
@@ -487,10 +487,10 @@ async function priorFor(parsed: ParsedSubject, subject: string, text: string, no
     const newest = (list: StrategistReport[]) => list.sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0];
     // A thematic report stands on its own: there is no "previous report" to compare it with.
     if (parsed.kind === "thematic") return null;
-    // An outlook is compared with the same firm's previous OUTLOOK, never with a weekly note (and the reverse).
+    // An outlook is compared with a previous OUTLOOK only, never with a weekly note (and the reverse): the same
+    // person's when it names a strategist we know (Newton and Lee both write for Fundstrat), else the same firm's.
     if (parsed.kind === "outlook") {
-      const sameFirm = (r: StrategistReport) => r.firm === parsed.firm && (parsed.firm !== "Other" || (Boolean(parsed.firmName) && r.firmName === parsed.firmName));
-      const hit = newest(all.filter((r) => r.id !== notId && r.kind === "outlook" && r.summary && sameFirm(r)));
+      const hit = priorOutlookFor({ firm: parsed.firm, firmName: parsed.firmName, title: parsed.title, subject }, text.slice(0, 4000), all, notId);
       return hit?.summary ? { id: hit.id, date: hit.date, title: hit.title, summary: hit.summary } : null;
     }
     const source = sourceForFiling(parsed.firm, parsed.kind, `${parsed.title} ${subject}`, text.slice(0, 4000));

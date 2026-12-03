@@ -101,7 +101,8 @@ export function routeForFile(filename: string): IntakeRoute | null {
   // the word outlook, or "year ahead". Checked before the report series, so a strategist's annual outlook goes
   // to the outlooks shelf and their regular notes stay on their card. The page asks to confirm either way.
   if (OUTLOOK_NAME_RE.test(name) && /\.(pdf|png|jpe?g|gif|webp)$/i.test(filename)) {
-    const firm = /\brbc/i.test(name) ? "RBC" : /\bjpm|j\.?\s?p\.?\s?morgan/i.test(name) ? "JPM" : "Other";
+    // Newton and Lee both write for Fundstrat: the name stays in the title, which is what tells their outlooks apart.
+    const firm = /\brbc/i.test(name) ? "RBC" : /\bjpm|j\.?\s?p\.?\s?morgan/i.test(name) ? "JPM" : /\bfundstrat|\bfs\s*insight|\bnewton\b|\b(?:tom\s+)?lee\b/i.test(name) ? "Fundstrat" : "Other";
     return { subject: `Outlook: ${firm} – ${name}`, label: OUTLOOK_LABEL };
   }
 

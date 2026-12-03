@@ -9,6 +9,7 @@ export const DESTINATIONS: { id: string; label: string; subject: string; needs?:
   { id: "strategy-other", label: "Strategist report · another firm", subject: "Strategy: Other" },
   { id: "outlook-rbc", label: "Year-ahead outlook · RBC", subject: "Outlook: RBC" },
   { id: "outlook-jpm", label: "Year-ahead outlook · J.P. Morgan", subject: "Outlook: JPM" },
+  { id: "outlook-fundstrat", label: "Year-ahead outlook · Fundstrat (Newton or Lee: keep the name in the file name)", subject: "Outlook: Fundstrat" },
   { id: "outlook-other", label: "Year-ahead outlook · another firm", subject: "Outlook: Other" },
   { id: "thematic", label: "Thematic outlook (its own block; the file name is its title)", subject: "Thematic Outlook" },
   { id: "technical-rbc", label: "Technical report · RBC (Sluymer, PAG)", subject: "Technical: RBC" },
@@ -78,6 +79,7 @@ export const NAMING: { group: string; note?: string; rules: NamingRule[] }[] = [
     note: "kept a year, with the whole PDF",
     rules: [
       { goesTo: "Year-ahead outlook, named by the firm", rule: "includes the year and Outlook, or Year Ahead", example: "RBC 2027 Global Investment Outlook.pdf", email: "Outlook: RBC – 2027 Global Investment Outlook", attach: "The PDF" },
+      { goesTo: "Year-ahead outlook, two strategists at one firm", rule: "Outlook - the firm - the strategist's name - the title", example: "Outlook - Fundstrat - Newton - 2027 Technical Outlook.pdf", email: "Outlook: Fundstrat – Newton – 2027 Technical Outlook", attach: "The PDF" },
       { goesTo: "Any other year-ahead outlook", rule: "starts with Outlook - then the firm (RBC, JPM or Other)", example: "Outlook - Other - BCA - 2027.pdf", email: "Outlook: Other – Firm – Title", attach: "The PDF" },
     ],
   },

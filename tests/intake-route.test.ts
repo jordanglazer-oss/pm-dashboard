@@ -64,6 +64,7 @@ describe("the naming table shown on the drop box", () => {
     "Any other strategy report": /^Strategy - Other/,
     "Thematic outlook": /^Thematic Outlook - RBC Imagine - Physical AI$/,
     "Year-ahead outlook, named by the firm": /^Outlook: RBC – /,
+    "Year-ahead outlook, two strategists at one firm": /^Outlook - Fundstrat - Newton/,
     "Any other year-ahead outlook": /^Outlook - Other/,
     "Any other technical report": /^Technical - JPM/,
     "RBC report on a stock": /^Analyst Report: AVGO$/,

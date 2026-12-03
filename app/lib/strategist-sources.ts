@@ -190,6 +190,34 @@ export function sourceForFiling(firm: ReportFirm, kind: ReportKind, subjectTitle
 }
 
 /**
+ * The named strategist a text points to (Newton, Lee, Calvasina …), by the name patterns in the source list and
+ * the firm. Null when no name is found or more than one is: never guessed.
+ */
+export function personIn(firm: ReportFirm, text: string, sources: StrategistSource[] = STRATEGIST_SOURCES): StrategistSource | null {
+  const hits = sources.filter((s) => s.match.author && (!s.match.firm || s.match.firm === firm) && re(s.match.author).test(text));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+type OutlookLike = { firm: ReportFirm; firmName?: string; author?: string; title: string; subject?: string };
+
+/** Whose year-ahead outlook this is: the name in its author / title / subject first, else in the opening of its text. */
+export function outlookPerson(r: OutlookLike, textHead = "", sources: StrategistSource[] = STRATEGIST_SOURCES): StrategistSource | null {
+  return personIn(r.firm, `${r.author ?? ""} ${r.title} ${r.subject ?? ""}`, sources) ?? (textHead ? personIn(r.firm, textHead, sources) : null);
+}
+
+/**
+ * The outlook a new one is compared with ("what changed"): the SAME PERSON'S previous outlook when the new one
+ * names a strategist we know (two people at one firm, Newton and Lee at Fundstrat, are never compared with each
+ * other); otherwise the same firm's previous outlook that names nobody either. Null when there is none.
+ */
+export function priorOutlookFor(next: OutlookLike, textHead: string, all: StrategistReport[], notId?: string, sources: StrategistSource[] = STRATEGIST_SOURCES): StrategistReport | null {
+  const who = outlookPerson(next, textHead, sources)?.id ?? null;
+  const sameFirm = (r: StrategistReport) => r.firm === next.firm && (next.firm !== "Other" || (Boolean(next.firmName) && r.firmName === next.firmName));
+  const pool = all.filter((r) => r.id !== notId && r.kind === "outlook" && r.summary && sameFirm(r) && (outlookPerson(r, "", sources)?.id ?? null) === who);
+  return pool.sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt))[0] ?? null;
+}
+
+/**
  * One line per group for the Market Brief roll-up. Counts only sources with a
  * read on file. Three or fewer reads are named one by one ("Newton neutral,
  * Sluymer positive"); more are counted ("Mostly positive (5 of 7)").
