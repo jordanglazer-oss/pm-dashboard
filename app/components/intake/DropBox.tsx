@@ -22,6 +22,7 @@ import { put } from "@vercel/blob/client";
 import { DESTINATIONS, NAMING } from "@/app/lib/intake-destinations";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { Explain } from "@/app/components/Explain";
+import { TILE_OWN, TilePicker, tileChoice, tileReady, type Shelf } from "@/app/components/strategists/TilePicker";
 
 const MAX_BYTES = 30 * 1024 * 1024;
 const INBOX_ADDRESS = "dfwreports123@gmail.com";
@@ -32,7 +33,10 @@ const FIELD = "h-8 rounded-control border border-line bg-surface px-2 text-[13px
 
 /** checking = working out where it goes · confirm = waiting for the person's OK · choose = the person picks · queued / working = being filed. */
 type Status = "checking" | "confirm" | "choose" | "queued" | "working" | "done" | "error";
-type Row = { id: string; file: File; status: Status; step?: string; destination?: string; message?: string; choice?: string; ticker?: string };
+type Row = { id: string; file: File; status: Status; step?: string; destination?: string; message?: string; choice?: string; ticker?: string; /** The outlook section it is headed to, where it sits in a tile. */ shelf?: Shelf | null; tile?: string; newTile?: string };
+
+/** The outlook section a hand-picked destination files to, if any. */
+const shelfOfChoice = (id: string | undefined): Shelf | null => (!id ? null : id === "thematic" ? "thematic" : id.startsWith("outlook") ? "outlook" : null);
 
 const toDataUrl = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -92,7 +96,7 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
           patch(id, { step: "Reading the first page" });
           where = await ask({ filename: file.name, ...(await stage(file)), preview: true });
         }
-        if (where.placed) patch(id, { status: "confirm", step: undefined, destination: String(where.destination ?? "") });
+        if (where.placed) patch(id, { status: "confirm", step: undefined, destination: String(where.destination ?? ""), shelf: where.shelf === "outlook" || where.shelf === "thematic" ? where.shelf : null });
         else patch(id, { status: "choose", step: undefined, destination: undefined });
       } catch (e) {
         patch(id, { status: "error", step: undefined, message: e instanceof Error ? e.message : "Could not read this file." });
@@ -109,7 +113,9 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
         patch(id, { status: "working", step: "Uploading" });
         const staged = await stage(file);
         patch(id, { step: "Reading and filing" });
-        const d = await ask({ filename: file.name, ...staged, ...(choice ? { choice: choice.id, ticker: choice.ticker } : {}) });
+        const onShelf = choice ? shelfOfChoice(choice.id) : row.shelf;
+        const tile = onShelf ? tileChoice(row.tile ?? TILE_OWN, row.newTile ?? "") : "";
+        const d = await ask({ filename: file.name, ...staged, ...(choice ? { choice: choice.id, ticker: choice.ticker } : {}), ...(tile ? { tile } : {}) });
         if (d.needsChoice) return patch(id, { status: "choose", step: undefined, destination: undefined });
         patch(id, { status: d.ok === true ? "done" : "error", step: undefined, destination: String(d.destination ?? row.destination ?? ""), message: String(d.message ?? d.error ?? "Done.") });
         if (d.ok === true) onFiled?.();
@@ -207,9 +213,10 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
                       {r.status === "done" ? "Filed to" : r.status === "confirm" ? "Will go to" : "Going to"} <span className="font-semibold text-ink">{r.destination}</span>
                     </div>
                   )}
+                  {r.status === "confirm" && r.shelf && <TilePicker shelf={r.shelf} value={r.tile ?? TILE_OWN} newName={r.newTile ?? ""} onChange={(tile, newTile) => patch(r.id, { tile, newTile })} />}
                   {r.status === "confirm" && (
                     <div className="flex flex-wrap items-center gap-2">
-                      <button type="button" className={BTN_P} onClick={() => confirm(r)}>Confirm and file</button>
+                      <button type="button" className={BTN_P} disabled={Boolean(r.shelf) && !tileReady(r.tile ?? TILE_OWN, r.newTile ?? "")} onClick={() => confirm(r)}>Confirm and file</button>
                       <button type="button" className={BTN} onClick={() => patch(r.id, { status: "choose" })}>Send it somewhere else</button>
                       <button type="button" className={BTN} onClick={() => setRows((cur) => cur.filter((x) => x.id !== r.id))}>Remove</button>
                     </div>
@@ -225,7 +232,8 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
                         {pick?.needs === "ticker" && (
                           <input aria-label="Ticker or fund code" placeholder="Ticker or fund code" className={`${FIELD} w-[170px] uppercase placeholder:normal-case`} value={r.ticker ?? ""} onChange={(e) => patch(r.id, { ticker: e.target.value })} />
                         )}
-                        <button type="button" className={BTN_P} disabled={!r.choice || (pick?.needs === "ticker" && !r.ticker?.trim())} onClick={() => confirm(r, { id: r.choice!, ticker: r.ticker })}>Confirm and file</button>
+                        {shelfOfChoice(r.choice) && <TilePicker shelf={shelfOfChoice(r.choice)!} value={r.tile ?? TILE_OWN} newName={r.newTile ?? ""} onChange={(tile, newTile) => patch(r.id, { tile, newTile })} />}
+                        <button type="button" className={BTN_P} disabled={!r.choice || (pick?.needs === "ticker" && !r.ticker?.trim()) || (Boolean(shelfOfChoice(r.choice)) && !tileReady(r.tile ?? TILE_OWN, r.newTile ?? ""))} onClick={() => confirm(r, { id: r.choice!, ticker: r.ticker })}>Confirm and file</button>
                         {r.destination && <button type="button" className={BTN} onClick={() => patch(r.id, { status: "confirm", choice: undefined })}>Back</button>}
                         <button type="button" className={BTN} onClick={() => setRows((cur) => cur.filter((x) => x.id !== r.id))}>Remove</button>
                       </div>

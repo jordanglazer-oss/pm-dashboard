@@ -1,15 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import type { StrategistReport } from "@/app/lib/strategist-reports";
-import { placeOf, places, sameTile, shelfTiles, tileName } from "@/app/lib/strategist-sources";
+import { placeOf, places, tileName } from "@/app/lib/strategist-sources";
+import { TILE_OWN, TilePicker, tileChoice, tileReady as isTileReady } from "@/app/components/strategists/TilePicker";
 
 const SMALL_BTN = "inline-flex h-8 items-center rounded-control border border-line bg-surface px-3 text-[13px] font-medium text-ink-2 hover:bg-surface-hover disabled:opacity-50";
 const SMALL_BTN_P = "inline-flex h-8 items-center rounded-control border border-accent bg-accent px-3 text-[13px] font-semibold !text-white hover:opacity-90 disabled:opacity-50";
 const FIELD = "h-8 min-w-0 flex-1 basis-[280px] rounded-control border border-line bg-surface px-2 text-[13.5px] text-ink";
 const SELECT = "h-8 max-w-full rounded-control border border-line bg-surface px-2 text-[13px] text-ink";
-const OWN = "";
-const NEW = "__new__";
+const OWN = TILE_OWN;
 const isShelf = (id: string): id is "outlook" | "thematic" => id === "outlook" || id === "thematic";
 
 /**
@@ -29,27 +29,12 @@ export function ReportManage({ r, onDone }: { r: StrategistReport; /** Called af
   const [author, setAuthor] = useState(r.author ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  // The tiles already on the shelf being chosen (the report's own tile left out), for "add it to an existing tile".
+  // On a shelf a report is a tile of its own or sits in a tile with others.
   const shelf = ask === "move" && isShelf(to) ? to : ask === "tile" && isShelf(here) ? here : null;
-  const [tiles, setTiles] = useState<{ shelf: string; names: string[] } | null>(null);
   const [tile, setTile] = useState(OWN);
   const [newTile, setNewTile] = useState("");
-  useEffect(() => {
-    if (!shelf) return;
-    let alive = true;
-    fetch(`/api/strategist-reports?kind=${shelf}`, { cache: "no-store" })
-      .then((x) => (x.ok ? x.json() : null))
-      .then((d) => {
-        if (!alive) return;
-        const others = (((d as { reports?: StrategistReport[] } | null)?.reports ?? []) as StrategistReport[]).filter((x) => x.id !== r.id);
-        setTiles({ shelf, names: shelfTiles(others).map((t) => t.name) });
-      })
-      .catch(() => { if (alive) setTiles({ shelf, names: [] }); });
-    return () => { alive = false; };
-  }, [shelf, r.id]);
-  const tileNames = tiles && tiles.shelf === shelf ? tiles.names : null;
-  const chosenTile = tile === NEW ? newTile.trim() : tile;
-  const tileReady = tile !== NEW || newTile.trim().length > 0;
+  const chosenTile = tileChoice(tile, newTile);
+  const tileReady = isTileReady(tile, newTile);
   const currentTile = isShelf(here) && r.tile ? tileName(r) : null;
 
   const hereLabel = places().find((p) => p.id === here)?.label ?? "Other reports";
@@ -76,20 +61,7 @@ export function ReportManage({ r, onDone }: { r: StrategistReport; /** Called af
     setNewTile("");
     setAsk(what);
   };
-  const tilePicker = (
-    <label className="flex flex-wrap items-center gap-2">
-      <span className="text-ink-3">Tile</span>
-      <select value={tile} onChange={(e) => setTile(e.target.value)} aria-label="Tile" className={SELECT}>
-        <option value={OWN}>A tile of its own</option>
-        {(tileNames ?? []).filter((n) => !sameTile(n, r.title)).map((n) => (
-          <option key={n} value={n}>Add to: {n}</option>
-        ))}
-        <option value={NEW}>A new tile, named…</option>
-      </select>
-      {tile === NEW && <input value={newTile} onChange={(e) => setNewTile(e.target.value)} maxLength={200} placeholder="Tile name" aria-label="New tile name" className={FIELD} />}
-      {!tileNames && <span className="text-[13px] text-ink-3">Loading the tiles…</span>}
-    </label>
-  );
+  const tilePicker = shelf ? <TilePicker shelf={shelf} value={tile} newName={newTile} onChange={(v, n) => { setTile(v); setNewTile(n); }} excludeId={r.id} ownTitle={r.title} /> : null;
   return (
     <div className="border-t border-line pt-3">
       <div className="mb-1.5 text-[13px] text-ink-3">

@@ -5,6 +5,13 @@ import { extractPdfText } from "@/app/lib/pdf-text";
 import { DESTINATIONS, cleanName, routeForFile, routeFromText, type IntakeRoute } from "@/app/lib/intake-route";
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_TOKEN } from "@/app/lib/internal-call";
 import { POST as ingest } from "@/app/api/inbox/ingest/route";
+import { isShelfKind, parseReportSubject, setReportTile } from "@/app/lib/strategist-reports";
+
+/** The shelf a route files to (Year-ahead outlooks / Thematic outlooks), where a report sits in a tile; null otherwise. */
+const shelfOf = (route: IntakeRoute | null): "outlook" | "thematic" | null => {
+  const kind = route ? parseReportSubject(route.subject)?.kind : undefined;
+  return isShelfKind(kind) ? kind : null;
+};
 
 /**
  * POST /api/intake/drop — the page's drop box. Signed-in users only (the
@@ -18,6 +25,8 @@ import { POST as ingest } from "@/app/api/inbox/ingest/route";
  *   { filename, blobPathname | dataUrl }          → place it by name (a PDF whose name says nothing is
  *                                                   read for its opening text), then file it
  *   { filename, blobPathname | dataUrl, choice, ticker? } → file it where the person chose
+ *   { …, tile }                                   → a year-ahead or thematic outlook is put in that tile once filed
+ * Every "where it would go" answer carries `shelf` ("outlook" | "thematic" | null) so the page can ask for the tile.
  *
  * A file that cannot be placed is NOT filed: the answer is `needsChoice`.
  * The staged upload is deleted as soon as it is read.
@@ -46,7 +55,7 @@ function withType(dataUrl: string, filename: string): string {
 export async function POST(req: NextRequest) {
   let staged = "";
   try {
-    const body = (await req.json().catch(() => null)) as { filename?: unknown; blobPathname?: unknown; dataUrl?: unknown; choice?: unknown; ticker?: unknown; preview?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as { filename?: unknown; blobPathname?: unknown; dataUrl?: unknown; choice?: unknown; ticker?: unknown; preview?: unknown; tile?: unknown } | null;
     const filename = typeof body?.filename === "string" ? body.filename.trim().slice(0, 200) : "";
     if (!body || !filename) return NextResponse.json({ ok: false, error: "No file name was sent." }, { status: 400 });
 
@@ -67,7 +76,7 @@ export async function POST(req: NextRequest) {
     staged = typeof body.blobPathname === "string" && /^inbox-staging\/web-[A-Za-z0-9-]+$/.test(body.blobPathname) ? body.blobPathname : "";
     const hasFile = Boolean(staged) || typeof body.dataUrl === "string";
     // Name only: say where it would go; nothing is read or written.
-    if (!hasFile) return NextResponse.json({ ok: true, placed: Boolean(route), destination: route?.label ?? null });
+    if (!hasFile) return NextResponse.json({ ok: true, placed: Boolean(route), destination: route?.label ?? null, shelf: shelfOf(route) });
 
     let dataUrl = typeof body.dataUrl === "string" ? body.dataUrl : "";
     if (!dataUrl && staged) dataUrl = (await getDataUrl(staged)) ?? "";
@@ -86,7 +95,7 @@ export async function POST(req: NextRequest) {
       }
     }
     // The page asks first and files only after the person confirms: say where it would go, file nothing.
-    if (body.preview === true) return NextResponse.json({ ok: true, placed: Boolean(route), destination: route?.label ?? null });
+    if (body.preview === true) return NextResponse.json({ ok: true, placed: Boolean(route), destination: route?.label ?? null, shelf: shelfOf(route) });
     if (!route) return NextResponse.json({ ok: false, needsChoice: true, error: "The file name does not say where this belongs. Choose where it goes." });
 
     // Hand it to the email intake handler, in this process: same reading, same filing, same line in the inbox log.
@@ -97,10 +106,17 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({ subject: route.subject, sender: "Dropped on the dashboard", filename, dataUrl }),
       }),
     );
-    const out = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+    const out = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string; detail?: { id?: unknown } };
     const ok = res.status >= 200 && res.status < 300 && out.ok !== false;
+    // The tile the person chose for an outlook: set on the report just filed (that record only). Never fails the filing.
+    let tileNote = "";
+    const tile = typeof body.tile === "string" ? body.tile.trim() : "";
+    if (ok && tile && shelfOf(route) && typeof out.detail?.id === "string") {
+      const set = await setReportTile(out.detail.id, tile).catch(() => null);
+      tileNote = set?.ok ? ` · in the tile "${set.report?.tile ?? tile}"` : " · the tile could not be set: use Change tile on the report";
+    }
     log.info(`${filename} -> ${route.subject}: ${res.status}`);
-    return NextResponse.json({ ok, destination: route.label, subject: route.subject, message: out.message ?? out.error ?? (ok ? "Filed." : `Not filed (${res.status}).`) });
+    return NextResponse.json({ ok, destination: route.label, subject: route.subject, message: `${out.message ?? out.error ?? (ok ? "Filed." : `Not filed (${res.status}).`)}${tileNote}` });
   } catch (e) {
     if (staged) await deleteBlob(staged);
     const error = e instanceof Error ? e.message : "failed";
