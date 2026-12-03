@@ -30,6 +30,7 @@ import {
   fundstratKey,
   reportsFor,
   resolveStance,
+  shelfTiles,
   stanceTextOf,
   unmatchedReports,
   type SourceGroup,
@@ -232,7 +233,25 @@ function FullSummary({ r }: { r: StrategistReport }) {
  * the block; the full summary, every stock it names and the PDF are one click
  * away. The report's view, never ours.
  */
-function ThematicBlock({ r, plain }: { r: StrategistReport; /** Any other report: the same block without the stock list. */ plain?: boolean }) {
+/** One tile on a shelf: a single report as its own block, or several reports under the tile's name. */
+function ShelfTileBlock({ name, reports, plain }: { name: string; reports: StrategistReport[]; plain?: boolean }) {
+  if (reports.length === 1 && !reports[0].tile) return <ThematicBlock r={reports[0]} plain={plain} />;
+  return (
+    <section className="flex flex-col gap-3 rounded-card border border-line-soft bg-surface px-5 py-4 shadow-[var(--shadow-card)]">
+      <div>
+        <h3 className="text-[18px] font-bold leading-tight tracking-tight text-ink">{name}</h3>
+        <div className="text-[13px] text-ink-3">{reports.length} {reports.length === 1 ? "report" : "reports"}</div>
+      </div>
+      {reports.map((r) => (
+        <div key={r.id} className="border-t border-line-soft pt-3">
+          <ThematicBlock r={r} plain={plain} inTile />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function ThematicBlock({ r, plain, inTile }: { r: StrategistReport; /** Any other report: the same block without the stock list. */ plain?: boolean; /** Inside a tile shared with other reports: no frame of its own. */ inTile?: boolean }) {
   const [open, setOpen] = useState(false);
   const s = r.summary;
   const stocks = s?.stocks ?? [];
@@ -240,9 +259,9 @@ function ThematicBlock({ r, plain }: { r: StrategistReport; /** Any other report
   const pdf = r.pdfRef ? `/api/strategist-reports/file?id=${encodeURIComponent(r.id)}` : null;
   const sub = [firmLabel(r), r.author, plain ? KIND_LABEL[r.kind] : null, fmtAsOf(r.date), r.pages ? `${r.pages} pages` : null].filter(Boolean).join(" · ");
   return (
-    <section className="flex flex-col gap-3 rounded-card border border-line-soft bg-surface px-5 py-4 shadow-[var(--shadow-card)]">
+    <section className={inTile ? "flex flex-col gap-3" : "flex flex-col gap-3 rounded-card border border-line-soft bg-surface px-5 py-4 shadow-[var(--shadow-card)]"}>
       <div>
-        <h3 className="text-[18px] font-bold leading-tight tracking-tight text-ink">{r.title}</h3>
+        {inTile ? <h4 className="text-[15.5px] font-bold leading-tight text-ink">{r.title}</h4> : <h3 className="text-[18px] font-bold leading-tight tracking-tight text-ink">{r.title}</h3>}
         <div className="text-[13px] text-ink-3">{sub}</div>
       </div>
       {s ? (
@@ -523,14 +542,15 @@ export default function StrategistsPage() {
 
       {/* Year-ahead outlooks: the same summary as any report, the whole PDF kept, on file for a year. */}
       <div className="flex flex-col gap-3">
-        <h2 className="px-1 text-[20px] font-bold tracking-tight text-ink">Year-ahead outlooks</h2>
-        <Card title="Outlooks on file" sub={`${outlooks.length} · kept a year, with the full PDF`}>
-          {outlooks.length ? (
-            <ReportList reports={outlooks} overrides={overrides} showFirm />
-          ) : (
-            <Empty>{outlookReports.loading ? "Loading…" : "None on file yet. Drop the PDF on the Inbox, or email it with a subject that starts \"Outlook: RBC –\" (or JPM, or Other – the firm). For Newton or Lee: \"Outlook: Fundstrat – Newton –\"."}</Empty>
-          )}
-        </Card>
+        <div className="flex flex-wrap items-baseline gap-x-3 px-1">
+          <h2 className="text-[20px] font-bold tracking-tight text-ink">Year-ahead outlooks</h2>
+          <span className="text-[13px] text-ink-3">{outlooks.length} on file · kept a year, with the full PDF</span>
+        </div>
+        {outlooks.length ? (
+          <div className="grid items-start gap-4 lg:grid-cols-2">{shelfTiles(outlooks).map((t) => <ShelfTileBlock key={t.name} name={t.name} reports={t.reports} plain />)}</div>
+        ) : (
+          <Card><Empty>{outlookReports.loading ? "Loading…" : "None on file yet. Drop the PDF on the Inbox, or email it with a subject that starts \"Outlook: RBC –\" (or JPM, or Other – the firm). For Newton or Lee: \"Outlook: Fundstrat – Newton –\"."}</Empty></Card>
+        )}
       </div>
 
       {/* Thematic outlooks: each report is its own block, titled by the name its file was given. */}
@@ -540,7 +560,7 @@ export default function StrategistsPage() {
           <span className="text-[13px] text-ink-3">{thematic.length} on file · kept two years, with the full PDF</span>
         </div>
         {thematic.length ? (
-          <div className="grid items-start gap-4 lg:grid-cols-2">{thematic.map((r) => <ThematicBlock key={r.id} r={r} />)}</div>
+          <div className="grid items-start gap-4 lg:grid-cols-2">{shelfTiles(thematic).map((t) => <ShelfTileBlock key={t.name} name={t.name} reports={t.reports} />)}</div>
         ) : (
           <Card><Empty>{thematicReports.loading ? "Loading…" : "None on file yet. Name the PDF \"Thematic Outlook - REPORT NAME\" and drop it on the Inbox."}</Empty></Card>
         )}

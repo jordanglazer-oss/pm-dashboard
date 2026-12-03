@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PLACE_OTHER, placeOf, places, planMove, sourceOf } from "@/app/lib/strategist-sources";
+import { PLACE_OTHER, placeOf, places, planMove, sameTile, shelfTiles, sourceOf, tileName } from "@/app/lib/strategist-sources";
 import { cleanTitle, type StrategistReport } from "@/app/lib/strategist-reports";
 
 const rep = (over: Partial<StrategistReport>): StrategistReport => ({
@@ -46,5 +46,21 @@ describe("moving a filed report to another area", () => {
     expect(cleanTitle("   ")).toBeNull();
     expect(cleanTitle(undefined)).toBeNull();
     expect(cleanTitle("x".repeat(300))?.length).toBe(200);
+  });
+
+  it("on a shelf a report is a tile of its own, or shares a tile it was put in", () => {
+    const a = rep({ id: "a", kind: "outlook", title: "Newton 2027 Technical Outlook", date: "2026-12-01" });
+    const b = rep({ id: "b", kind: "outlook", title: "Lee 2027 Outlook", date: "2026-12-02", tile: "Fundstrat 2027" });
+    const c = rep({ id: "c", kind: "outlook", title: "Fundstrat crypto outlook", date: "2026-11-20", tile: "fundstrat  2027" });
+    // Added to the tile another report's own title names: that report is not touched.
+    const d = rep({ id: "d", kind: "outlook", title: "Appendix", date: "2026-11-30", tile: "Newton 2027 Technical Outlook" });
+    const tiles = shelfTiles([a, b, c, d]);
+    expect(tiles.map((t) => [t.name, t.reports.map((r) => r.id)])).toEqual([
+      ["Fundstrat 2027", ["b", "c"]],
+      ["Newton 2027 Technical Outlook", ["a", "d"]],
+    ]);
+    expect(tileName(a)).toBe("Newton 2027 Technical Outlook");
+    expect(sameTile("Fundstrat 2027", " fundstrat  2027 ")).toBe(true);
+    expect(shelfTiles([a]).map((t) => t.reports.length)).toEqual([1]);
   });
 });

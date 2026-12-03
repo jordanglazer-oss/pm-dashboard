@@ -140,6 +140,42 @@ export function planMove(r: StrategistReport, to: string, sources: StrategistSou
   return { kind, firm: s.match.firm ?? r.firm, sourceId: s.id };
 }
 
+// ── Tiles on the two shelves (Year-ahead outlooks, Thematic outlooks) ──
+
+/** The tile a shelf report sits in: the tile it was put in by hand, else a tile of its own named by its title. */
+export const tileName = (r: Pick<StrategistReport, "tile" | "title">): string => r.tile?.trim() || r.title;
+const tileKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+/** Do two tile names mean the same tile (case and spacing ignored)? */
+export const sameTile = (a: string, b: string): boolean => tileKey(a) === tileKey(b);
+
+export type ShelfTile = { name: string; reports: StrategistReport[] };
+
+/**
+ * A shelf's reports as tiles. Reports sharing a tile name sit in one tile,
+ * newest first; every other report is a tile of its own. Tiles are ordered by
+ * their newest report. Pure.
+ */
+export function shelfTiles(reports: StrategistReport[]): ShelfTile[] {
+  const newestFirst = (a: StrategistReport, b: StrategistReport) => b.date.localeCompare(a.date) || (b.receivedAt || "").localeCompare(a.receivedAt || "");
+  const by = new Map<string, ShelfTile & { named: boolean }>();
+  for (const r of [...reports].sort(newestFirst)) {
+    const name = tileName(r).replace(/\s+/g, " ");
+    const k = tileKey(name);
+    const given = Boolean(r.tile?.trim());
+    const t = by.get(k);
+    if (!t) by.set(k, { name, reports: [r], named: given });
+    else {
+      t.reports.push(r);
+      // A name given by hand wins over a report's own title; among hand-given spellings the newest report's stands.
+      if (given && !t.named) {
+        t.name = name;
+        t.named = true;
+      }
+    }
+  }
+  return [...by.values()].map(({ name, reports: rs }) => ({ name, reports: rs }));
+}
+
 /** A source's reports, newest first. */
 export function reportsFor(source: StrategistSource, reports: StrategistReport[], sources: StrategistSource[] = STRATEGIST_SOURCES): StrategistReport[] {
   return reports.filter((r) => sourceOf(r, sources)?.id === source.id).sort((a, b) => b.date.localeCompare(a.date) || b.receivedAt.localeCompare(a.receivedAt));

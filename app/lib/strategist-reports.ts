@@ -37,7 +37,7 @@ import { getRedis } from "./redis";
 import { blobConfigured, deleteBlob, getDataUrl, putDataUrl } from "./blob-store";
 import { SONNET_MODEL, THINKING_OFF } from "./claude-model";
 import { createLogger } from "./logger";
-import { planMove, priorOutlookFor, sourceForFiling, sourceOf } from "./strategist-sources";
+import { planMove, priorOutlookFor, sameTile, sourceForFiling, sourceOf } from "./strategist-sources";
 import { firstPages } from "./pdf-pages";
 import { AgentGatewayError, agentCall, parseAgentJson } from "./agents/gateway";
 
@@ -160,6 +160,8 @@ export type StrategistReport = {
   summaryError?: string;
   /** Set when a person moved the report to a card by hand ("none" = on no card): it stays there whatever its title says. */
   sourceId?: string;
+  /** Year-ahead and thematic outlooks only: the tile it was put in by hand. Absent = a tile of its own, named by its title. */
+  tile?: string;
   /** Where it sat before the last move (so a move can be seen and put back). */
   movedFrom?: { kind: ReportKind; firm: ReportFirm; sourceId?: string; at: string };
 };
@@ -833,13 +835,36 @@ export async function renameStrategistReport(id: string, rawTitle: unknown): Pro
   if (!cur) return { ok: false, error: "That report is not on file." };
   if (cur.source === "note") return { ok: false, error: "A Fundstrat daily note cannot be renamed." };
   if (title === cur.title) return { ok: true, report: { ...cur, text: undefined } };
-  const report: StrategistReport = { ...cur, title };
+  // Other reports may sit in the tile this report's title named: keep that tile's name, so they stay together.
+  let keepTile: string | undefined;
+  if (isShelfKind(cur.kind) && !cur.tile) {
+    const others = await listStrategistReports().catch(() => [] as StrategistReport[]);
+    if (others.some((o) => o.id !== cur.id && o.kind === cur.kind && o.tile && sameTile(o.tile, cur.title))) keepTile = cur.title;
+  }
+  const report: StrategistReport = { ...cur, title, ...(keepTile ? { tile: keepTile } : {}) };
   await (await getRedis()).set(`${REPORT_KEY_PREFIX}${id}`, JSON.stringify(report), { KEEPTTL: true });
   return { ok: true, report: { ...report, text: undefined } };
 }
 
-export async function moveStrategistReport(id: string, to: string, rawTitle?: unknown): Promise<ManageResult> {
+/**
+ * Put ONE shelf report (a year-ahead or thematic outlook) into a tile, or back into a tile of its own
+ * (`rawTile` empty). That record's `tile` only; nothing else on it changes.
+ */
+export async function setReportTile(id: string, rawTile: unknown): Promise<ManageResult> {
+  const cur = await rawReport(id);
+  if (!cur) return { ok: false, error: "That report is not on file." };
+  if (!isShelfKind(cur.kind)) return { ok: false, error: "Only year-ahead and thematic outlooks sit in tiles." };
+  const tile = cleanTitle(rawTile);
+  const { tile: _was, ...rest } = cur;
+  void _was;
+  const report: StrategistReport = { ...rest, ...(tile && !sameTile(tile, cur.title) ? { tile } : {}) };
+  await (await getRedis()).set(`${REPORT_KEY_PREFIX}${id}`, JSON.stringify(report), { KEEPTTL: true });
+  return { ok: true, report: { ...report, text: undefined } };
+}
+
+export async function moveStrategistReport(id: string, to: string, rawTitle?: unknown, rawTile?: unknown): Promise<ManageResult> {
   const newTitle = cleanTitle(rawTitle);
+  const newTile = cleanTitle(rawTile);
   const cur = await rawReport(id);
   if (!cur) return { ok: false, error: "That report is not on file." };
   if (cur.source === "note") return { ok: false, error: "A Fundstrat daily note stays on its strategist's card." };
@@ -888,11 +913,15 @@ export async function moveStrategistReport(id: string, to: string, rawTitle?: un
   }
   if ((plan.kind === "outlook" || plan.kind === "thematic") && !pdf.ref) note = `${note ? `${note} ` : "Moved. "}The original PDF was not kept when it was first filed, so there is no PDF to open.`;
 
-  const { sourceId: _was, ...rest } = cur;
+  const { sourceId: _was, tile: _oldTile, ...rest } = cur;
   void _was;
+  void _oldTile;
+  const shownTitle = newTitle ?? cur.title;
   const report: StrategistReport = {
     ...rest,
     ...(newTitle ? { title: newTitle } : {}),
+    // A tile only exists on the two shelves; with none chosen the report is a tile of its own.
+    ...(isShelfKind(plan.kind) && newTile && !sameTile(newTile, shownTitle) ? { tile: newTile } : {}),
     kind: plan.kind,
     firm: plan.firm,
     ...(plan.sourceId ? { sourceId: plan.sourceId } : {}),
