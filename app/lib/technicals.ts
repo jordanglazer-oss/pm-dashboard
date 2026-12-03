@@ -293,7 +293,7 @@ function computeIchimoku(
   const futureSpanA = (tenkanSen + kijunSen) / 2;
   const futureSpanB52 = periodHighLow(highs, lows, idx, 52);
   const futureSpanB = (futureSpanB52.high + futureSpanB52.low) / 2;
-  let cloudTrend: "bullish" | "bearish" | "twisting" = "neutral" as any;
+  let cloudTrend: "bullish" | "bearish" | "twisting";
   if (futureSpanA > futureSpanB && senkouSpanA > senkouSpanB) cloudTrend = "bullish";
   else if (futureSpanA < futureSpanB && senkouSpanA < senkouSpanB) cloudTrend = "bearish";
   else cloudTrend = "twisting";

@@ -220,6 +220,7 @@ async function fetchFinancialData(ticker: string): Promise<{ context: string; pr
   }
 
   // Pre-extract key metrics instead of dumping raw JSON (saves ~70% tokens)
+/* eslint-disable @typescript-eslint/no-explicit-any -- Yahoo quoteSummary payloads have no fixed shape */
   const r = (obj: any, ...keys: string[]): string => {
     for (const k of keys) {
       const v = obj?.[k]?.fmt ?? obj?.[k]?.raw ?? obj?.[k];
@@ -246,6 +247,7 @@ async function fetchFinancialData(ticker: string): Promise<{ context: string; pr
   const bsH = (companyData.balanceSheetHistory as any)?.balanceSheetStatements ?? [];
   const cfH = (companyData.cashflowStatementHistory as any)?.cashflowStatements ?? [];
   const cfQ = (companyData.cashflowStatementHistoryQuarterly as any)?.cashflowStatements ?? [];
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
   // Build compact profile
   const lines: string[] = [];
@@ -488,9 +490,11 @@ async function fetchFinancialData(ticker: string): Promise<{ context: string; pr
                 .map((peer, i) => {
                   const p = peerResults[i];
                   if (!p) return null;
+                  /* eslint-disable @typescript-eslint/no-explicit-any -- Yahoo quoteSummary payloads have no fixed shape */
                   const pks = p.defaultKeyStatistics as any ?? {};
                   const pfd = p.financialData as any ?? {};
                   const psd = p.summaryDetail as any ?? {};
+                  /* eslint-enable @typescript-eslint/no-explicit-any */
                   return `PEER ${peer}: Price $${r(p.price, "regularMarketPrice")} | P/E ${r(psd, "trailingPE")} | Fwd P/E ${r(psd, "forwardPE")} | EV/EBITDA ${r(pks, "enterpriseToEbitda")} | P/B ${r(pks, "priceToBook")} | Rev Growth ${r(pfd, "revenueGrowth")} | Gross Margin ${r(pfd, "grossMargins")} | ROE ${r(pfd, "returnOnEquity")} | FCF ${r(pfd, "freeCashflow")} | Market Cap ${r(psd, "marketCap")}`;
                 })
                 .filter(Boolean);

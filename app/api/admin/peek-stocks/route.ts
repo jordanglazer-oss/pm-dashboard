@@ -33,8 +33,8 @@ export async function GET() {
 
     // Also peek at pm:pim-models for AVGO + ORCL.
     const modelsRaw = await redis.get("pm:pim-models");
-    let avgoModels: string[] = [];
-    let orclModels: string[] = [];
+    const avgoModels: string[] = [];
+    const orclModels: string[] = [];
     if (modelsRaw) {
       const models = JSON.parse(modelsRaw) as { groups: Array<{ id: string; holdings: Array<{ symbol: string; weightInClass: number }> }> };
       for (const g of models.groups) {

@@ -104,6 +104,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of the browser's saved copy after mount
     setEvents(readPersisted());
     setUnreadCount(readUnread());
   }, []);

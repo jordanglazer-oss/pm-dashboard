@@ -1758,6 +1758,7 @@ function RankingTable({
   const staleDaysOf = (st: ScoredStock): number => {
     if (!st.lastScored) return Infinity;
     const t = Date.parse(st.lastScored);
+    // eslint-disable-next-line react-hooks/purity -- the age of a score in days, read when the row is drawn
     return Number.isFinite(t) ? (Date.now() - t) / 86400000 : Infinity;
   };
   const isStaleRow = (st: ScoredStock) => isScoreable(st) && staleDaysOf(st) > 30;

@@ -31,6 +31,17 @@ const eslintConfig = defineConfig([
     // Design canvas working files (not app code).
     "design-pro/**",
     "design-streamline/**",
+    // Leftover copies of the whole project made by earlier work sessions, and
+    // local working folders. Scanning them made a lint run take five minutes.
+    ".claude/**",
+    // An old design hand-off (a copy of some components) and the FactSet relay
+    // that runs on its own server: neither is part of the site's build.
+    "brief-redesign-sticky-command-bar/**",
+    "factset-relay/**",
+    "scripts/import-daily-values.js",
+    "sia-samples/**",
+    "meeting-notes/**",
+    "gmail-apps-script-FULL.js",
   ]),
 ]);
 

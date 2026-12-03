@@ -117,6 +117,7 @@ export function CommandPalette({ open, onClose, onTriggerQuickAdd }: Props) {
   // Reset state on open and focus the input.
   useEffect(() => {
     if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- resets the palette each time it opens
     setQuery("");
     setHighlight(0);
     setTimeout(() => inputRef.current?.focus(), 30);
@@ -244,7 +245,10 @@ export function CommandPalette({ open, onClose, onTriggerQuickAdd }: Props) {
   }, [allEntries, query]);
 
   // Reset highlight on query change so the top result is always live.
-  useEffect(() => { setHighlight(0); }, [query]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the top result is highlighted again for each new query
+    setHighlight(0);
+  }, [query]);
 
   const activate = useCallback((entry: Entry) => {
     writeRecent(entry.id);

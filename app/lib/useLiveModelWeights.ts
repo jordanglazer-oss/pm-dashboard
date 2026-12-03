@@ -166,6 +166,7 @@ export function useLiveModelWeights(groupId: string, profile: PimProfileType): {
   useEffect(() => {
     const entry = getEntry(key);
     entry.subscribers.add(setValue);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- picks up the shared cache's current value on subscribe
     setValue(entry.value);
     return () => { entry.subscribers.delete(setValue); };
   }, [key]);

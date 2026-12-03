@@ -268,6 +268,7 @@ export function useLiveTodayReturn(
     // where a value was already computed by a sibling before we
     // mounted, and the case where the key changed (different cache
     // entry, possibly with its own pre-computed value).
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- picks up the shared cache's current value on subscribe
     setValue(entry.value);
     return () => {
       entry.subscribers.delete(setValue);

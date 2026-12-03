@@ -39,6 +39,8 @@ export function Sparkline({
   showLastDot = true,
   className,
 }: Props) {
+  // Sanitize useId (drops the ":" chars that break url(#…) references in SVG).
+  const gradId = "spark-" + useId().replace(/:/g, "");
   if (!points || points.length < 2) {
     return (
       <div
@@ -78,9 +80,6 @@ export function Sparkline({
   const refLineY = referenceY != null ? toY(referenceY) : null;
 
   const last = points[points.length - 1];
-  // Sanitize useId (drops the ":" chars that break url(#…) references in SVG).
-  const gradId = "spark-" + useId().replace(/:/g, "");
-
   return (
     <svg
       width="100%"
