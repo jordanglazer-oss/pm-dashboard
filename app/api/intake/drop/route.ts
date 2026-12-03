@@ -13,6 +13,8 @@ import { POST as ingest } from "@/app/api/inbox/ingest/route";
  * exactly as if it had been emailed with that subject.
  *
  *   { filename }                                  → where it would go (nothing uploaded, nothing written)
+ *   { filename, blobPathname | dataUrl, preview: true } → where it would go, reading a PDF's opening text
+ *                                                   when its name says nothing (nothing is filed)
  *   { filename, blobPathname | dataUrl }          → place it by name (a PDF whose name says nothing is
  *                                                   read for its opening text), then file it
  *   { filename, blobPathname | dataUrl, choice, ticker? } → file it where the person chose
@@ -44,7 +46,7 @@ function withType(dataUrl: string, filename: string): string {
 export async function POST(req: NextRequest) {
   let staged = "";
   try {
-    const body = (await req.json().catch(() => null)) as { filename?: unknown; blobPathname?: unknown; dataUrl?: unknown; choice?: unknown; ticker?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as { filename?: unknown; blobPathname?: unknown; dataUrl?: unknown; choice?: unknown; ticker?: unknown; preview?: unknown } | null;
     const filename = typeof body?.filename === "string" ? body.filename.trim().slice(0, 200) : "";
     if (!body || !filename) return NextResponse.json({ ok: false, error: "No file name was sent." }, { status: 400 });
 
@@ -81,6 +83,8 @@ export async function POST(req: NextRequest) {
         route = null;
       }
     }
+    // The page asks first and files only after the person confirms: say where it would go, file nothing.
+    if (body.preview === true) return NextResponse.json({ ok: true, placed: Boolean(route), destination: route?.label ?? null });
     if (!route) return NextResponse.json({ ok: false, needsChoice: true, error: "The file name does not say where this belongs. Choose where it goes." });
 
     // Hand it to the email intake handler, in this process: same reading, same filing, same line in the inbox log.

@@ -6,16 +6,18 @@
  * type to email it (NAMING in intake-destinations.ts, checked by tests).
  *
  * The drop box: drag any files onto it, or click to choose. Each
- * file is placed by its NAME and filed through the same intake as an email
- * (POST /api/intake/drop). A file whose name does not say where it belongs is
- * never guessed: the row asks where it goes.
+ * file is placed by its NAME, and the row shows where it WOULD go. Nothing is
+ * filed until the person confirms that destination (or picks another one);
+ * then it goes through the same intake as an email (POST /api/intake/drop).
+ * A file whose name does not say where it belongs is never guessed: the row
+ * asks where it goes. The rows sit right under the box so a drop is seen.
  *
  * Takes PDFs, pictures (screenshots), CSV and Excel files. A large file goes
  * straight to file storage with a short-lived token and is deleted as soon as
  * the server has read it.
  */
 
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { put } from "@vercel/blob/client";
 import { DESTINATIONS, NAMING } from "@/app/lib/intake-destinations";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
@@ -28,7 +30,8 @@ const BTN = "inline-flex h-8 items-center rounded-control border border-line bg-
 const BTN_P = "inline-flex h-8 items-center rounded-control border border-accent bg-accent px-3 text-[13px] font-semibold !text-white hover:opacity-90 disabled:opacity-50";
 const FIELD = "h-8 rounded-control border border-line bg-surface px-2 text-[13px] text-ink";
 
-type Status = "working" | "choose" | "done" | "error";
+/** checking = working out where it goes · confirm = waiting for the person's OK · choose = the person picks · queued / working = being filed. */
+type Status = "checking" | "confirm" | "choose" | "queued" | "working" | "done" | "error";
 type Row = { id: string; file: File; status: Status; step?: string; destination?: string; message?: string; choice?: string; ticker?: string };
 
 const toDataUrl = (file: File) =>
@@ -65,25 +68,49 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [namesOpen, toggleNames] = usePersistedOpen("inbox.dropbox.names", true);
   const patch = useCallback((id: string, p: Partial<Row>) => setRows((cur) => cur.map((r) => (r.id === id ? { ...r, ...p } : r))), []);
+  /** Filing runs one file at a time: each is a reading by the server, and the lists are saved whole. */
+  const chain = useRef<Promise<void>>(Promise.resolve());
 
-  /** Upload one file and file it; `choice` is the person's own answer when the name could not place it. */
+  // A file dropped beside the box must not make the browser open it and leave the page.
+  useEffect(() => {
+    const stop = (e: DragEvent) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); };
+    window.addEventListener("dragover", stop);
+    window.addEventListener("drop", stop);
+    return () => { window.removeEventListener("dragover", stop); window.removeEventListener("drop", stop); };
+  }, []);
+
+  /** Work out where one file would go and show it. NOTHING is filed here: the person confirms first. */
+  const propose = useCallback(
+    async (row: Row) => {
+      const { id, file } = row;
+      try {
+        if (file.size > MAX_BYTES) throw new Error("This file is over 30 MB.");
+        patch(id, { status: "checking", step: "Reading the name" });
+        let where = await ask({ filename: file.name });
+        // A PDF whose name says nothing (a Fundstrat daily): its first page can place it.
+        if (!where.placed && isPdf(file)) {
+          patch(id, { step: "Reading the first page" });
+          where = await ask({ filename: file.name, ...(await stage(file)), preview: true });
+        }
+        if (where.placed) patch(id, { status: "confirm", step: undefined, destination: String(where.destination ?? "") });
+        else patch(id, { status: "choose", step: undefined, destination: undefined });
+      } catch (e) {
+        patch(id, { status: "error", step: undefined, message: e instanceof Error ? e.message : "Could not read this file." });
+      }
+    },
+    [patch],
+  );
+
+  /** Upload one file and file it, after the person confirmed; `choice` is their own pick when they changed or set the destination. */
   const fileOne = useCallback(
     async (row: Row, choice?: { id: string; ticker?: string }) => {
       const { id, file } = row;
       try {
-        if (file.size > MAX_BYTES) throw new Error("This file is over 30 MB.");
-        if (!choice) {
-          patch(id, { status: "working", step: "Reading the name" });
-          const where = await ask({ filename: file.name });
-          if (where.placed) patch(id, { destination: String(where.destination ?? "") });
-          // A name that says nothing: only a PDF is worth uploading (its opening text can place it).
-          else if (!isPdf(file)) return patch(id, { status: "choose", step: undefined, message: "The name does not say where this belongs." });
-        }
         patch(id, { status: "working", step: "Uploading" });
         const staged = await stage(file);
         patch(id, { step: "Reading and filing" });
         const d = await ask({ filename: file.name, ...staged, ...(choice ? { choice: choice.id, ticker: choice.ticker } : {}) });
-        if (d.needsChoice) return patch(id, { status: "choose", step: undefined, message: "The name does not say where this belongs." });
+        if (d.needsChoice) return patch(id, { status: "choose", step: undefined, destination: undefined });
         patch(id, { status: d.ok === true ? "done" : "error", step: undefined, destination: String(d.destination ?? row.destination ?? ""), message: String(d.message ?? d.error ?? "Done.") });
         if (d.ok === true) onFiled?.();
       } catch (e) {
@@ -93,17 +120,40 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
     [patch, onFiled],
   );
 
+  /** The person's OK for one file: it joins the line and is filed in turn. */
+  const confirm = useCallback(
+    (row: Row, choice?: { id: string; ticker?: string }) => {
+      patch(row.id, { status: "queued", step: "Waiting its turn", ...(choice ? { destination: DESTINATIONS.find((d) => d.id === choice.id)?.label } : {}) });
+      chain.current = chain.current.then(() => fileOne(row, choice));
+    },
+    [patch, fileOne],
+  );
+
   const add = useCallback(
     async (files: FileList | File[] | null) => {
       const list = Array.from(files ?? []);
       if (!list.length) return;
-      const fresh: Row[] = list.map((file, i) => ({ id: `${Date.now()}-${i}-${file.name}`, file, status: "working", step: "Waiting" }));
+      const fresh: Row[] = list.map((file, i) => ({ id: `${Date.now()}-${i}-${file.name}`, file, status: "checking", step: "Waiting" }));
       setRows((cur) => [...fresh, ...cur]);
-      // One at a time: each is a reading by the server, and the lists are saved whole.
-      for (const row of fresh) await fileOne(row);
+      for (const row of fresh) await propose(row);
     },
-    [fileOne],
+    [propose],
   );
+
+  const waiting = rows.filter((r) => r.status === "confirm");
+  const unplaced = rows.filter((r) => r.status === "choose").length;
+  const busy = rows.filter((r) => r.status === "checking" || r.status === "queued" || r.status === "working").length;
+  const filed = rows.filter((r) => r.status === "done").length;
+  const failed = rows.filter((r) => r.status === "error").length;
+  const STATUS: Record<Status, { text: (r: Row) => string; cls: string }> = {
+    checking: { text: (r) => `${r.step ?? "Checking"}…`, cls: "border-line bg-surface-2 text-ink-2" },
+    confirm: { text: () => "Confirm where it goes", cls: "border-warn/40 bg-warn-soft text-warn" },
+    choose: { text: () => "Choose where it goes", cls: "border-warn/40 bg-warn-soft text-warn" },
+    queued: { text: () => "Waiting its turn…", cls: "border-line bg-surface-2 text-ink-2" },
+    working: { text: (r) => `${r.step ?? "Working"}…`, cls: "border-line bg-surface-2 text-ink-2" },
+    done: { text: () => "Filed", cls: "border-pos/30 bg-pos-soft text-pos" },
+    error: { text: () => "Not filed", cls: "border-neg/30 bg-neg-soft text-neg" },
+  };
 
   return (
     <section className="panel">
@@ -118,16 +168,75 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
           aria-label="Add files: drop them here, or press Enter to choose"
           onClick={() => input.current?.click()}
           onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
+          onDragEnter={(e) => { e.preventDefault(); setOver(true); }}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }}
           className={`flex min-h-[132px] cursor-pointer flex-col items-center justify-center gap-1 rounded-card border-2 border-dashed px-4 py-6 text-center transition-colors ${over ? "border-accent bg-accent/10" : "border-line bg-surface-2 hover:bg-surface-hover"}`}
         >
-          <span className="text-[16px] font-semibold text-ink">Drop files here</span>
-          <span className="text-[13.5px] text-ink-2">or click to choose. Several at once is fine.</span>
-          <span className="text-[12.5px] text-ink-3">PDFs, screenshots and pictures, CSV and Excel files</span>
+          <span className="pointer-events-none text-[16px] font-semibold text-ink">{over ? "Let go to add these files" : "Drop files here"}</span>
+          <span className="pointer-events-none text-[13.5px] text-ink-2">or click to choose. Several at once is fine. Nothing is filed until you confirm where each file goes.</span>
+          <span className="pointer-events-none text-[12.5px] text-ink-3">PDFs, screenshots and pictures, CSV and Excel files</span>
         </div>
         <input ref={input} type="file" multiple className="hidden" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.csv,.tsv,.xlsx,.xls,application/pdf,image/*,text/csv" onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
+
+
+        {rows.length > 0 && (
+          <div className="mt-3 rounded-card border border-line bg-surface" aria-live="polite">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-soft px-3.5 py-2.5">
+              <span className="text-[13.5px] font-semibold text-ink">{rows.length} file{rows.length === 1 ? "" : "s"} added</span>
+              <span className="text-[13px] text-ink-2">
+                {[waiting.length && `${waiting.length} to confirm`, unplaced && `${unplaced} need a destination`, busy && `${busy} in progress`, filed && `${filed} filed`, failed && `${failed} not filed`].filter(Boolean).join(" · ")}
+              </span>
+              <span className="ml-auto flex flex-wrap items-center gap-2">
+                {waiting.length > 1 && <button type="button" className={BTN_P} onClick={() => waiting.forEach((r) => confirm(r))}>Confirm all {waiting.length}</button>}
+                {filed + failed > 0 && <button type="button" className={BTN} onClick={() => setRows((cur) => cur.filter((r) => r.status !== "done" && r.status !== "error"))}>Clear finished</button>}
+              </span>
+            </div>
+            {rows.map((r) => {
+              const st = STATUS[r.status];
+              const pick = DESTINATIONS.find((d) => d.id === r.choice);
+              return (
+                <div key={r.id} className="flex flex-col gap-1.5 border-b border-line-soft px-3.5 py-2.5 last:border-b-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px]">
+                    <span className="min-w-0 break-all font-semibold text-ink">{r.file.name}</span>
+                    <span className={`ml-auto shrink-0 rounded-full border px-2.5 py-0.5 text-[12.5px] font-semibold ${st.cls}`}>{st.text(r)}</span>
+                  </div>
+                  {r.destination && r.status !== "choose" && (
+                    <div className="text-[13.5px] text-ink-2">
+                      {r.status === "done" ? "Filed to" : r.status === "confirm" ? "Will go to" : "Going to"} <span className="font-semibold text-ink">{r.destination}</span>
+                    </div>
+                  )}
+                  {r.status === "confirm" && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" className={BTN_P} onClick={() => confirm(r)}>Confirm and file</button>
+                      <button type="button" className={BTN} onClick={() => patch(r.id, { status: "choose" })}>Send it somewhere else</button>
+                      <button type="button" className={BTN} onClick={() => setRows((cur) => cur.filter((x) => x.id !== r.id))}>Remove</button>
+                    </div>
+                  )}
+                  {r.status === "choose" && (
+                    <>
+                      <div className="text-[13px] text-ink-2">{r.destination ? <>Suggested: <span className="font-semibold text-ink">{r.destination}</span>. Pick where it should go instead.</> : "The name does not say where this belongs. Pick where it goes."}</div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select aria-label={`Where ${r.file.name} goes`} className={`${FIELD} max-w-full`} value={r.choice ?? ""} onChange={(e) => patch(r.id, { choice: e.target.value })}>
+                          <option value="">Choose where it goes…</option>
+                          {DESTINATIONS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+                        </select>
+                        {pick?.needs === "ticker" && (
+                          <input aria-label="Ticker or fund code" placeholder="Ticker or fund code" className={`${FIELD} w-[170px] uppercase placeholder:normal-case`} value={r.ticker ?? ""} onChange={(e) => patch(r.id, { ticker: e.target.value })} />
+                        )}
+                        <button type="button" className={BTN_P} disabled={!r.choice || (pick?.needs === "ticker" && !r.ticker?.trim())} onClick={() => confirm(r, { id: r.choice!, ticker: r.ticker })}>Confirm and file</button>
+                        {r.destination && <button type="button" className={BTN} onClick={() => patch(r.id, { status: "confirm", choice: undefined })}>Back</button>}
+                        <button type="button" className={BTN} onClick={() => setRows((cur) => cur.filter((x) => x.id !== r.id))}>Remove</button>
+                      </div>
+                    </>
+                  )}
+                  {r.message && (r.status === "done" || r.status === "error") && <div className={`text-[13px] ${r.status === "error" ? "text-neg" : "text-ink-2"}`}>{r.message}</div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="mt-4">
           <button type="button" onClick={toggleNames} aria-expanded={namesOpen} className="text-[13.5px] font-semibold text-accent underline">
@@ -151,8 +260,8 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
                     <span className="text-[13.5px] font-semibold text-ink">{g.group}</span>
                     {g.note && <span className="text-[12.5px] text-ink-3">{g.note}</span>}
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[760px] border-collapse text-[13px]">
+                  <div>
+                    <table className="w-full table-fixed border-collapse break-words text-[13px]">
                       <thead>
                         <tr className="text-left text-[11.5px] uppercase tracking-wide text-ink-3">
                           <th className="w-[24%] border-b border-line py-1.5 pr-4 font-semibold">Goes to</th>
@@ -194,36 +303,6 @@ export function DropBox({ onFiled }: { onFiled?: () => void }) {
           )}
         </div>
 
-        {rows.length > 0 && (
-          <div className="mt-3 flex flex-col">
-            {rows.map((r) => (
-              <div key={r.id} className="flex flex-col gap-1.5 border-b border-line-soft py-2 last:border-b-0">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[13.5px]">
-                  <span className="min-w-0 break-all font-semibold text-ink">{r.file.name}</span>
-                  {r.destination && <span className="text-ink-2">→ {r.destination}</span>}
-                  <span className={`ml-auto shrink-0 font-semibold ${r.status === "done" ? "text-pos" : r.status === "error" ? "text-neg" : r.status === "choose" ? "text-warn" : "text-ink-3"}`}>
-                    {r.status === "done" ? "Filed" : r.status === "error" ? "Not filed" : r.status === "choose" ? "Needs a destination" : `${r.step ?? "Working"}…`}
-                  </span>
-                </div>
-                {r.message && r.status !== "choose" && <div className={`text-[13px] ${r.status === "error" ? "text-neg" : "text-ink-2"}`}>{r.message}</div>}
-                {r.status === "choose" && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select aria-label={`Where ${r.file.name} goes`} className={`${FIELD} max-w-full`} value={r.choice ?? ""} onChange={(e) => patch(r.id, { choice: e.target.value })}>
-                      <option value="">Choose where it goes…</option>
-                      {DESTINATIONS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
-                    </select>
-                    {DESTINATIONS.find((d) => d.id === r.choice)?.needs === "ticker" && (
-                      <input aria-label="Ticker or fund code" placeholder="Ticker or fund code" className={`${FIELD} w-[170px] uppercase placeholder:normal-case`} value={r.ticker ?? ""} onChange={(e) => patch(r.id, { ticker: e.target.value })} />
-                    )}
-                    <button type="button" className={BTN_P} disabled={!r.choice || (DESTINATIONS.find((d) => d.id === r.choice)?.needs === "ticker" && !r.ticker?.trim())} onClick={() => void fileOne(r, { id: r.choice!, ticker: r.ticker })}>File it</button>
-                    <button type="button" className={BTN} onClick={() => setRows((cur) => cur.filter((x) => x.id !== r.id))}>Remove</button>
-                  </div>
-                )}
-              </div>
-            ))}
-            <button type="button" className={`${BTN} mt-2 self-start`} onClick={() => setRows((cur) => cur.filter((r) => r.status === "working" || r.status === "choose"))}>Clear finished</button>
-          </div>
-        )}
       </div>
     </section>
   );

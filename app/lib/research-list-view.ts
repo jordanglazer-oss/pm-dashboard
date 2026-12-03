@@ -88,3 +88,35 @@ export function listEntries(research: Record<string, unknown> | null | undefined
 export function newestAdded(entries: ListEntry[]): string | null {
   return entries.map((e) => (typeof e.dateAdded === "string" ? e.dateAdded.slice(0, 10) : "")).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop() ?? null;
 }
+
+/** The intake source behind each list: the key its last-read date is stamped under in pm:research `scanDates`. */
+export const LIST_SOURCE: Record<string, string> = {
+  fundstratTop: "fundstrat-top",
+  fundstratBottom: "fundstrat-bottom",
+  fundstratSmidTop: "fundstrat-smid-top",
+  fundstratSmidBottom: "fundstrat-smid-bottom",
+  alphaPicks: "seeking-alpha-picks",
+  rbcCanadianFocus: "rbc-focus",
+  rbcUsFocus: "rbc-us-focus",
+  jpmUsAnalystFocus: "jpm-us-analyst-focus",
+  rbccmFew: "rbccm-few",
+  veritasVList: "veritas-vlist",
+  rbcCadSmallCap: "rbc-cad-smallcap",
+  fundstratLcCoreList: "fundstrat-lc-core-list",
+  fundstratSmidCoreList: "fundstrat-smid-core-list",
+  equateCad: "rbc-equate-cad",
+  equateUsd: "rbc-equate-usd",
+};
+
+/**
+ * The day a list was last read from an upload, an email or its own feed
+ * (YYYY-MM-DD), as stamped by the intake in pm:research `scanDates`. Null when
+ * no date is on file (never guessed from the names on the list).
+ */
+export function listUpdatedOn(research: Record<string, unknown> | null | undefined, key: string): string | null {
+  const source = LIST_SOURCE[key];
+  const dates = research?.scanDates;
+  if (!source || !dates || typeof dates !== "object") return null;
+  const d = (dates as Record<string, unknown>)[source];
+  return typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null;
+}

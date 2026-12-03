@@ -24,11 +24,11 @@ import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { Card, Empty, Page } from "@/app/components/redesign/ui";
 import type { SignalKey as SK } from "@/app/lib/signals";
 import { SIGNAL_CONFIG } from "@/app/lib/signal-config";
-import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, GRID_COLUMNS, signalRank, signalsApply, signalsFor, useSignalData, type GridSort } from "@/app/components/signals/SignalGrid";
+import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, GRID_COLUMNS, POSITIVE_COL_W, SIGNAL_COL_W, signalRank, signalsApply, signalsFor, useSignalData, type GridSort } from "@/app/components/signals/SignalGrid";
 import { WhyPanel, useWhyStore } from "@/app/components/holdings/WhyWeOwn";
 
 const TH = "border-b border-line px-2 py-2 text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-3";
-const TD = "border-b border-line-soft px-2 py-2 align-middle text-[13.5px]";
+const TD = "border-b border-line-soft px-2 py-2 align-middle text-[13.5px] break-words";
 
 
 export default function HoldingsBoard() {
@@ -72,11 +72,18 @@ export default function HoldingsBoard() {
 
   const table = (list: typeof rows.stocks, withSignals: boolean) => (
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse" style={{ minWidth: withSignals ? 1040 : 520 }}>
+      <table className="w-full table-fixed border-collapse" style={{ minWidth: withSignals ? 800 : 480 }}>
+        <colgroup>
+          <col />
+          <col style={{ width: 96 }} />
+          {withSignals && columns.map((c) => <col key={c.key} style={{ width: SIGNAL_COL_W }} />)}
+          {withSignals && <col style={{ width: POSITIVE_COL_W }} />}
+          <col style={{ width: 118 }} />
+        </colgroup>
         <thead>
           <tr>
             <SortTh k="name" label="Holding" sort={sort} onSort={setSort} firstDir="asc" />
-            <SortTh k="weight" label="Weight (live)" sort={sort} onSort={setSort} align="right" title="Live weight in the All-Equity book: units × latest price ÷ the book's value, cash included. A figure marked 'model' is the model weight, shown where no live weight is available." />
+            <SortTh k="weight" label="Weight" sort={sort} onSort={setSort} align="right" title="Live weight in the All-Equity book: units × latest price ÷ the book's value, cash included. A figure marked 'model' is the model weight, shown where no live weight is available." />
             {withSignals && <SignalHead columns={columns} sort={sort} onSort={setSort} />}
             <th className={TH}>Why we own it</th>
           </tr>

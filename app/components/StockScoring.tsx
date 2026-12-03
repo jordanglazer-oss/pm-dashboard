@@ -568,7 +568,7 @@ export function StockScoring({ stocks, onScoreStock, onUpdateCostBasis, onRefres
 
             {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
-              <table className={`data-table ${isFundsSection ? "min-w-[900px]" : "min-w-[1400px]"}`}>
+              <table className={"data-table"}>
                 <thead>
                   <tr>
                     <th className="cursor-pointer select-none pl-3.5 hover:text-ink" onClick={() => toggleSort("ticker")}>

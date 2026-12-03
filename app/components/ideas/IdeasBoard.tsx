@@ -28,10 +28,9 @@ import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { useGet } from "@/app/components/redesign/data";
 import { Card, Empty, Page, todayET } from "@/app/components/redesign/ui";
 import { ListsCard } from "@/app/components/ideas/ListsView";
-import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, GRID_COLUMNS, signalRank, signalsApply, signalsFor, useSignalData, type GridSort } from "@/app/components/signals/SignalGrid";
+import { SignalCells, SignalDetail, SignalHead, SignalToolbar, SortTh, GRID_COLUMNS, POSITIVE_COL_W, SIGNAL_COL_W, signalRank, signalsApply, signalsFor, useSignalData, type GridSort } from "@/app/components/signals/SignalGrid";
 
-const TH = "border-b border-line px-2 py-2 text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-3";
-const TD = "border-b border-line-soft px-2 py-2 align-middle text-[13.5px]";
+const TD = "border-b border-line-soft px-2 py-2 align-middle text-[13.5px] break-words";
 /** How far the price is above the target buy price, in %; a name with no target sorts last in either direction. */
 const targetGap = (s: Stock | undefined, dir: "asc" | "desc"): number => {
   const t = s?.bucket === "Watchlist" ? s.watch?.targetBuyPrice : undefined;
@@ -150,7 +149,7 @@ function TargetBuy({ stock }: { stock: Stock | undefined }) {
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-        className="h-8 w-[84px] rounded-control border border-line bg-surface px-2 text-right text-[13.5px] tabular-nums text-ink placeholder:text-ink-3"
+        className="h-8 w-full max-w-[84px] rounded-control border border-line bg-surface px-2 text-right text-[13.5px] tabular-nums text-ink placeholder:text-ink-3"
       />
       {gap != null && <span className={`mt-0.5 text-[11.5px] tabular-nums ${gap <= 0 ? "font-semibold text-pos" : "text-ink-3"}`}>{gap <= 0 ? "at or below target" : `${gap.toFixed(0)}% above`}</span>}
     </div>
@@ -211,16 +210,22 @@ export default function IdeasBoard() {
   const searching = query.trim().length > 0;
 
   const table = (list: typeof rows.active) => (
+    // Fixed columns that always fit the card: no sideways scroll on a PC. Only a screen under ~860px (a phone) scrolls.
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse" style={{ minWidth: 1210 }}>
+      <table className="w-full table-fixed border-collapse" style={{ minWidth: 800 }}>
+        <colgroup>
+          <col />
+          <col style={{ width: 56 }} />
+          <col style={{ width: 100 }} />
+          {columns.map((c) => <col key={c.key} style={{ width: SIGNAL_COL_W }} />)}
+          <col style={{ width: POSITIVE_COL_W }} />
+        </colgroup>
         <thead>
           <tr>
-            <SortTh k="name" label="Name" sort={sort} onSort={setSort} firstDir="asc" />
-            <th className={TH}>Where it came from</th>
+            <SortTh k="name" label="Name and where it came from" sort={sort} onSort={setSort} firstDir="asc" />
             <SortTh k="lists" label="Lists" sort={sort} onSort={setSort} align="center" title="Bullish research lists it is on now" />
             <SortTh k="target" label="Target buy" sort={sort} onSort={setSort} align="right" title="The price we would buy at, in the stock's own currency. Set for names on our watchlist. Click to sort by how close the price is to it." firstDir="asc" />
             <SignalHead columns={columns} sort={sort} onSort={setSort} />
-            <th className={TH} />
           </tr>
         </thead>
         <tbody>
@@ -232,23 +237,19 @@ export default function IdeasBoard() {
                   <td className={TD}>
                     {stock ? <Link href={`/stock/${encodeURIComponent(stock.ticker.toLowerCase())}`} className="font-semibold !text-ink hover:underline">{i.name}</Link> : <span className="font-semibold text-ink">{i.name}</span>}
                     <div className="text-[12px] tabular-nums text-ink-3">{displayTicker(i.ticker)}{i.sector ? ` · ${i.sector}` : ""}</div>
-                  </td>
-                  <td className={TD}>
-                    <div className="flex max-w-[330px] flex-wrap gap-1">
-                      {i.sources.map((s) => <span key={s} className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${s === WATCH_LIST_SOURCE ? "border-accent/40 bg-accent/10 text-ink" : s === "SIA mover" ? "border-pos/30 bg-pos-soft text-pos" : "border-line bg-surface-2 text-ink-2"}`}>{s}</span>)}
-                      {i.bearish.map((s) => <span key={`b-${s}`} className="whitespace-nowrap rounded-full border border-neg/30 bg-neg-soft px-2 py-0.5 text-[11.5px] font-medium text-neg" title="On a bearish list">{s}</span>)}
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {i.sources.map((s) => <span key={s} className={`rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${s === WATCH_LIST_SOURCE ? "border-accent/40 bg-accent/10 text-ink" : s === "SIA mover" ? "border-pos/30 bg-pos-soft text-pos" : "border-line bg-surface-2 text-ink-2"}`}>{s}</span>)}
+                      {i.bearish.map((s) => <span key={`b-${s}`} className="rounded-full border border-neg/30 bg-neg-soft px-2 py-0.5 text-[11.5px] font-medium text-neg" title="On a bearish list">{s}</span>)}
+                      <button type="button" onClick={() => togglePin(i.key)} aria-pressed={i.pinned} title={i.pinned ? "Pinned: stays in the list. Click to unpin." : "Pin to keep it in the list"} className={`rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${i.pinned ? "border-ink bg-ink text-white" : "border-dashed border-line bg-surface text-ink-3 hover:bg-surface-hover hover:text-ink-2"}`}>{i.pinned ? "Pinned" : "Pin"}</button>
                     </div>
                   </td>
                   <td className={`${TD} text-center text-[14px] font-semibold tabular-nums`}>{i.listCount}</td>
                   <td className={`${TD} text-right`}><TargetBuy key={stock?.ticker ?? i.key} stock={stock} /></td>
                   <SignalCells set={set} columns={columns} openKey={isOpen ? open!.signal : null} onOpen={(k) => setOpen(isOpen && open!.signal === k ? null : { key: i.key, signal: k })} />
-                  <td className={`${TD} text-right`}>
-                    <button type="button" onClick={() => togglePin(i.key)} aria-pressed={i.pinned} title={i.pinned ? "Pinned: stays in the list" : "Pin to keep it in the list"} className={`h-7 rounded-control border px-2.5 text-[12.5px] font-medium ${i.pinned ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink-2 hover:bg-surface-hover"}`}>{i.pinned ? "Pinned" : "Pin"}</button>
-                  </td>
                 </tr>
                 {isOpen && set && (
                   <tr>
-                    <td colSpan={columns.length + 6} className="border-b border-line bg-surface-2 px-4 py-3"><SignalDetail k={open!.signal} s={set[open!.signal]} set={set} ticker={i.ticker} /></td>
+                    <td colSpan={columns.length + 4} className="border-b border-line bg-surface-2 px-4 py-3"><SignalDetail k={open!.signal} s={set[open!.signal]} set={set} ticker={i.ticker} /></td>
                   </tr>
                 )}
               </React.Fragment>

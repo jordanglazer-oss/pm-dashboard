@@ -206,7 +206,7 @@ export function SignalCell({ k, s, onOpen, open }: { k: SignalKey; s: Signal; on
   const arrow = revRow && revRow.read !== "pending" ? (revRow.read === "positive" ? "▲" : revRow.read === "negative" ? "▼" : "→") : "";
   const old = staleLabel(s);
   return (
-    <button type="button" onClick={onOpen} aria-expanded={open} title={`${s.summary}${old ? ` · an input dates from ${old}` : ""} · click for the numbers`} className={`inline-flex min-h-[44px] w-full min-w-[112px] max-w-[190px] flex-col items-center justify-center gap-0.5 rounded-control border px-2 py-1 leading-tight ${c.cls} ${open ? "ring-2 ring-accent/40" : ""}`}>
+    <button type="button" onClick={onOpen} aria-expanded={open} title={`${s.summary}${old ? ` · an input dates from ${old}` : ""} · click for the numbers`} className={`inline-flex min-h-[44px] w-full min-w-0 max-w-[190px] flex-col items-center justify-center gap-0.5 break-words rounded-control border px-1.5 py-1 text-center leading-tight ${c.cls} ${open ? "ring-2 ring-accent/40" : ""}`}>
       <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold">
         {c.text}
         {k === "analysts" && arrow && <span aria-hidden>{arrow}</span>}
@@ -228,11 +228,11 @@ export function SignalCells({ set, columns, openKey, onOpen }: { set: SignalSet 
   return (
     <>
       {columns.map((c) => (
-        <td key={c.key} className="border-b border-line-soft px-1.5 py-2 text-center align-middle">
+        <td key={c.key} className="border-b border-line-soft px-1 py-2 text-center align-middle">
           {set ? <SignalCell k={c.key} s={set[c.key]} open={openKey === c.key} onOpen={() => onOpen(c.key)} /> : <span className="text-[12.5px] text-ink-3">n/a</span>}
         </td>
       ))}
-      <td className="border-b border-line-soft px-2 py-2 text-center align-middle text-[14px] font-semibold tabular-nums text-ink">{set ? `${set.positives} of ${set.withData}` : "—"}</td>
+      <td className="border-b border-line-soft px-1 py-2 text-center align-middle text-[13.5px] font-semibold tabular-nums text-ink">{set ? `${set.positives} of ${set.withData}` : "—"}</td>
     </>
   );
 }
@@ -244,14 +244,17 @@ export const signalRank = (set: SignalSet | null, k: SignalKey) => (set ? RANK[s
 /** Click a heading: first click sorts best / largest first, a second click reverses it. */
 export const nextSort = (cur: GridSort, key: string, firstDir: "asc" | "desc" = "desc"): GridSort => (cur.key === key ? { key, dir: cur.dir === "asc" ? "desc" : "asc" } : { key, dir: firstDir });
 
-const TH_BASE = "border-b border-line px-2 py-2 text-[11.5px] font-semibold uppercase tracking-wide";
-export function SortTh({ k, label, sort, onSort, align = "left", title, firstDir = "desc" }: { k: string; label: string; sort: GridSort; onSort: (s: GridSort) => void; align?: "left" | "right" | "center"; title?: string; firstDir?: "asc" | "desc" }) {
+const TH_BASE = "border-b border-line px-1.5 py-2 text-[11.5px] font-semibold uppercase tracking-wide";
+/** Column widths (px) for a grid's fixed layout, so a table always fits its card: no sideways scroll. */
+export const SIGNAL_COL_W = 104;
+export const POSITIVE_COL_W = 80;
+export function SortTh({ k, label, sort, onSort, align = "left", title, firstDir = "desc", compact = false }: { k: string; label: string; sort: GridSort; onSort: (s: GridSort) => void; align?: "left" | "right" | "center"; title?: string; firstDir?: "asc" | "desc"; /** A narrow column: the arrow shows only on the column the table is sorted by. */ compact?: boolean }) {
   const on = sort.key === k;
   return (
-    <th className={`${TH_BASE} ${align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left"}`} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} title={title}>
-      <button type="button" onClick={() => onSort(nextSort(sort, k, firstDir))} className={`inline-flex items-center gap-1 uppercase tracking-wide ${on ? "text-ink" : "text-ink-3 hover:text-ink-2"}`}>
+    <th className={`${TH_BASE} ${compact ? "!px-0.5" : ""} ${align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left"}`} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} title={title}>
+      <button type="button" onClick={() => onSort(nextSort(sort, k, firstDir))} className={`inline-flex max-w-full items-center gap-1 uppercase tracking-wide ${align === "center" ? "text-center" : align === "right" ? "text-right" : "text-left"} ${on ? "text-ink" : "text-ink-3 hover:text-ink-2"}`}>
         {label}
-        <span aria-hidden className="text-[10px]">{on ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}</span>
+        {(on || !compact) && <span aria-hidden className="text-[10px]">{on ? (sort.dir === "asc" ? "▲" : "▼") : "↕"}</span>}
       </button>
     </th>
   );
@@ -261,9 +264,9 @@ export function SignalHead({ columns, sort, onSort }: { columns: SignalColumn[];
   return (
     <>
       {columns.map((c) => (
-        <SortTh key={c.key} k={c.key} label={c.short} sort={sort} onSort={onSort} align="center" title={`${c.label}. Click to sort.`} />
+        <SortTh key={c.key} k={c.key} label={c.short} sort={sort} onSort={onSort} align="center" title={`${c.label}. Click to sort.`} compact />
       ))}
-      <SortTh k="positives" label="Positive" sort={sort} onSort={onSort} align="center" title="How many of the signals with data read positive. A count, not a score. Click to sort." />
+      <SortTh k="positives" label="Positive" sort={sort} onSort={onSort} align="center" title="How many of the signals with data read positive. A count, not a score. Click to sort." compact />
     </>
   );
 }

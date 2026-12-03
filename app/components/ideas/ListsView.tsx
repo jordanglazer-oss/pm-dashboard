@@ -17,7 +17,7 @@ import { tickerMatch } from "@/app/lib/rebalance";
 import { RANKED_LISTS } from "@/app/lib/research-ranked";
 import type { ResearchState } from "@/app/lib/defaults";
 import { displayTicker } from "@/app/lib/ticker";
-import { formatCell, listColumns, listEntries, newestAdded } from "@/app/lib/research-list-view";
+import { formatCell, listColumns, listEntries, listUpdatedOn, newestAdded } from "@/app/lib/research-list-view";
 import { Card, Empty, fmtAsOf } from "@/app/components/redesign/ui";
 
 const TH = "border-b border-line px-3 py-2 text-[11.5px] font-semibold uppercase tracking-wide text-ink-3 whitespace-nowrap";
@@ -29,7 +29,7 @@ export default function ListsView({ research, loading, query }: { research: Part
 
   const lists = useMemo(() => RANKED_LISTS.map((l) => {
     const entries = listEntries(data, l.key);
-    return { ...l, entries, newest: newestAdded(entries) };
+    return { ...l, entries, newest: newestAdded(entries), updated: listUpdatedOn(data, l.key) };
   }), [data]);
 
   const saved = uiPrefs["ideas.list"];
@@ -54,7 +54,7 @@ export default function ListsView({ research, loading, query }: { research: Part
               type="button"
               onClick={() => setUiPref("ideas.list", l.key)}
               aria-pressed={on}
-              title={`${l.label}: ${l.entries.length} names${l.newest ? `, newest added ${fmtAsOf(l.newest)}` : ""}`}
+              title={`${l.label}: ${l.entries.length} names${l.updated ? `, last updated ${fmtAsOf(l.updated)}` : ", no update date on file"}`}
               className={`flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-semibold ${on ? "border-accent bg-accent text-white" : l.entries.length ? "border-line bg-white text-ink hover:bg-surface-hover" : "border-line-soft bg-surface text-ink-3"}`}
             >
               <span>{l.short}</span>
@@ -69,7 +69,7 @@ export default function ListsView({ research, loading, query }: { research: Part
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3">
         <span className="font-serif text-[20px] text-accent">{current.label}</span>
         <span className="text-[13.5px] text-ink-2">
-          {q ? `${rows.length} of ${current.entries.length}` : current.entries.length} names · {current.newest ? `newest added ${fmtAsOf(current.newest)}` : "no date on file"}
+          {q ? `${rows.length} of ${current.entries.length}` : current.entries.length} names · {current.updated ? <span className="font-semibold text-ink">last updated {fmtAsOf(current.updated)}</span> : "no update date on file"}{current.newest ? ` · newest name added ${fmtAsOf(current.newest)}` : ""}
           {current.bearish ? " · a bearish list (names to avoid)" : ""}
         </span>
         <span className="ml-auto text-[13px] text-ink-2">

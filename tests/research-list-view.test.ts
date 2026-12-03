@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCell, listColumns, listEntries, newestAdded } from "@/app/lib/research-list-view";
+import { LIST_SOURCE, formatCell, listColumns, listEntries, listUpdatedOn, newestAdded } from "@/app/lib/research-list-view";
 
 describe("research list view", () => {
   const upticks = [
@@ -34,5 +34,20 @@ describe("research list view", () => {
   it("finds the newest date added", () => {
     expect(newestAdded(upticks)).toBe("2026-11-28");
     expect(newestAdded([{ ticker: "X", dateAdded: "11/3/2026" }])).toBeNull();
+  });
+
+  it("reads a list's last-updated day from the intake's scan dates, and never guesses one", () => {
+    const research = { scanDates: { "rbc-us-focus": "2026-12-01", "veritas-vlist": "not a date" }, rbcUsFocus: [{ ticker: "AAA", dateAdded: "2026-10-01" }] };
+    expect(listUpdatedOn(research, "rbcUsFocus")).toBe("2026-12-01");
+    expect(listUpdatedOn(research, "veritasVList")).toBeNull();
+    expect(listUpdatedOn(research, "fundstratTop")).toBeNull(); // no date on file
+    expect(listUpdatedOn(research, "newtonUpticks")).toBeNull(); // not read in through the intake
+    expect(listUpdatedOn(null, "rbcUsFocus")).toBeNull();
+  });
+
+  it("names an intake source only for lists the ranked table knows", async () => {
+    const { RANKED_LISTS } = await import("@/app/lib/research-ranked");
+    const keys = RANKED_LISTS.map((l) => l.key as string);
+    for (const k of Object.keys(LIST_SOURCE)) expect(keys).toContain(k);
   });
 });

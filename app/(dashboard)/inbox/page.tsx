@@ -29,6 +29,7 @@ const FACTSET_COLS: { kind: string; head: string; title: string }[] = [
 import Link from "next/link";
 import { PageHeading } from "@/app/components/PageHeading";
 import { DropBox } from "@/app/components/intake/DropBox";
+import { ListUpdates } from "@/app/components/intake/ListUpdates";
 
 type Status = {
   events: InboxEvent[];
@@ -273,6 +274,8 @@ export default function InboxPage() {
   // OR manual refresh button) use `refreshing` for visual feedback.
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  /** Bumped when a dropped file is filed, so the list dates are read again. */
+  const [filedTick, setFiledTick] = useState(0);
   // Hide-cached toggle — defaults to ON because once dedup is working,
   // cached events are mostly noise; the PM cares about fresh ingestions
   // and errors. State persists via uiPrefs (Redis) so the preference
@@ -633,7 +636,9 @@ export default function InboxPage() {
     <div className="flex flex-col gap-3.5">
       <PageHeading lede="Everything that arrived, by email or dropped here: what it was read as, and where the data went." />
       {/* The drop box: any file, placed by its name and filed through the email intake. */}
-      <DropBox onFiled={() => void load(true)} />
+      <DropBox onFiled={() => { setFiledTick((n) => n + 1); void load(true); }} />
+      {/* When each research list was last read in, so the newest version is never a guess. */}
+      <ListUpdates tick={filedTick} />
       {/* Toolbar: the shell's top bar already names the page, so the first row
           is state + controls — webhook health, the last-100 tallies, the
           cached-events filter, and Refresh. */}
@@ -936,14 +941,14 @@ export default function InboxPage() {
             body={`All ${cachedCount} recent event${cachedCount === 1 ? "" : "s"} ${cachedCount === 1 ? "is a" : "are"} cached re-ingestion${cachedCount === 1 ? "" : "s"} — no Anthropic spend, data unchanged. Switch to "Show all" to see them.`}
           />
         ) : (
-          <div className="overflow-x-auto">
-          <table className="data-table min-w-[700px]">
+          <div>
+          <table className="data-table table-fixed break-words">
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Status</th>
-                <th>Ticker · Source</th>
-                <th>Subject / Sender</th>
+                <th className="w-[13%]">Time</th>
+                <th className="w-[11%]">Status</th>
+                <th className="w-[15%]">Ticker · Source</th>
+                <th className="w-[24%]">Subject / Sender</th>
                 <th>Detail</th>
               </tr>
             </thead>
@@ -969,8 +974,8 @@ export default function InboxPage() {
                     {e.source && <span className="ml-1.5 text-[11px] text-ink-3">{e.source}</span>}
                   </td>
                   <td>
-                    {e.subject ? <div className="truncate max-w-[260px]" title={e.subject}>{e.subject}</div> : <div className="text-ink-faint">—</div>}
-                    {e.sender && <div className="max-w-[260px] truncate text-[11px] text-ink-3" title={e.sender}>{e.sender}</div>}
+                    {e.subject ? <div className="truncate" title={e.subject}>{e.subject}</div> : <div className="text-ink-faint">—</div>}
+                    {e.sender && <div className="truncate text-[11px] text-ink-3" title={e.sender}>{e.sender}</div>}
                   </td>
                   <td className="text-ink-2">
                     {e.message}
@@ -1014,8 +1019,8 @@ export default function InboxPage() {
             body="Once a PDF is fully ingested — by email, it appears here permanently."
           />
         ) : (
-          <div className="overflow-x-auto">
-          <table className="data-table min-w-[700px]">
+          <div>
+          <table className="data-table table-fixed break-words">
             <thead>
               <tr>
                 <th className="cursor-pointer select-none hover:text-ink" onClick={() => toggleReportsSort("ticker")}>Ticker{reportsArrow("ticker")}</th>
@@ -1050,7 +1055,7 @@ export default function InboxPage() {
                     </span>
                   </td>
                   <td className="n">{r.target}</td>
-                  <td className="text-ink-3 truncate max-w-[260px]" title={r.fileSize}>{r.fileSize}</td>
+                  <td className="truncate text-ink-3" title={r.fileSize}>{r.fileSize}</td>
                 </tr>
               ))}
             </tbody>

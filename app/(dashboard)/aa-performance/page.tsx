@@ -1088,7 +1088,7 @@ export default function AAPerformancePage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th className="sticky left-0 z-10 min-w-[270px] bg-surface pl-3.5">Name</th>
+                <th className="sticky left-0 z-10 min-w-[190px] bg-surface pl-3.5">Name</th>
                 <th>This year</th>
                 {PERF_COLUMNS.map((col) => (
                   <th key={col.key} className="n">

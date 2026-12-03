@@ -117,7 +117,7 @@ export function TradeLogPanel() {
             </div>
           )}
           <div className="max-h-[560px] overflow-auto">
-            <table className="data-table min-w-[1040px]">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th className="!pl-3.5">Date</th>
@@ -146,7 +146,7 @@ export function TradeLogPanel() {
                     <td className="n">{r.avgCost != null ? r.avgCost.toFixed(2) : r.note ? <span className="text-neg" title={r.note}>not on file</span> : "—"}</td>
                     <td className="n"><span className={r.gainPct == null ? "text-ink-3" : r.gainPct >= 0 ? "text-pos" : "text-neg"}>{r.gainPct == null ? "—" : (r.gainPct >= 0 ? "+" : "−") + Math.abs(r.gainPct).toFixed(1) + "%"}</span></td>
                     <td className="n"><span className={r.gain == null ? "text-ink-3" : r.gain >= 0 ? "text-pos" : "text-neg"}>{r.gain == null ? "—" : money(r.gain)}</span></td>
-                    <td className="!pr-3.5 min-w-[220px] max-w-[320px] whitespace-normal">
+                    <td className="!pr-3.5 min-w-[140px] max-w-[320px] whitespace-normal">
                       {why ? (
                         <span title={"Written " + why.at.slice(0, 10) + (why.date !== r.date ? " for the change on " + why.date : "")}>{why.reason}</span>
                       ) : adding === lineKey ? (
