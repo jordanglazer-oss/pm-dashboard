@@ -526,7 +526,7 @@ export default function StrategistsPage() {
           {outlooks.length ? (
             <ReportList reports={outlooks} overrides={overrides} showFirm />
           ) : (
-            <Empty>{outlookReports.loading ? "Loading…" : "None on file yet. Drop the PDF on the Inbox, or email it with a subject that starts \"Outlook: RBC –\" (or JPM, or Other – the firm)."}</Empty>
+            <Empty>{outlookReports.loading ? "Loading…" : "None on file yet. Drop the PDF on the Inbox, or email it with a subject that starts \"Outlook: RBC –\" (or JPM, or Other – the firm). For Newton or Lee: \"Outlook: Fundstrat – Newton –\"."}</Empty>
           )}
         </Card>
       </div>

@@ -76,10 +76,11 @@ export const NAMING: { group: string; note?: string; rules: NamingRule[] }[] = [
   },
   {
     group: "Year-ahead outlooks",
-    note: "kept a year, with the whole PDF",
+    note: "kept a year, with the whole PDF. Two strategists at one firm: put the strategist's name after the firm, so each is compared with their own previous outlook",
     rules: [
       { goesTo: "Year-ahead outlook, named by the firm", rule: "includes the year and Outlook, or Year Ahead", example: "RBC 2027 Global Investment Outlook.pdf", email: "Outlook: RBC – 2027 Global Investment Outlook", attach: "The PDF" },
-      { goesTo: "Year-ahead outlook, two strategists at one firm", rule: "Outlook - the firm - the strategist's name - the title", example: "Outlook - Fundstrat - Newton - 2027 Technical Outlook.pdf", email: "Outlook: Fundstrat – Newton – 2027 Technical Outlook", attach: "The PDF" },
+      { goesTo: "Mark Newton's year-ahead outlook (Fundstrat)", rule: "Outlook - Fundstrat - Newton - then the title", example: "Outlook - Fundstrat - Newton - 2027 Technical Outlook.pdf", email: "Outlook: Fundstrat – Newton – 2027 Technical Outlook", attach: "The PDF" },
+      { goesTo: "Tom Lee's year-ahead outlook (Fundstrat)", rule: "Outlook - Fundstrat - Lee - then the title", example: "Outlook - Fundstrat - Lee - 2027 Outlook.pdf", email: "Outlook: Fundstrat – Lee – 2027 Outlook", attach: "The PDF" },
       { goesTo: "Any other year-ahead outlook", rule: "starts with Outlook - then the firm (RBC, JPM or Other)", example: "Outlook - Other - BCA - 2027.pdf", email: "Outlook: Other – Firm – Title", attach: "The PDF" },
     ],
   },
