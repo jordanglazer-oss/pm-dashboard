@@ -34,10 +34,10 @@
 import { createHash } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { getRedis } from "./redis";
-import { blobConfigured, getDataUrl, putDataUrl } from "./blob-store";
+import { blobConfigured, deleteBlob, getDataUrl, putDataUrl } from "./blob-store";
 import { SONNET_MODEL, THINKING_OFF } from "./claude-model";
 import { createLogger } from "./logger";
-import { priorOutlookFor, sourceForFiling, sourceOf } from "./strategist-sources";
+import { planMove, priorOutlookFor, sourceForFiling, sourceOf } from "./strategist-sources";
 import { firstPages } from "./pdf-pages";
 import { AgentGatewayError, agentCall, parseAgentJson } from "./agents/gateway";
 
@@ -158,6 +158,10 @@ export type StrategistReport = {
   summary?: ReportSummary;
   /** Why there is no summary (the report is still stored). */
   summaryError?: string;
+  /** Set when a person moved the report to a card by hand ("none" = on no card): it stays there whatever its title says. */
+  sourceId?: string;
+  /** Where it sat before the last move (so a move can be seen and put back). */
+  movedFrom?: { kind: ReportKind; firm: ReportFirm; sourceId?: string; at: string };
 };
 
 // ── Subject → firm / kind / title ─────────────────────────────────
@@ -780,4 +784,125 @@ export async function getStrategistReportPdf(id: string): Promise<string | null>
   } catch {
     return null;
   }
+}
+
+// ── Moving or removing a filed report (by hand, from the Strategists page) ──
+
+/** A removed report's record is kept here for 30 days (the summary; its files are deleted). */
+export const REMOVED_KEY_PREFIX = "pm:strategist-report-removed:";
+const REMOVED_TTL_SECONDS = 30 * 24 * 60 * 60;
+const ID_RE = /^[A-Za-z0-9._-]{6,120}$/;
+
+export type ManageResult = { ok: true; report?: StrategistReport; note?: string } | { ok: false; error: string };
+
+async function rawReport(id: string): Promise<StrategistReport | null> {
+  if (!ID_RE.test(id)) return null;
+  const raw = await (await getRedis()).get(`${REPORT_KEY_PREFIX}${id}`);
+  if (!raw) return null;
+  try {
+    const r = JSON.parse(raw) as StrategistReport;
+    return r && typeof r.id === "string" ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Move ONE filed report to another area (a card, Other reports, Year-ahead
+ * outlooks, Thematic outlooks). Read-modify-write of that one record: its id,
+ * date, title, text and summary are kept. What changes: the type / firm / pin
+ * (planMove), its files (copied into the new area's folder, so the right
+ * clean-up schedule applies, then the old copies deleted), its expiry (the new
+ * area's retention, counted from the day it was filed), and "what changed"
+ * (cleared: it was measured against the wrong source). Moved INTO Thematic
+ * outlooks it is read once more for the stocks it names; if that reading
+ * fails the move still stands, without a stock list. A daily note is refused.
+ */
+export async function moveStrategistReport(id: string, to: string): Promise<ManageResult> {
+  const cur = await rawReport(id);
+  if (!cur) return { ok: false, error: "That report is not on file." };
+  if (cur.source === "note") return { ok: false, error: "A Fundstrat daily note stays on its strategist's card." };
+  const plan = planMove(cur, to);
+  if (!plan) return { ok: false, error: "It is already there, or that is not a place a report can go." };
+  const key = `${REPORT_KEY_PREFIX}${id}`;
+  const folder = folderFor(plan.kind);
+
+  // Files: copy into the new area's folder first; the old copies go only after the record is saved.
+  const stale: string[] = [];
+  const relocate = async (ref: string | undefined, ext: "txt" | "pdf"): Promise<{ ref?: string; data: string | null }> => {
+    if (!ref) return { data: null };
+    const data = await getDataUrl(ref);
+    if (!data || ref.startsWith(folder)) return { ref, data };
+    const next = `${folder}${id}.${ext}`;
+    try {
+      await putDataUrl(next, data);
+      stale.push(ref);
+      return { ref: next, data };
+    } catch (e) {
+      log.warn("could not copy a report file to its new folder; left where it was:", e);
+      return { ref, data };
+    }
+  };
+  const text = await relocate(cur.textRef, "txt");
+  const pdf = await relocate(cur.pdfRef, "pdf");
+
+  let summary = cur.summary ? { ...cur.summary } : undefined;
+  let note: string | undefined;
+  if (summary) {
+    delete summary.changeVsPrior;
+    delete summary.priorId;
+    if (plan.kind !== "thematic") delete summary.stocks;
+  }
+  if (plan.kind === "thematic" && cur.kind !== "thematic") {
+    const body = cur.text ?? (text.data ? Buffer.from(text.data.slice(text.data.indexOf(",") + 1), "base64").toString("utf8") : "");
+    if (body.length >= 200 || pdf.data) {
+      try {
+        const got = await extract(body, pdf.data ? { pdf: { dataUrl: pdf.data } } : null, null, "thematic");
+        summary = got.ex.summary;
+        if (!pdf.ref) delete summary.charts;
+      } catch (e) {
+        note = `Moved, but it could not be read again for its stocks (${e instanceof Error ? e.message : String(e)}), so no stocks are listed.`;
+      }
+    } else note = "Moved. Its text was not kept, so it could not be read again for its stocks.";
+  }
+  if ((plan.kind === "outlook" || plan.kind === "thematic") && !pdf.ref) note = `${note ? `${note} ` : "Moved. "}The original PDF was not kept when it was first filed, so there is no PDF to open.`;
+
+  const { sourceId: _was, ...rest } = cur;
+  void _was;
+  const report: StrategistReport = {
+    ...rest,
+    kind: plan.kind,
+    firm: plan.firm,
+    ...(plan.sourceId ? { sourceId: plan.sourceId } : {}),
+    ...(text.ref ? { textRef: text.ref } : {}),
+    ...(pdf.ref ? { pdfRef: pdf.ref } : {}),
+    ...(summary ? { summary } : {}),
+    movedFrom: { kind: cur.kind, firm: cur.firm, ...(cur.sourceId ? { sourceId: cur.sourceId } : {}), at: new Date().toISOString() },
+  };
+  const redis = await getRedis();
+  // Gone while we worked (expired or removed)? Do not bring it back.
+  if (!(await redis.exists(key))) return { ok: false, error: "That report is no longer on file." };
+  await redis.set(key, JSON.stringify(report), { KEEPTTL: true });
+  const age = Math.max(0, Math.floor((Date.now() - Date.parse(cur.receivedAt || "")) / 1000) || 0);
+  await redis.expire(key, Math.max(24 * 60 * 60, ttlFor(plan.kind) - age));
+  for (const ref of stale) await deleteBlob(ref);
+  return { ok: true, report: { ...report, text: undefined }, ...(note ? { note } : {}) };
+}
+
+/**
+ * Remove ONE filed report: its record (summary included) and its files. The
+ * record is first copied to pm:strategist-report-removed:<id> for 30 days, so
+ * a summary removed by mistake can be recovered; the files cannot. The same
+ * document can be filed again afterwards. A daily note is refused.
+ */
+export async function removeStrategistReport(id: string): Promise<ManageResult> {
+  const cur = await rawReport(id);
+  if (!cur) return { ok: false, error: "That report is not on file." };
+  if (cur.source === "note") return { ok: false, error: "A Fundstrat daily note cannot be removed here." };
+  const redis = await getRedis();
+  await redis.set(`${REMOVED_KEY_PREFIX}${id}`, JSON.stringify({ ...cur, removedAt: new Date().toISOString() }), { EX: REMOVED_TTL_SECONDS });
+  await redis.del(`${REPORT_KEY_PREFIX}${id}`);
+  if (cur.textRef) await deleteBlob(cur.textRef);
+  if (cur.pdfRef) await deleteBlob(cur.pdfRef);
+  return { ok: true };
 }

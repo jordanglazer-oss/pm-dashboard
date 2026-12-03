@@ -90,8 +90,54 @@ function matchesOne(m: SourceMatch, r: Pick<StrategistReport, "firm" | "kind" | 
 
 /** The source a report belongs to: the most specific match (author / title beats firm + kind alone), else null. */
 export function sourceOf(r: StrategistReport, sources: StrategistSource[] = STRATEGIST_SOURCES): StrategistSource | null {
+  // A report a person moved by hand stays where it was put ("none" = on no card).
+  if (r.sourceId === PLACE_OTHER) return null;
+  if (r.sourceId) {
+    const set = sources.find((s) => s.id === r.sourceId);
+    if (set) return set;
+  }
   const hits = sources.filter((s) => matchesSource(s, r));
   return hits.find((s) => s.match.author || s.match.title) ?? hits[0] ?? null;
+}
+
+// ── Moving a filed report to another area (by hand) ───────────────
+
+/** "On no card" (the Other reports list). Stored as the report's `sourceId`. */
+export const PLACE_OTHER = "none";
+export type Place = { id: string; label: string };
+
+/** Every area a filed report can sit in: each card, Other reports, and the two shelves. */
+export function places(sources: StrategistSource[] = STRATEGIST_SOURCES): Place[] {
+  return [
+    ...sources.map((s) => ({ id: s.id, label: `${s.name} (${s.firm.split(" · ")[0]})` })),
+    { id: PLACE_OTHER, label: "Other reports (no card)" },
+    { id: "outlook", label: "Year-ahead outlooks" },
+    { id: "thematic", label: "Thematic outlooks" },
+  ];
+}
+
+/** Where a report sits now, as one of `places()`. */
+export function placeOf(r: StrategistReport, sources: StrategistSource[] = STRATEGIST_SOURCES): string {
+  if (r.kind === "outlook" || r.kind === "thematic") return r.kind;
+  return sourceOf(r, sources)?.id ?? PLACE_OTHER;
+}
+
+export type MovePlan = { kind: ReportKind; firm: ReportFirm; sourceId?: string };
+
+/**
+ * What changes on a report when it is moved to `to`. Pure. Null when `to` is
+ * not a place or is where the report already sits. A card sets the report's
+ * type to the card's own (a technical card → technical) and pins it there;
+ * a shelf sets the type and drops the pin.
+ */
+export function planMove(r: StrategistReport, to: string, sources: StrategistSource[] = STRATEGIST_SOURCES): MovePlan | null {
+  if (!places(sources).some((p) => p.id === to) || placeOf(r, sources) === to) return null;
+  if (to === "outlook" || to === "thematic") return { kind: to, firm: r.firm };
+  const shelf = r.kind === "outlook" || r.kind === "thematic";
+  if (to === PLACE_OTHER) return { kind: shelf ? "strategy" : r.kind, firm: r.firm, sourceId: PLACE_OTHER };
+  const s = sources.find((x) => x.id === to)!;
+  const kind: ReportKind = s.match.kind ?? (s.group === "technicals" ? "technical" : shelf || r.kind === "technical" ? "strategy" : r.kind);
+  return { kind, firm: s.match.firm ?? r.firm, sourceId: s.id };
 }
 
 /** A source's reports, newest first. */

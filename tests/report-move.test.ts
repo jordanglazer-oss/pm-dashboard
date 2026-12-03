@@ -1,0 +1,43 @@
+import { describe, it, expect } from "vitest";
+import { PLACE_OTHER, placeOf, places, planMove, sourceOf } from "@/app/lib/strategist-sources";
+import type { StrategistReport } from "@/app/lib/strategist-reports";
+
+const rep = (over: Partial<StrategistReport>): StrategistReport => ({
+  id: "2026-12-01-rbc-strategy-abc", date: "2026-12-01", receivedAt: "2026-12-01T15:00:00Z", firm: "RBC", kind: "strategy", title: "The Pulse of the Market", subject: "Strategy: RBC", source: "pdf", chars: 1000,
+  ...over,
+} as StrategistReport);
+
+describe("moving a filed report to another area", () => {
+  it("lists every card, Other reports and the two shelves", () => {
+    const ids = places().map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining(["calvasina", "sluymer", "newton", "lee", PLACE_OTHER, "outlook", "thematic"]));
+  });
+
+  it("knows where a report sits now", () => {
+    expect(placeOf(rep({}))).toBe("calvasina");
+    expect(placeOf(rep({ kind: "thematic" }))).toBe("thematic");
+    expect(placeOf(rep({ firm: "Other", title: "Something else" }))).toBe(PLACE_OTHER);
+  });
+
+  it("a card pins the report there and takes the card's type", () => {
+    expect(planMove(rep({}), "mahaffy")).toEqual({ kind: "strategy", firm: "RBC", sourceId: "mahaffy" });
+    expect(planMove(rep({}), "sluymer")).toEqual({ kind: "technical", firm: "RBC", sourceId: "sluymer" });
+    // Off a shelf onto a strategist's card: an ordinary strategy report again.
+    expect(planMove(rep({ kind: "thematic", firm: "Other" }), "lakos-bujas")).toEqual({ kind: "strategy", firm: "JPM", sourceId: "lakos-bujas" });
+    // A pinned report shows on that card whatever its title says, and "none" keeps it off every card.
+    expect(sourceOf(rep({ sourceId: "mahaffy" }))?.id).toBe("mahaffy");
+    expect(sourceOf(rep({ sourceId: PLACE_OTHER }))).toBeNull();
+  });
+
+  it("a shelf sets the type and drops the pin; Other reports keeps it off every card", () => {
+    expect(planMove(rep({ sourceId: "mahaffy" }), "thematic")).toEqual({ kind: "thematic", firm: "RBC" });
+    expect(planMove(rep({}), "outlook")).toEqual({ kind: "outlook", firm: "RBC" });
+    expect(planMove(rep({ kind: "outlook" }), PLACE_OTHER)).toEqual({ kind: "strategy", firm: "RBC", sourceId: PLACE_OTHER });
+  });
+
+  it("refuses the place it is already in, and a place that does not exist", () => {
+    expect(planMove(rep({}), "calvasina")).toBeNull();
+    expect(planMove(rep({ kind: "thematic" }), "thematic")).toBeNull();
+    expect(planMove(rep({}), "nowhere")).toBeNull();
+  });
+});

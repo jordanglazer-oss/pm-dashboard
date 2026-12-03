@@ -1,0 +1,48 @@
+import { NextRequest, NextResponse } from "next/server";
+import { moveStrategistReport, removeStrategistReport } from "@/app/lib/strategist-reports";
+import { createLogger } from "@/app/lib/logger";
+
+/**
+ * POST /api/strategist-reports/manage — a person correcting where ONE filed
+ * report sits, from the Strategists page (Dec 2026).
+ *
+ *   { id, action: "move", to, confirm: "MOVE" }
+ *       → the report moves to another area (a card id, "none" = Other reports,
+ *         "outlook", "thematic"). Same record, same summary; see
+ *         moveStrategistReport for exactly what changes.
+ *   { id, action: "remove", confirm: "REMOVE" }
+ *       → the report, its summary and its files are removed. The record is
+ *         kept at pm:strategist-report-removed:<id> for 30 days first.
+ *
+ * Touches only that report's own key and files. Without the confirm word
+ * nothing happens. Fundstrat daily notes are refused.
+ */
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+const log = createLogger("Strategist-manage");
+
+export async function POST(req: NextRequest) {
+  const body = (await req.json().catch(() => null)) as { id?: unknown; action?: unknown; to?: unknown; confirm?: unknown } | null;
+  const id = typeof body?.id === "string" ? body.id.trim() : "";
+  if (!id) return NextResponse.json({ error: "A report id is required." }, { status: 400 });
+  try {
+    if (body?.action === "move") {
+      if (body.confirm !== "MOVE") return NextResponse.json({ error: "Not confirmed; nothing was changed." }, { status: 400 });
+      const res = await moveStrategistReport(id, typeof body.to === "string" ? body.to : "");
+      log.info("move", id, "->", body.to, res.ok ? "ok" : res.error);
+      return res.ok ? NextResponse.json(res) : NextResponse.json({ error: res.error }, { status: 409 });
+    }
+    if (body?.action === "remove") {
+      if (body.confirm !== "REMOVE") return NextResponse.json({ error: "Not confirmed; nothing was changed." }, { status: 400 });
+      const res = await removeStrategistReport(id);
+      log.info("remove", id, res.ok ? "ok" : res.error);
+      return res.ok ? NextResponse.json(res) : NextResponse.json({ error: res.error }, { status: 409 });
+    }
+    return NextResponse.json({ error: "Unknown action." }, { status: 400 });
+  } catch (e) {
+    log.error("failed:", e);
+    return NextResponse.json({ error: "It did not go through; nothing may have changed. Reload the page to see where the report sits." }, { status: 500 });
+  }
+}

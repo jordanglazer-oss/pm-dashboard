@@ -9,8 +9,8 @@ const log = createLogger("Strategist-reports");
  *                                        (facts + summaries, no full text)
  * GET /api/strategist-reports?id=<id>  → one report with its full text
  *
- * READ-ONLY. Reports are filed only by the email ingest; there is
- * deliberately no client write path.
+ * READ-ONLY. Reports are filed only by the intake (email or the drop box).
+ * Moving or removing ONE filed report by hand is /api/strategist-reports/manage.
  */
 export async function GET(req: NextRequest) {
   const id = new URL(req.url).searchParams.get("id");
