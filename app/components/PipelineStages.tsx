@@ -107,7 +107,7 @@ export function usePipelineData(synthOverride?: SynthRow[] | null): PipelineData
   useEffect(() => {
     let alive = true;
     const get = (url: string) => fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    get("/api/kv/research").then((j) => alive && setResearch((j?.research ?? {}) as Partial<ResearchState>));
+    get("/api/kv/research?lite=1").then((j) => alive && setResearch((j?.research ?? {}) as Partial<ResearchState>));
     get("/api/suggested-watchlist").then((j) => alive && setSuggested({ rows: j?.rows ?? [], passed: j?.passed ?? [] }));
     if (!skipSynth) get("/api/synthesis-screen").then((j) => alive && setSynthFetched(Array.isArray(j?.rows) ? j.rows : []));
     get("/api/thesis-watch").then((j) => alive && setKill({ holdings: j?.holdings ?? [], coverage: j?.coverage ?? { portfolioCount: 0, underwritten: 0, missing: [] } }));

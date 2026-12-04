@@ -215,7 +215,7 @@ export function PerformancePanel({ s }: { s: DailySummary }) {
   useEffect(() => {
     let alive = true;
     const load = () =>
-      fetch("/api/kv/pim-performance", { cache: "no-store" })
+      fetch("/api/kv/pim-performance?group=pim", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((d: PimPerformanceData | null) => alive && d && Array.isArray(d.models) && setPerf(d))
         .catch(() => {});

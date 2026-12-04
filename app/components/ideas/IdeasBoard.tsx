@@ -159,7 +159,7 @@ function TargetBuy({ stock }: { stock: Stock | undefined }) {
 
 export default function IdeasBoard() {
   const { stocks, analystSnapshots, uiPrefs, setUiPref } = useStocks();
-  const research = useGet<Partial<ResearchState>>("/api/kv/research", (raw) => (raw as { research?: Partial<ResearchState> })?.research ?? null);
+  const research = useGet<Partial<ResearchState>>("/api/kv/research?lite=1", (raw) => (raw as { research?: Partial<ResearchState> })?.research ?? null);
   const suggested = useGet<Stock[]>("/api/kv/stocks-suggested", (raw) => (raw as { stocks?: Stock[] })?.stocks ?? null);
   const history = useGet<RankedHistory>("/api/ranked-source-history", (raw) => ((raw as { history?: RankedHistory })?.history ?? (raw as RankedHistory)) || null);
   // The individual stocks on file: a name with no FactSet figures today (one just added) is pulled on its own.

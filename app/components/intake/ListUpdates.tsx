@@ -23,7 +23,7 @@ export function ListUpdates({ tick = 0 }: { tick?: number }) {
 
   useEffect(() => {
     let alive = true;
-    fetch(`/api/kv/research?t=${Date.now()}`, { cache: "no-store" })
+    fetch(`/api/kv/research?lite=1&t=${Date.now()}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d) => { if (alive) { setResearch(((d as { research?: Record<string, unknown> })?.research ?? null) as Record<string, unknown> | null); setFailed(false); } })
       .catch(() => { if (alive) setFailed(true); });

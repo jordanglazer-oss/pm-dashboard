@@ -54,7 +54,7 @@ export function useSummary(): State<DailySummary> {
 }
 
 export function usePerformance(): State<PimPerformanceData> {
-  return useGet<PimPerformanceData>("/api/kv/pim-performance", (raw) => (Array.isArray((raw as PimPerformanceData)?.models) ? (raw as PimPerformanceData) : null));
+  return useGet<PimPerformanceData>("/api/kv/pim-performance?group=pim", (raw) => (Array.isArray((raw as PimPerformanceData)?.models) ? (raw as PimPerformanceData) : null));
 }
 
 /** Latest prices for a list of tickers (the existing /api/prices POST). */

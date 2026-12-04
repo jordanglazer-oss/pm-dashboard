@@ -1041,7 +1041,8 @@ export function useReportData(
       // ── 7. PIM Model performance tracker history + yearly returns.
       let tracker: ReportTrackerPerformance | null = null;
       try {
-        const res = await fetch("/api/kv/pim-performance", { cache: "no-store" });
+        // Only this one series: the whole store is 37 series (3.6 MB).
+        const res = await fetch(`/api/kv/pim-performance?group=${encodeURIComponent(groupId)}&profile=${encodeURIComponent(profile)}`, { cache: "no-store" });
         if (res.ok) {
           const payload = (await res.json()) as PimPerformanceData | null;
           const model = payload?.models?.find(

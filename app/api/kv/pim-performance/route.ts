@@ -5,12 +5,26 @@ import type { PimPerformanceData, PimModelPerformance, PimDailyReturn } from "@/
 
 const KEY = "pm:pim-performance";
 
-export async function GET() {
+/**
+ * GET                                   → every series (what the writers load: the tracker, Models).
+ * GET ?group=pim[&profile=balanced]     → only that group's series (or that one series), marked `partial: true`.
+ *   For pages that only SHOW performance (the Snapshot, the Client Report, the brief panel): the whole store is
+ *   37 series of ~1,700 days each (3.6 MB, Dec 2026) and they use one group or one series of it. The stored data
+ *   is not changed, and a PUT keeps any series missing from its body, so a partial copy can never drop one.
+ */
+export async function GET(req?: NextRequest) {
   try {
     const redis = await getRedis();
     const raw = await redis.get(KEY);
     if (!raw) {
       return NextResponse.json({ models: [], lastUpdated: null });
+    }
+    const group = req?.nextUrl?.searchParams.get("group");
+    const profile = req?.nextUrl?.searchParams.get("profile");
+    if (group) {
+      const all = JSON.parse(raw) as PimPerformanceData;
+      const models = (Array.isArray(all.models) ? all.models : []).filter((m) => m.groupId === group && (!profile || m.profile === profile));
+      return NextResponse.json({ ...all, models, partial: true });
     }
     return NextResponse.json(JSON.parse(raw));
   } catch (e) {
