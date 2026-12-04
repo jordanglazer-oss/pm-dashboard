@@ -641,18 +641,30 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
 
   /* ─── Load from KV on mount ─── */
   useEffect(() => {
+    // ONE request for everything the dashboard opens with (/api/kv/boot runs the same eleven GET handlers on
+    // the server and returns each answer unchanged). Any part it could not supply, or the whole request
+    // failing, falls back to that part's own route: exactly the eleven requests this used to make.
+    const boot: Promise<{ parts?: Record<string, unknown> } | null> = fetch("/api/kv/boot", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each part is that route's own JSON, read below as before
+    const part = (name: string, path: string, fallback: unknown): Promise<any> =>
+      boot.then((b) => {
+        const got = b?.parts?.[name];
+        return got != null && typeof got === "object" ? got : fetch(path).then((r) => r.json()).catch(() => fallback);
+      });
     Promise.all([
-      fetch("/api/kv/stocks").then((r) => r.json()).catch(() => ({ stocks: [] })),
-      fetch("/api/kv/market").then((r) => r.json()).catch(() => ({ market: defaultMarketData })),
-      fetch("/api/kv/brief").then((r) => r.json()).catch(() => ({ brief: null })),
-      fetch("/api/kv/chart-analysis").then((r) => r.json()).catch(() => ({ chartAnalyses: {} })),
-      fetch("/api/kv/scanner").then((r) => r.json()).catch(() => ({ scanner: null })),
-      fetch("/api/kv/pim-models").then((r) => r.json()).catch(() => ({ groups: pimModelSeedFallback })),
-      fetch("/api/kv/pim-portfolio-state").then((r) => r.json()).catch(() => ({ groupStates: [], lastUpdated: "" })),
-      fetch("/api/kv/ui-prefs").then((r) => r.json()).catch(() => ({ uiPrefs: {} })),
-      fetch("/api/kv/analyst-snapshots").then((r) => r.json()).catch(() => ({ snapshots: {} })),
-      fetch("/api/kv/analyst-reports").then((r) => r.json()).catch(() => ({ reports: {} })),
-      fetch("/api/kv/pim-model-baseline").then((r) => r.json()).catch(() => ({ baseline: null })),
+      part("stocks", "/api/kv/stocks", { stocks: [] }),
+      part("market", "/api/kv/market", { market: defaultMarketData }),
+      part("brief", "/api/kv/brief", { brief: null }),
+      part("chartAnalysis", "/api/kv/chart-analysis", { chartAnalyses: {} }),
+      part("scanner", "/api/kv/scanner", { scanner: null }),
+      part("pimModels", "/api/kv/pim-models", { groups: pimModelSeedFallback }),
+      part("pimPortfolioState", "/api/kv/pim-portfolio-state", { groupStates: [], lastUpdated: "" }),
+      part("uiPrefs", "/api/kv/ui-prefs", { uiPrefs: {} }),
+      part("analystSnapshots", "/api/kv/analyst-snapshots", { snapshots: {} }),
+      part("analystReports", "/api/kv/analyst-reports", { reports: {} }),
+      part("pimModelBaseline", "/api/kv/pim-model-baseline", { baseline: null }),
     ]).then(async ([stocksRes, marketRes, briefRes, chartRes, scannerRes, pimRes, portfolioStateRes, uiPrefsRes, analystSnapshotsRes, analystReportsRes, baselineRes]) => {
       // Resolve the authoritative baseline (Redis first, seed fallback) and
       // promote it into state for all downstream rebalance math. The seed
