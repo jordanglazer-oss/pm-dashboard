@@ -12,7 +12,8 @@ import React from "react";
 import Link from "next/link";
 import { useStocks } from "@/app/lib/StockContext";
 import { useFacts } from "./data";
-import { GROUPS, manualStatus, type Fact } from "./facts";
+import { GROUPS, MANUAL_SHORT, manualStatus, type Fact } from "./facts";
+import { closeLabel, lastMarketClose } from "@/app/lib/last-close";
 import { AsOf, BTN, Card, daysOld, Empty, fmtAsOf, Loading, More, Page, Spark, Table, Tag, TD, TDN, todayET, tone, type OptionDef } from "./ui";
 
 export const MARKET_OPTIONS: OptionDef[] = [
@@ -36,21 +37,22 @@ export function StaleBanner() {
   const { marketData } = useStocks();
   const rows = manualStatus(marketData, todayET());
   const stale = rows.filter((r) => !r.today);
+  const close = `${closeLabel(lastMarketClose())} close`;
   if (!stale.length) {
     return (
       <div className="flex flex-wrap items-center gap-2 rounded-card border border-pos-border bg-pos-soft px-4 py-2.5 text-[14.5px] text-pos">
-        <span className="font-semibold">All {rows.length} hand-entered numbers were updated today.</span>
+        <span className="font-semibold">All {rows.length} daily numbers are entered for the {close}.</span>
       </div>
     );
   }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-card border border-warn-border bg-warn-soft px-4 py-2.5 text-[14.5px] text-warn">
       <span className="font-semibold">
-        {stale.length} of {rows.length} hand-entered numbers not updated today
+        {rows.length - stale.length} of {rows.length} daily numbers entered for the {close}
       </span>
-      <span className="text-ink-2">{stale.slice(0, 4).map((r) => r.field.label.replace("% of ", "")).join(" · ")}{stale.length > 4 ? ` · +${stale.length - 4} more` : ""}</span>
-      <Link href="/redesign/manual-inputs" className="ml-auto font-semibold !text-accent underline">
-        Update now (2 min)
+      <span className="text-ink-2">Still to enter: {stale.map((r) => MANUAL_SHORT[r.field.id] ?? r.field.label).join(" · ")}</span>
+      <Link href="/sentiment" className="ml-auto font-semibold !text-accent underline">
+        Enter them
       </Link>
     </div>
   );

@@ -6,6 +6,7 @@
  * fields on the regime read-outs are never read here. Pure — no fetch.
  */
 
+import { enteredForClose } from "@/app/lib/last-close";
 import type { ForwardLookingBundle, ForwardPointBundle, MarketData } from "@/app/lib/types";
 import type { MarketRegimeData, RatioReadout } from "@/app/lib/market-regime";
 
@@ -193,7 +194,14 @@ export const MANUAL_FIELDS: ManualField[] = [
   { id: "spOscillator", label: "S&P Oscillator", how: "MarketEdge (login needed) — the S&P Short Range Oscillator", store: "top", key: "spOscillator", step: "0.1", placeholder: "-2.1" },
 ];
 
+/** `today` = entered for the market close now in force (kept under its old name). */
 export type ManualStatus = { field: ManualField; value: number | null; editedAt: string | null; today: boolean };
+
+/** A short name per daily number, for "still to enter" lists. */
+export const MANUAL_SHORT: Record<string, string> = {
+  above200: "S&P > 200DMA", above50: "S&P > 50DMA", broadAbove200: "Broad > 200DMA", broadAbove50: "Broad > 50DMA",
+  newHighs: "new highs", newLows: "new lows", upVolume: "up volume", downVolume: "down volume", putCall: "put / call", spOscillator: "S&P oscillator",
+};
 
 /** Current value + last-edit stamp per manual field. `stamps` = pm:market.manualEditedAt (top-level fields). */
 export function manualStatus(m: MarketData | null | undefined, today: string): ManualStatus[] {
@@ -203,6 +211,11 @@ export function manualStatus(m: MarketData | null | undefined, today: string): M
     const raw = field.store === "breadth" ? bo[field.key] : (m as unknown as Record<string, unknown> | null)?.[field.key];
     const editedAt = (field.store === "breadth" ? bo.editedAt?.[field.key] : top[field.key]) ?? null;
     const day = editedAt ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(editedAt)) : null;
-    return { field, value: typeof raw === "number" && Number.isFinite(raw) ? raw : null, editedAt, today: day === today };
+    void day;
+    void today;
+    // "Current" = typed for the market close now in force (the same rule the Daily inputs form uses), so the
+    // page banner, Notifications and the form always agree. Thursday's close typed Thursday evening is still
+    // current on Friday morning; from 4 pm Friday it is not.
+    return { field, value: typeof raw === "number" && Number.isFinite(raw) ? raw : null, editedAt, today: enteredForClose(editedAt) };
   });
 }

@@ -29,6 +29,7 @@ import type { MarketRegimeData } from "@/app/lib/market-regime";
 import { regimeValence } from "@/app/lib/regime-transition";
 import { useStocks } from "@/app/lib/StockContext";
 import { AppIcon } from "./AppIcon";
+import { MANUAL_SHORT, manualStatus } from "@/app/components/redesign/facts";
 
 /** Numeric input with an inline save indicator.
  *  Value only persists when the user clicks the save icon (or presses Enter).
@@ -1136,29 +1137,19 @@ export function MorningBrief({
         const bo = marketData.breadthOverride ?? {};
         const editedMap = (bo.editedAt ?? {}) as Record<string, string | undefined>;
         const enteredToday = (f: string) => enteredForClose(editedMap[f]);
-        // 9 tracked fields: 6 core breadth + the up/down volume pair + 2 notes.
-        const CORE: [string, string][] = [
-          ["above200", "S&P > 200DMA"],
-          ["above50", "S&P > 50DMA"],
-          ["broadAbove200", "Broad > 200DMA"],
-          ["broadAbove50", "Broad > 50DMA"],
-          ["newHighs", "NYSE new highs"],
-          ["newLows", "NYSE new lows"],
-        ];
+        // ONE count, the same everywhere (the page banner, Notifications and this form): the 10 numbers typed in
+        // by hand, each "entered" when it was typed for the market close now in force (manualStatus). The two
+        // strategist notes arrive by email and are shown beside the count, never inside it.
+        const dailyRows = manualStatus(marketData, today);
+        const TOTAL = dailyRows.length;
+        const missing: string[] = dailyRows.filter((r) => !r.today).map((r) => MANUAL_SHORT[r.field.id] ?? r.field.label);
+        const done = TOTAL - missing.length;
         const volDone = enteredToday("upVolume") && enteredToday("downVolume");
         const newtonDone = Boolean(marketData.strategistNotes?.newton) && noteIsCurrent(marketData.strategistNotes?.newtonDate, marketData.strategistNotes?.newtonTiming ?? "prior-close");
         const leeDone = Boolean(marketData.strategistNotes?.lee) && noteIsCurrent(marketData.strategistNotes?.leeDate, marketData.strategistNotes?.leeTiming ?? "pre-market");
-        const missing: string[] = [
-          ...CORE.filter(([f]) => !enteredToday(f)).map(([, l]) => l),
-          ...(volDone ? [] : ["up/down volume"]),
-          ...(newtonDone ? [] : ["Newton note"]),
-          ...(leeDone ? [] : ["Lee note"]),
-        ];
-        const done = 9 - missing.length;
-        // "Mark all entered" = a per-day acknowledgement that the rest is
-        // intentionally skipped today. Persisted via ui-prefs; auto-expires
-        // because the stored value must equal today's date.
-        const marked = uiPrefs["briefInputMarked"] === today;
+        // "Mark all entered" belongs to the old Brief page only (a per-day acknowledgement before generating a
+        // brief). On Sentiment the count is simply what has been entered.
+        const marked = only !== "input" && uiPrefs["briefInputMarked"] === today;
         const effectiveMissing = marked ? [] : missing;
 
         // Which close the breadth numbers describe — worked out, never typed:
@@ -1213,17 +1204,21 @@ export function MorningBrief({
         // breadth rows: a stamp per field in pm:market.manualEditedAt (also
         // stamped server-side on every save, so any entry path is covered).
         const topStamps = (marketData.manualEditedAt ?? {}) as Record<string, string | undefined>;
-        const topState = (f: string) => {
-          const ts = topStamps[f];
-          if (enteredForClose(ts)) return { label: "saved", cls: "text-pos" };
-          return ts ? { label: ts.slice(5, 10), cls: "text-warn" } : { label: "no date", cls: "text-ink-faint" };
-        };
         const saveTop = (f: "putCall" | "spOscillator", n: number) =>
           onUpdateMarketData({ [f]: n, manualEditedAt: { ...topStamps, [f]: new Date().toISOString() } } as Partial<MarketData>);
-        const rowState = (f: string) => {
-          if (enteredToday(f)) return { label: "saved", cls: "text-pos" };
-          const ts = editedMap[f];
-          return ts ? { label: ts.slice(5, 10), cls: "text-warn" } : { label: "empty", cls: "text-ink-faint" };
+        // What shows beside each box: a tick and the day it was last saved once it is in for this close; the
+        // day alone (amber) when the number on file is from an earlier close; "empty" when there is none.
+        const stampDay = (ts?: string) => {
+          const d = ts ? new Date(ts) : null;
+          return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }) : null;
+        };
+        const Saved = ({ ts, fresh, none = "empty", note }: { ts?: string; fresh: boolean; none?: string; note?: string }) => {
+          const day = stampDay(ts);
+          const cls = "inline-flex w-[58px] shrink-0 items-center justify-end gap-1 whitespace-nowrap text-right text-[12.5px]";
+          if (note) return <span className={`${cls} text-warn`}>{note}</span>;
+          if (fresh && day) return <span className={`${cls} font-medium text-pos`} title={`Saved ${day}`}><AppIcon name="check" size={12} />{day}</span>;
+          if (day) return <span className={`${cls} text-warn`} title={`Last saved ${day}: not yet entered for this close`}>{day}</span>;
+          return <span className={`${cls} text-ink-faint`}>{none}</span>;
         };
         const Ext = ({ href, title }: { href: string; title: string }) => (
           <a href={href} target="_blank" rel="noopener noreferrer" className="shrink-0 text-accent transition-colors" title={title}>
@@ -1231,7 +1226,7 @@ export function MorningBrief({
           </a>
         );
         const breadthInputCls =
-          "h-7 w-24 rounded-control border border-line bg-surface px-2.5 text-right font-mono text-[12.5px] text-ink outline-none transition-colors focus:border-accent-border";
+          "h-8 w-20 shrink-0 rounded-control border border-line bg-surface px-2.5 text-right font-mono text-[13px] text-ink outline-none transition-colors focus:border-accent-border sm:w-24";
         const words = (s?: string) => (s ? s.trim().split(/\s+/).filter(Boolean).length : 0);
         const ring = (2 * Math.PI * 15).toFixed(2);
 
@@ -1272,28 +1267,32 @@ export function MorningBrief({
                     <circle cx="18" cy="18" r="15" fill="none" strokeWidth="3.5" className="stroke-line" />
                     <circle
                       cx="18" cy="18" r="15" fill="none" strokeWidth="3.5" strokeLinecap="round"
-                      className={marked || done === 9 ? "stroke-pos" : "stroke-accent"}
+                      className={marked || done === TOTAL ? "stroke-pos" : "stroke-accent"}
                       strokeDasharray={ring}
-                      strokeDashoffset={(Number(ring) * (1 - (marked ? 9 : done) / 9)).toFixed(2)}
+                      strokeDashoffset={(Number(ring) * (1 - (marked ? TOTAL : done) / TOTAL)).toFixed(2)}
                     />
                   </svg>
                   <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] font-medium text-ink">
-                    {marked ? 9 : done}/9
+                    {marked ? TOTAL : done}/{TOTAL}
                   </span>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[13px] font-semibold text-ink">Daily input</div>
-                  <div className="truncate text-[11.5px] text-ink-3">
-                    {liveLoading
-                      ? "Fetching live data…"
-                      : marked
-                        ? "Marked entered for today."
-                        : done === 9
-                          ? "All fields entered — ready to generate."
-                          : `${missing.length} field${missing.length === 1 ? "" : "s"} left — ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}.`}
+                  <div className="text-[13.5px] font-semibold text-ink">
+                    {liveLoading ? "Daily numbers" : marked ? "Marked entered for today" : `${done} of ${TOTAL} daily numbers entered`}
                   </div>
+                  <div className="text-[12.5px] text-ink-3">for the {closeLabel(breadthAsOf)} close</div>
                 </div>
               </div>
+              {/* On Sentiment the banner right above already lists what is still to enter. */}
+              {only !== "input" && !liveLoading && !marked && missing.length > 0 && (
+                <div className="mt-2 text-[12.5px] text-ink-2"><span className="font-medium text-warn">Still to enter:</span> {missing.join(" · ")}</div>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
+                <span>Notes (arrive by email, not counted):</span>
+                <span className={newtonDone ? "font-medium text-pos" : "text-ink-2"}>{newtonDone ? "✓ Newton in" : "Newton not in yet"}</span>
+                <span className={leeDone ? "font-medium text-pos" : "text-ink-2"}>{leeDone ? "✓ Lee in" : "Lee not in yet"}</span>
+              </div>
+              {only !== "input" && (
               <div className="mt-3 flex gap-2">
                 <button
                   onClick={() => setUiPref("briefInputMarked", marked ? "" : today)}
@@ -1309,6 +1308,7 @@ export function MorningBrief({
                   Reset
                 </button>
               </div>
+              )}
             </section>
 
             <div className="grid gap-3.5 lg:grid-cols-2">
@@ -1316,12 +1316,11 @@ export function MorningBrief({
               <section className="panel">
                 <div className="panel-h">
                   <span className="t">Breadth</span>
-                  <span className="m">from your Barchart / BCMM read</span>
-                  <span className="ml-auto font-mono text-[11px] text-ink-faint">7 fields</span>
+                  <span className="m hidden sm:inline">from your Barchart / BCMM read</span>
                   <button
                     type="button"
                     onClick={clearAllBreadth}
-                    className="inline-flex h-7 shrink-0 items-center rounded-control border border-line bg-surface px-2.5 text-[12.5px] text-ink-2 transition-colors hover:border-neg-border hover:text-neg"
+                    className="ml-auto inline-flex h-7 shrink-0 items-center rounded-control border border-line bg-surface px-2.5 text-[12.5px] text-ink-2 transition-colors hover:border-neg-border hover:text-neg"
                     title="Clear every manual breadth value and its freshness tag."
                   >
                     Clear
@@ -1338,29 +1337,33 @@ export function MorningBrief({
                       ["newLows", "NYSE new lows", "", BC.nl, "142", "1"],
                     ] as [string, string, string, string, string, string][]
                   ).map(([field, label, unit, href, ph, step]) => {
-                    const st = rowState(field);
                     return (
                       <div key={field} className="flex items-center gap-2 px-3.5 py-2">
-                        <span className="text-[12.5px] text-ink">{label}{unit && <span className="ml-1 text-ink-faint">{unit}</span>}</span>
-                        <Ext href={href} title={`Open source: ${href}`} />
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-[13px] text-ink">
+                          <span>{label}{unit && <span className="ml-1 text-ink-faint">{unit}</span>}</span>
+                          <Ext href={href} title={`Open source: ${href}`} />
+                        </span>
                         <input
                           type="number" step={step} min={0} placeholder={ph}
                           value={numVal((bo as Record<string, unknown>)[field])}
                           onChange={(e) => updateBreadthField(field, e.target.value)}
-                          className={`ml-auto ${breadthInputCls}`}
+                          className={breadthInputCls}
                         />
-                        <span className={`w-11 shrink-0 text-right text-[11px] ${st.cls}`}>{st.label}</span>
+                        <Saved ts={editedMap[field]} fresh={enteredToday(field)} />
                       </div>
                     );
                   })}
                   {/* Up / down volume — one row, two boxes (only the ratio matters). */}
-                  <div className="flex items-center gap-2 px-3.5 py-2">
-                    <span className="text-[12.5px] text-ink">Up / down volume <span className="ml-1 text-ink-faint">bn</span></span>
-                    <Ext href={BC.broad} title={`Open source: ${BC.broad}`} />
+                  <div className="flex flex-wrap items-center gap-2 px-3.5 py-2">
+                    <span className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-x-1.5 text-[13px] text-ink sm:basis-0">
+                      <span>Up / down volume <span className="ml-1 text-ink-faint">bn</span></span>
+                      <Ext href={BC.broad} title={`Open source: ${BC.broad}`} />
+                    </span>
                     <input
                       type="number" step="0.01" min={0} placeholder="0.90"
                       value={numVal(bo.upVolume)}
                       onChange={(e) => updateBreadthField("upVolume", e.target.value)}
+                      aria-label="Up volume"
                       className={`ml-auto ${breadthInputCls} !w-[4.5rem]`}
                       title="NYSE advancing volume in billions — same unit as the down box; only the ratio matters."
                     />
@@ -1371,9 +1374,7 @@ export function MorningBrief({
                       className={`${breadthInputCls} !w-[4.5rem]`}
                       title="NYSE declining volume in billions — same unit as the up box."
                     />
-                    <span className={`w-11 shrink-0 text-right text-[11px] ${volDone ? "text-pos" : bo.upVolume != null || bo.downVolume != null ? "text-warn" : "text-ink-faint"}`}>
-                      {volDone ? "saved" : bo.upVolume != null || bo.downVolume != null ? "partial" : "empty"}
-                    </span>
+                    <Saved ts={[editedMap.upVolume, editedMap.downVolume].filter(Boolean).sort()[0]} fresh={volDone} note={!volDone && (enteredToday("upVolume") || enteredToday("downVolume")) ? "one of two" : undefined} />
                   </div>
                   {/* As-of date — worked out automatically; no box to fill in. */}
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 py-2">
@@ -1423,31 +1424,36 @@ export function MorningBrief({
                 <section className="panel">
                   <div className="panel-h">
                     <span className="t">Contrarian</span>
-                    <span className="m">inverted — a washed-out read is the bullish one</span>
-                    <span className="ml-auto font-mono text-[11px] text-ink-faint">2 fields</span>
+                    <span className="m hidden sm:inline">inverted: a washed-out read is the bullish one</span>
                   </div>
                   <div className="divide-y divide-line-soft">
                     <div className="flex items-center gap-2 px-3.5 py-2">
-                      <span className="text-[12.5px] text-ink">S&amp;P oscillator</span>
-                      <a href="https://app.marketedge.com/#!/markets" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline" title="MarketEdge S&P Oscillator">MarketEdge <AppIcon name="external" size={11} /></a>
-                      <span className="text-[11px] text-ink-faint">{marketData.spOscillator < 0 ? "oversold · bullish" : marketData.spOscillator > 0 ? "overbought · bearish" : "neutral"}</span>
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-[13px] text-ink">
+                        <span>S&amp;P oscillator</span>
+                        <a href="https://app.marketedge.com/#!/markets" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline" title="MarketEdge S&P Oscillator">MarketEdge <AppIcon name="external" size={11} /></a>
+                        <span className="text-[12.5px] text-ink-faint">{marketData.spOscillator < 0 ? "oversold · bullish" : marketData.spOscillator > 0 ? "overbought · bearish" : "neutral"}</span>
+                      </span>
                       <SaveableNumericInput
                         savedValue={marketData.spOscillator}
                         onSave={(n) => saveTop("spOscillator", n)}
                         allowNegative
-                        inputClassName={`ml-auto ${breadthInputCls}`}
+                        className="shrink-0"
+                        inputClassName={breadthInputCls}
                       />
-                      <span className={`w-11 shrink-0 text-right text-[11px] ${topState("spOscillator").cls}`} title="When this number was last entered">{topState("spOscillator").label}</span>
+                      <Saved ts={topStamps.spOscillator} fresh={enteredForClose(topStamps.spOscillator)} none="no date" />
                     </div>
                     <div className="flex items-center gap-2 px-3.5 py-2">
-                      <span className="text-[12.5px] text-ink">Put / call</span>
-                      <a href="https://www.cboe.com/us/options/market_statistics/daily/" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline" title="CBOE Total Put/Call">CBOE <AppIcon name="external" size={11} /></a>
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-[13px] text-ink">
+                        <span>Put / call</span>
+                        <a href="https://www.cboe.com/us/options/market_statistics/daily/" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline" title="CBOE Total Put/Call">CBOE <AppIcon name="external" size={11} /></a>
+                      </span>
                       <SaveableNumericInput
                         savedValue={marketData.putCall}
                         onSave={(n) => saveTop("putCall", n)}
-                        inputClassName={`ml-auto ${breadthInputCls}`}
+                        className="shrink-0"
+                        inputClassName={breadthInputCls}
                       />
-                      <span className={`w-11 shrink-0 text-right text-[11px] ${topState("putCall").cls}`} title="When this number was last entered">{topState("putCall").label}</span>
+                      <Saved ts={topStamps.putCall} fresh={enteredForClose(topStamps.putCall)} none="no date" />
                     </div>
                   </div>
                   <div className="grid grid-cols-1 gap-3 border-t border-line-soft px-3.5 py-3 sm:grid-cols-2">
@@ -1501,7 +1507,7 @@ export function MorningBrief({
             <section className="panel">
               <div className="panel-h">
                 <span className="t">Strategist notes</span>
-                <span className="m">copy-paste the daily reports — key takeaways feed the brief</span>
+                <span className="m hidden sm:inline">arrive by email; paste one here only if it did not</span>
                 <span className="ml-auto font-mono text-[11px] text-ink-faint">{(newtonDone ? 1 : 0) + (leeDone ? 1 : 0)} of 2 today</span>
               </div>
               <div className="grid gap-3.5 px-3.5 py-3 md:grid-cols-2">
@@ -1584,7 +1590,7 @@ export function MorningBrief({
             <section className="panel">
               <div className="panel-h">
                 <span className="t">Auto-fetched</span>
-                <span className="m">nothing to do — shown for confidence</span>
+                <span className="m hidden sm:inline">nothing to do: shown for confidence</span>
               </div>
               <div className="grid grid-cols-2 divide-x divide-line-soft lg:grid-cols-4">
                 <div className="px-3.5 py-2.5">
@@ -1631,7 +1637,8 @@ export function MorningBrief({
               </div>
             </section>
 
-            {/* ── Generate bar ── */}
+            {/* ── Generate bar: the old Brief page only. On Sentiment a number is saved as it is typed; nothing needs generating. ── */}
+            {only !== "input" && (
             <div className="flex flex-wrap items-center gap-3 rounded-card bg-ink px-3.5 py-3">
               <div className="min-w-0 text-white">
                 <div className="text-[13px] font-semibold">
@@ -1653,6 +1660,7 @@ export function MorningBrief({
                 {generating ? "Generating…" : "Generate brief"}
               </button>
             </div>
+            )}
           </>
         );
       })()}

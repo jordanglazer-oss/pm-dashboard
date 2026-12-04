@@ -27,7 +27,7 @@ export default function DailyInputPanel() {
       pad={false}
     >
       {open && (
-        <div className="px-4 py-4">
+        <div className="px-2.5 py-3 sm:px-4 sm:py-4">
           <TooltipLayer className="flex flex-col gap-3.5">
             <MorningBrief
               only="input"

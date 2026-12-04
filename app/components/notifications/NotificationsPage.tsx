@@ -115,7 +115,7 @@ function Housekeeping() {
     {
       label: "Daily inputs",
       ok: stale.length === 0,
-      text: stale.length === 0 ? `All ${inputs.length} hand-entered numbers were updated today.` : `${stale.length} of ${inputs.length} hand-entered numbers not updated today.`,
+      text: stale.length === 0 ? `All ${inputs.length} daily numbers are entered for the latest close.` : `${inputs.length - stale.length} of ${inputs.length} daily numbers entered for the latest close.`,
       href: "/sentiment",
       action: "Enter them on Sentiment",
     },
