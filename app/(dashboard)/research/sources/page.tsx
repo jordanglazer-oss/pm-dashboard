@@ -1297,6 +1297,15 @@ export default function ResearchPage() {
     });
   }
 
+  // The lists as they are SAVED: each screenshot keeps its id, label, section and date, never its picture data
+  // (that lives in file storage, attachments/<id>). The tidy-up saves that run while this page loads used to
+  // send the pictures they had just loaded for display, which is how 13 screenshots (3.4 MB) ended up saved
+  // inside pm:research (found Dec 2026).
+  const withoutPictures = (r: ResearchState): ResearchState => ({
+    ...r,
+    attachments: (r.attachments || []).map((a) => ({ id: a.id, label: a.label, section: a.section, addedAt: a.addedAt, dataUrl: "" })),
+  });
+
   // Last copy of pm:research the server confirmed (wire shape) + its
   // fingerprint. Null until the first load lands.
   const researchSyncRef = useRef<{ hash: string | null; base: Record<string, unknown> | null }>({ hash: null, base: null });
@@ -1417,7 +1426,7 @@ export default function ResearchPage() {
                   fetch("/api/kv/research", {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ research }),
+                    body: JSON.stringify({ research: withoutPictures(research) }),
                   }).catch(() => {});
                 }
               }
@@ -1459,7 +1468,7 @@ export default function ResearchPage() {
                   fetch("/api/kv/research", {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ research }),
+                    body: JSON.stringify({ research: withoutPictures(research) }),
                   }).catch(() => {});
                 }
               }
@@ -1485,7 +1494,7 @@ export default function ResearchPage() {
                 fetch("/api/kv/research", {
                   method: "PUT",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ research }),
+                  body: JSON.stringify({ research: withoutPictures(research) }),
                 }).catch(() => {});
               }
             }
@@ -1523,7 +1532,7 @@ export default function ResearchPage() {
                 fetch("/api/kv/research", {
                   method: "PUT",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ research }),
+                  body: JSON.stringify({ research: withoutPictures(research) }),
                 }).catch(() => {});
               }
             } catch { /* best-effort */ }
