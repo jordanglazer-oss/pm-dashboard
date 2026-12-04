@@ -1204,49 +1204,11 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
     // ── 1. Collect stock tickers (Portfolio + Watchlist + funds/ETFs) ──
     const stockTickers = stocks.map((s) => s.ticker);
 
-    // ── 2. Pull research blob tickers ──
-    // Tries to GET pm:research; if the call fails we just refresh
-    // stocks-only (degraded mode) rather than blocking the user.
-    type ResearchEntry = { ticker?: string; price?: number };
-    type ResearchBlob = {
-      newtonUpticks?: ResearchEntry[];
-      fundstratTop?: ResearchEntry[];
-      fundstratBottom?: ResearchEntry[];
-      fundstratSmidTop?: ResearchEntry[];
-      fundstratSmidBottom?: ResearchEntry[];
-      rbcCanadianFocus?: ResearchEntry[];
-      rbcUsFocus?: ResearchEntry[];
-      alphaPicks?: ResearchEntry[];
-      veritasVList?: ResearchEntry[];
-      rbcCadSmallCap?: ResearchEntry[];
-      fundstratLcCoreList?: ResearchEntry[];
-      fundstratSmidCoreList?: ResearchEntry[];
-    };
-    let research: ResearchBlob | null = null;
-    let researchTickers: string[] = [];
-    try {
-      const r = await fetch("/api/kv/research", { cache: "no-store" });
-      if (r.ok) {
-        const blob = (await r.json()) as ResearchBlob;
-        research = blob;
-        const collect = (arr: ResearchEntry[] | undefined) =>
-          (arr ?? []).map((e) => e?.ticker).filter((t): t is string => typeof t === "string" && t.length > 0);
-        researchTickers = [
-          ...collect(blob.newtonUpticks),
-          ...collect(blob.fundstratTop),
-          ...collect(blob.fundstratBottom),
-          ...collect(blob.fundstratSmidTop),
-          ...collect(blob.fundstratSmidBottom),
-          ...collect(blob.rbcCanadianFocus),
-          ...collect(blob.rbcUsFocus),
-          ...collect(blob.alphaPicks),
-          ...collect(blob.veritasVList),
-          ...collect(blob.rbcCadSmallCap),
-          ...collect(blob.fundstratLcCoreList),
-          ...collect(blob.fundstratSmidCoreList),
-        ];
-      }
-    } catch { /* non-fatal — refresh stocks-only */ }
+    // ── 2. Research lists: not fetched here (Dec 2026 speed review). This step used to download all of
+    // pm:research (3.6 MB on the live site) on every "Refresh prices" click and then read the list names off
+    // the wrong level of the answer (the route returns { research, hash }), so it never found a ticker and
+    // never changed a price: the download did nothing. The Ideas and research pages price their own names.
+    const researchTickers: string[] = [];
 
     // ── 3. Dedupe combined ticker set ──
     const allTickers = Array.from(new Set([...stockTickers, ...researchTickers]));
@@ -1290,38 +1252,6 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
       persistStocks(next);
       return next;
     });
-
-    // ── 6. Apply to pm:research for blob entries that carry an inline
-    // price (Newton Upticks and Alpha Picks store one; the Idea/RBC
-    // lists don't). One PUT only fires if at least one price changed.
-    if (research) {
-      const patched = { ...research };
-      let changed = false;
-      const applyPrice = (arr: ResearchEntry[] | undefined): ResearchEntry[] | undefined => {
-        if (!Array.isArray(arr)) return arr;
-        return arr.map((e) => {
-          if (!e?.ticker) return e;
-          const p = priceMap[e.ticker];
-          if (typeof p === "number" && p > 0 && p !== e.price) {
-            changed = true;
-            applied++;
-            return { ...e, price: p };
-          }
-          return e;
-        });
-      };
-      patched.newtonUpticks = applyPrice(patched.newtonUpticks);
-      patched.alphaPicks = applyPrice(patched.alphaPicks);
-      if (changed) {
-        try {
-          await fetch("/api/kv/research", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(patched),
-          });
-        } catch { /* non-fatal — display will refresh on next page load */ }
-      }
-    }
 
     // ── 7. Tickers Yahoo didn't return a usable price for ──
     const missing = allTickers.filter((t) => {
