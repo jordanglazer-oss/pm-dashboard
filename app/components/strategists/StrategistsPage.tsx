@@ -414,7 +414,7 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
     <section className="flex flex-col gap-2 rounded-card border border-line-soft bg-surface px-5 py-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-[19px] font-bold tracking-tight">{source.name}</span>
-        <span className="text-[14px] text-ink-3">{source.firm}</span>
+        {source.firm !== source.name && <span className="text-[14px] text-ink-3">{source.firm}</span>}
         {has ? <StanceTag stance={st.stance} byHand={st.byHand} /> : <Tag kind={source.pending ? "yellow" : "neutral"}>{source.pending ? "Source pending" : "No report yet"}</Tag>}
         <span className="ml-auto text-[13px] text-ink-3">{date ? fmtAsOf(date) : source.fundstrat ? "no recent note" : "no update on file"}</span>
       </div>
@@ -450,7 +450,7 @@ function SourceCard({ source, reports, view, overrides, onSaved }: { source: Str
         </button>
       )}
       {open && (
-        <DetailWindow title={source.name} sub={`${source.firm}${date ? ` · ${fmtAsOf(date)}` : ""}`} tag={has ? <StanceTag stance={st.stance} byHand={st.byHand} /> : null} onClose={() => setOpen(false)}>
+        <DetailWindow title={source.name} sub={[source.firm !== source.name ? source.firm : null, date ? fmtAsOf(date) : null].filter(Boolean).join(" · ")} tag={has ? <StanceTag stance={st.stance} byHand={st.byHand} /> : null} onClose={() => setOpen(false)}>
           {has && (
             <div className="text-[15px] leading-snug text-ink-2">
               <span className="text-ink-3">In their words: </span>

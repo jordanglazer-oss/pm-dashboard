@@ -23,6 +23,7 @@ const SERIES: { re: RegExp; subject: (name: string) => string; label: string }[]
   { re: /lakos|(?:jpm|j\.?p\.?\s?morgan).*(?:us\s+equity\s+strategy|equity\s+outlook)|(?:us\s+equity\s+strategy|equity\s+outlook).*(?:jpm|j\.?p\.?\s?morgan)/i, subject: () => "Strategy: JPM – US Equity Strategy", label: "Strategists · Dubravko Lakos-Bujas (J.P. Morgan US Equity Strategy)" },
   { re: /trend\s*(?:&|and)\s*cycle|the\s+long\s+view|technical\s+market\s+update|portfolio\s+advisory\s+group|sluymer/i, subject: (n) => `Technical: RBC – ${n}`, label: "Technicals · Robert Sluymer (RBC technical, PAG)" },
   { re: /asset\s+class\s+rank|equity\s+action\s+call/i, subject: () => "Strategy: Other – SIA – Equity Action Call", label: "Strategists · SIA equity action call" },
+  { re: /bienville/i, subject: (n) => `Strategy: Other – Bienville Capital – ${n}`, label: "Strategists · Bienville Capital" },
   { re: /timmer/i, subject: () => "Strategy: Other – Fidelity – Timmer", label: "Strategists · Jurrien Timmer (Fidelity)" },
   { re: /(?:rbc).*(?:currency|fx\b|foreign\s+exchange)|(?:currency|fx\b|foreign\s+exchange).*(?:rbc)/i, subject: (n) => `FX: RBC – ${n}`, label: "Strategists · RBC FX forecast" },
 ];

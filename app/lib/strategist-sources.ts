@@ -52,6 +52,8 @@ export const STRATEGIST_SOURCES: StrategistSource[] = [
   { id: "calvasina", name: "Lori Calvasina", firm: "RBC Capital Markets · The Pulse of the Market", group: "strategists", region: "us", match: { firm: "RBC", author: "calvasina", title: "pulse of the market|calvasina" }, subject: "Strategy: RBC – The Pulse of the Market" },
   { id: "mahaffy", name: "Sara Mahaffy", firm: "RBC Capital Markets · Canadian Compass", group: "strategists", region: "canada", match: { firm: "RBC", author: "mahaffy", title: "canadian compass|mahaffy" }, subject: "Strategy: RBC – Canadian Compass" },
   { id: "timmer", name: "Jurrien Timmer", firm: "Fidelity", group: "strategists", region: "us", match: { author: "timmer", title: "timmer" }, pending: "no feed yet", subject: "Strategy: Other – Fidelity – Timmer" },
+  // A firm, not a named person: matched by the firm's name in the subject, the title, the author line or the firm as read from the report.
+  { id: "bienville", name: "Bienville Capital", firm: "Bienville Capital", group: "strategists", region: "us", match: { author: "bienville", title: "bienville" }, pending: "no report on file yet", subject: "Strategy: Other – Bienville Capital" },
   { id: "sia-action", name: "SIA equity action call", firm: "SIA Charts", group: "strategists", region: "us", match: { title: "SIA.*equity action|equity action call|asset class rank" }, pending: "no report on file yet", subject: "Strategy: Other – SIA – Equity Action Call" },
   { id: "rbc-fx", name: "RBC FX forecast", firm: "RBC · Currency Outlook", group: "strategists", region: "canada", match: { firm: "RBC", kind: "fx" }, subject: "FX: RBC – …" },
   // ── Technicals ──
@@ -73,16 +75,17 @@ const re = (src: string) => new RegExp(src, "i");
  * least one of them must match (a report names its author in one place or the
  * other, rarely both).
  */
-export function matchesSource(source: StrategistSource, r: Pick<StrategistReport, "firm" | "kind" | "author" | "title" | "subject">): boolean {
+export function matchesSource(source: StrategistSource, r: Pick<StrategistReport, "firm" | "firmName" | "kind" | "author" | "title" | "subject">): boolean {
   return matchesOne(source.match, r) || (source.alt ?? []).some((m) => matchesOne(m, r));
 }
 
-function matchesOne(m: SourceMatch, r: Pick<StrategistReport, "firm" | "kind" | "author" | "title" | "subject">): boolean {
+function matchesOne(m: SourceMatch, r: Pick<StrategistReport, "firm" | "firmName" | "kind" | "author" | "title" | "subject">): boolean {
   if (m.firm && r.firm !== m.firm) return false;
   if (m.kind && r.kind !== m.kind) return false;
   if (m.author || m.title) {
     const byAuthor = m.author ? re(m.author).test(r.author ?? "") : false;
-    const byTitle = m.title ? re(m.title).test(`${r.title} ${r.subject ?? ""}`) : false;
+    // The firm as written ("Other" firms only) counts with the title: a source can be a firm, not a person.
+    const byTitle = m.title ? re(m.title).test(`${r.title} ${r.subject ?? ""} ${r.firmName ?? ""}`) : false;
     if (!byAuthor && !byTitle) return false;
   }
   return Boolean(m.firm || m.kind || m.author || m.title);
@@ -109,7 +112,7 @@ export type Place = { id: string; label: string };
 /** Every area a filed report can sit in: each card, Other reports, and the two shelves. */
 export function places(sources: StrategistSource[] = STRATEGIST_SOURCES): Place[] {
   return [
-    ...sources.map((s) => ({ id: s.id, label: `${s.name} (${s.firm.split(" · ")[0]})` })),
+    ...sources.map((s) => ({ id: s.id, label: s.firm.split(" · ")[0] === s.name ? s.name : `${s.name} (${s.firm.split(" · ")[0]})` })),
     { id: PLACE_OTHER, label: "Other reports (no card)" },
     { id: "outlook", label: "Year-ahead outlooks" },
     { id: "thematic", label: "Thematic outlooks" },
@@ -270,7 +273,7 @@ export type GroupRollup = {
 };
 
 /** A person is named by surname; a desk or product ("RBC strategist", "SIA equity action call") keeps its full name. */
-const lastName = (name: string) => (/^(RBC|SIA|J\.P\.|JPM|Fidelity|Fundstrat)\b/i.test(name) ? name : (name.split(/\s+/).pop() ?? name));
+const lastName = (name: string) => (/^(RBC|SIA|J\.P\.|JPM|Fidelity|Fundstrat|Bienville)\b/i.test(name) ? name : (name.split(/\s+/).pop() ?? name));
 
 /** Which source a report being filed belongs to, from its subject and the opening of its text (the author is not known until it is read). Null = none; never guessed. */
 export function sourceForFiling(firm: ReportFirm, kind: ReportKind, subjectTitle: string, textHead: string, sources: StrategistSource[] = STRATEGIST_SOURCES): StrategistSource | null {

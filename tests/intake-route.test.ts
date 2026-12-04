@@ -57,6 +57,7 @@ describe("the naming table shown on the drop box", () => {
     "Michael Cembalest · J.P. Morgan": /^Strategy: JPM – Eye on the Market$/,
     "Dubravko Lakos-Bujas · J.P. Morgan": /^Strategy: JPM – US Equity Strategy$/,
     "Robert Sluymer · RBC technical and PAG": /^Technical: RBC/,
+    "Bienville Capital": /^Strategy: Other – Bienville Capital – /,
     "SIA equity action call": /SIA – Equity Action Call$/,
     "Tom Lee daily note": /^Lee/,
     "Mark Newton daily note": /^Newton/,

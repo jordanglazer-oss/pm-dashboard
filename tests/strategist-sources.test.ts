@@ -71,7 +71,7 @@ describe("Strategist sources — which card a report lands on", () => {
   });
   it("there are no economists and every source has a group", () => {
     expect(STRATEGIST_SOURCES.every((s) => s.group === "strategists" || s.group === "technicals")).toBe(true);
-    expect(STRATEGIST_SOURCES.map((s) => s.id)).toEqual(["lee", "cembalest", "lakos-bujas", "calvasina", "mahaffy", "timmer", "sia-action", "rbc-fx", "newton", "sluymer"]);
+    expect(STRATEGIST_SOURCES.map((s) => s.id)).toEqual(["lee", "cembalest", "lakos-bujas", "calvasina", "mahaffy", "timmer", "bienville", "sia-action", "rbc-fx", "newton", "sluymer"]);
   });
   it("Newton and Lee read from the Fundstrat view, under the note's own id", () => {
     const src = STRATEGIST_SOURCES.find((s) => s.id === "newton")!;

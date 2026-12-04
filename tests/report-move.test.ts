@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { PLACE_OTHER, authorOf, placeOf, places, planMove, sameTile, shelfTiles, sourceOf, tileName } from "@/app/lib/strategist-sources";
-import { cleanTitle, type StrategistReport } from "@/app/lib/strategist-reports";
+import { cleanTitle, parseReportSubject, type StrategistReport } from "@/app/lib/strategist-reports";
+import { routeForFile } from "@/app/lib/intake-route";
 
 const rep = (over: Partial<StrategistReport>): StrategistReport => ({
   id: "2026-12-01-rbc-strategy-abc", date: "2026-12-01", receivedAt: "2026-12-01T15:00:00Z", firm: "RBC", kind: "strategy", title: "The Pulse of the Market", subject: "Strategy: RBC", source: "pdf", chars: 1000,
@@ -68,5 +69,17 @@ describe("moving a filed report to another area", () => {
     expect(authorOf(rep({ author: "Lori Calvasina" }))).toBe("Lori Calvasina");
     expect(authorOf(rep({ firm: "Fundstrat", kind: "outlook", title: "Newton - 2027 Technical Outlook" }))).toBe("Mark Newton");
     expect(authorOf(rep({ firm: "Other", title: "Global outlook 2027" }))).toBeNull();
+  });
+
+  it("Bienville Capital has its own card: by file name, by subject, or by the firm read from the report", () => {
+    const subject = routeForFile("Bienville Capital - Market Commentary Q4.pdf")?.subject ?? "";
+    expect(subject).toBe("Strategy: Other – Bienville Capital – Bienville Capital - Market Commentary Q4");
+    const parsed = parseReportSubject(subject)!;
+    expect(parsed).toMatchObject({ kind: "strategy", firm: "Other", firmName: "Bienville Capital" });
+    expect(sourceOf(rep({ firm: "Other", firmName: "Bienville Capital", title: "Market Commentary", subject }))?.id).toBe("bienville");
+    // The firm as the reader wrote it is enough, whatever the subject said.
+    expect(sourceOf(rep({ firm: "Other", firmName: "Bienville Capital Management", title: "Quarterly letter", subject: "Strategy: Other" }))?.id).toBe("bienville");
+    expect(sourceOf(rep({ firm: "Other", firmName: "BCA Research", title: "Quarterly letter", subject: "Strategy: Other" }))).toBeNull();
+    expect(places().find((p) => p.id === "bienville")?.label).toBe("Bienville Capital");
   });
 });
