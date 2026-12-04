@@ -1456,6 +1456,8 @@ export function MorningBrief({
                       <Saved ts={topStamps.putCall} fresh={enteredForClose(topStamps.putCall)} none="no date" />
                     </div>
                   </div>
+                  {/* The chart and deck drop boxes fed the AI brief: on Sentiment they are gone (files go in through the Inbox). */}
+                  {only !== "input" && (
                   <div className="grid grid-cols-1 gap-3 border-t border-line-soft px-3.5 py-3 sm:grid-cols-2">
                     <div>
                       <ImageUpload
@@ -1478,12 +1480,14 @@ export function MorningBrief({
                       <p className="mt-1 text-[11px] text-ink-3">Newton deck (PDF, optional) — parsed once, cached; relevance decays with age (&lt;14d full weight, 14–45d directional, &gt;45d context only).</p>
                     </div>
                   </div>
+                  )}
                   <p className="border-t border-line-soft px-3.5 py-2 text-[11px] text-ink-3">
                     CNN Fear &amp; Greed and AAII are auto-fetched — see Auto-fetched below.
                   </p>
                 </section>
 
-                {/* ── REPORTS DROPBOX ── */}
+                {/* ── REPORTS DROPBOX: the old Brief page only; on Sentiment reports go in through the Inbox. ── */}
+                {only !== "input" && (
                 <section className="panel">
                   <div className="panel-h">
                     <span className="t">Analyst / strategist reports</span>
@@ -1500,6 +1504,7 @@ export function MorningBrief({
                     <p className="mt-1 text-[11px] text-ink-3">Any sell-side strategy note, economics piece or thematic deck (PDF or screenshot, multiple OK). Parsed once on upload, then cached; same age decay as the Newton deck.</p>
                   </div>
                 </section>
+                )}
               </div>
             </div>
 
