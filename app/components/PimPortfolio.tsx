@@ -29,11 +29,13 @@ import { CollapsibleSection } from "@/app/components/CollapsibleSection";
 import { SkeletonTable } from "@/app/components/Skeleton";
 import { AppIcon } from "@/app/components/AppIcon";
 import { EmptyState } from "@/app/components/EmptyState";
+import { Explain } from "@/app/components/Explain";
 import { StatStrip } from "@/app/components/StatStrip";
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { isMarketOpenOrAfterET } from "@/app/lib/market-hours";
 import { apportionColumn, fmtPct2, sameAtDisplay } from "@/app/lib/display-weights";
 import { planTrade } from "@/app/lib/trade-plan";
+import { checkSwitches, isBlankSwitch, pricesAfterSwitches, type SwitchDraft } from "@/app/lib/rebalance-switch";
 import { renderPositioningPng, type PositioningSnapshot } from "@/app/lib/positioning-image";
 
 function generateId(): string {
@@ -66,6 +68,10 @@ type QueuedTrade = {
    *  class on a switch — a cross-class switch is an asset-mix change, which
    *  profile allocations own, not weightInClass. */
   buyAssetClass: PimAssetClass;
+  /** Trading currency of the bought name when it is KNOWN (from its stock
+   *  record). Set only by a switch queued inside a rebalance; when absent the
+   *  executor infers it exactly as before (suffix, else the sold name's). */
+  buyCurrency?: "CAD" | "USD";
 };
 function newTrade(): QueuedTrade {
   return {
@@ -703,6 +709,23 @@ export function PimPortfolio({ groups }: Props) {
   // (reduce sold units by X%, increase bought units proportionally),
   // pm:pim-models stays as-is, and the sold ticker remains in Portfolio.
   const [trades, setTrades] = useState<QueuedTrade[]>(() => [newTrade()]);
+  // ── Switches queued INSIDE a rebalance ────────────────────────────
+  // Sell one name in full and buy another as part of the rebalance. On
+  // Execute the switches run first (same executor as Buy / Sell), then the
+  // rebalance sizes every name, the new one included. Rules are checked
+  // before anything is written (app/lib/rebalance-switch.ts).
+  const [rebSwitches, setRebSwitches] = useState<SwitchDraft[]>([]);
+  const [rebBusy, setRebBusy] = useState(false);
+  const [rebMsg, setRebMsg] = useState("");
+  /** Set once the switches have been written; the rebalance then runs from
+   *  the NEXT render, whose closures hold the post-switch models, positions
+   *  and trade log (never a stale copy). */
+  const [afterSwitch, setAfterSwitch] = useState<null | { id: string; scope: "active" | "all"; prices: Record<string, string>; warnings: string[] }>(null);
+  const afterSwitchRan = useRef("");
+  /** Sizing price (previous close, else live, else the fill) for names bought
+   *  by a switch in this run, in case the page's own prices have not caught
+   *  up with the new name yet. Empty outside such a run. */
+  const switchPxRef = useRef<Record<string, number>>({});
   const [executingTrades, setExecutingTrades] = useState(false);
   const [tradeExecProgress, setTradeExecProgress] = useState("");
 
@@ -1416,8 +1439,8 @@ export function PimPortfolio({ groups }: Props) {
   const [filling, setFilling] = useState(false);
   // Feeds the "re-read positions on return" guard above.
   useEffect(() => {
-    positionsBusyRef.current = editMode || saving || showRebalance || showSettlement || settling || seeding || filling;
-  }, [editMode, saving, showRebalance, showSettlement, settling, seeding, filling]);
+    positionsBusyRef.current = editMode || saving || showRebalance || showSettlement || settling || seeding || filling || rebBusy;
+  }, [editMode, saving, showRebalance, showSettlement, settling, seeding, filling, rebBusy]);
   const fillPlan = useMemo(() => {
     const empty = { rows: [] as { symbol: string; name: string; targetWeight: number; priceCad: number; units: number }[], missingPrices: [] as string[], currentValue: 0, newTotal: 0, missingWeight: 0 };
     if (!effectiveGroup || !profileWeights) return empty;
@@ -1866,7 +1889,7 @@ export function PimPortfolio({ groups }: Props) {
       const units = pos?.units || 0;
       const costBasis = pos?.costBasis || sharedCostBasisMap.get(h.symbol) || 0;
       // Use previous close for rebalance math; fall back to live if unavailable
-      const price = prevCloses[h.symbol] || livePrices[h.symbol] || 0;
+      const price = prevCloses[h.symbol] || switchPxRef.current[h.symbol] || livePrices[h.symbol] || 0;
       const fxRate = h.currency === "USD" ? prevCloseUsdCad : 1;
       const priceCad = price * fxRate;
       totalValCad += units * priceCad;
@@ -1909,6 +1932,10 @@ export function PimPortfolio({ groups }: Props) {
 
       if (!isMutualFund) {
         // Stocks/ETFs: settle immediately
+        // A name with a target but NO sizing price cannot be sized: the old
+        // arithmetic read that as "target 0 units" and sold the whole
+        // position. Leave it untraded instead.
+        if (!(hi.priceCad > 0) && hi.modelPct > 0) continue;
         const targetUnits = hi.priceCad > 0 ? targetValueCad / hi.priceCad : 0;
         const deltaUnits = targetUnits - hi.units;
         if (Math.abs(deltaUnits) < 0.001) continue; // skip only rounding noise
@@ -1976,12 +2003,13 @@ export function PimPortfolio({ groups }: Props) {
     return groupState.transactions.filter((t) => t.status === "pending");
   }, [groupState.transactions]);
 
-  const handleExecuteRebalance = useCallback(async () => {
-    if (!selectedGroup || !profileWeights) return;
+  const handleExecuteRebalance = useCallback(async (pricesArg?: Record<string, string>): Promise<number> => {
+    if (!selectedGroup || !profileWeights) return 0;
+    const execPrices = pricesArg ?? rebalancePrices;
 
     // Execute for active profile
-    const { transactions, positionUpdates } = await executeRebalanceForProfile(activeProfile, rebalancePrices);
-    if (transactions.length === 0) return;
+    const { transactions, positionUpdates } = await executeRebalanceForProfile(activeProfile, execPrices);
+    if (transactions.length === 0) return 0;
 
     const newPrices: Record<string, number> = { ...(groupState.lastRebalance?.prices || {}) };
     for (const t of transactions) {
@@ -2045,21 +2073,23 @@ export function PimPortfolio({ groups }: Props) {
     setShowRebalance(false);
     // Don't clear rebalancePrices — they're shared across profiles for cross-model use
     fetchPrices();
+    return transactions.length;
   }, [sortedRows, rebalancePrices, totalValueCadSummary, usdCadRate, positionMap, sharedCostBasisMap,
       positions, currentPositions, activeProfile, selectedGroup, profileWeights,
       pimPortfolioState, selectedGroupId, groupState, updatePimPortfolioState, fetchPrices,
       executeRebalanceForProfile]);
 
   // Execute rebalance across ALL profiles at once (cross-model price sharing)
-  const handleExecuteAllProfiles = useCallback(async () => {
-    if (!selectedGroup) return;
+  const handleExecuteAllProfiles = useCallback(async (pricesArg?: Record<string, string>): Promise<number> => {
+    if (!selectedGroup) return 0;
+    const execPrices = pricesArg ?? rebalancePrices;
 
     let allNewTransactions: PimTransaction[] = [];
     let allPositionsList = [...positions];
     const newPrices: Record<string, number> = { ...(groupState.lastRebalance?.prices || {}) };
 
     for (const profile of availableProfiles) {
-      const { transactions, positionUpdates } = await executeRebalanceForProfile(profile, rebalancePrices);
+      const { transactions, positionUpdates } = await executeRebalanceForProfile(profile, execPrices);
       if (transactions.length === 0) continue;
 
       for (const t of transactions) {
@@ -2136,6 +2166,7 @@ export function PimPortfolio({ groups }: Props) {
     setShowRebalance(false);
     setRebalancePrices({});
     fetchPrices();
+    return allNewTransactions.length;
   }, [selectedGroup, availableProfiles, rebalancePrices, positions, pimPortfolioState,
       selectedGroupId, groupState, updatePimPortfolioState, fetchPrices, executeRebalanceForProfile]);
 
@@ -2627,7 +2658,8 @@ export function PimPortfolio({ groups }: Props) {
     if (isPartialSell && trimPlan.length > 0) {
       const keepFraction = 1 - sellPercent / 100;
       const partialBuyCurrency: "CAD" | "USD" =
-        buyTicker.endsWith(".U")
+        trade.buyCurrency ? trade.buyCurrency
+        : buyTicker.endsWith(".U")
           ? "USD"
           : buyTicker.endsWith("-T") || buyTicker.endsWith(".TO")
             ? "CAD"
@@ -2755,7 +2787,8 @@ export function PimPortfolio({ groups }: Props) {
     // Full sells only — partial sells are handled by the block above.
     if (swapPlan.length > 0 && !isPartialSell && buyTicker) {
       const buyCurrency: "CAD" | "USD" =
-        buyTicker.endsWith(".U")
+        trade.buyCurrency ? trade.buyCurrency
+        : buyTicker.endsWith(".U")
           ? "USD"
           : buyTicker.endsWith("-T") || buyTicker.endsWith(".TO")
             ? "CAD"
@@ -3000,7 +3033,8 @@ export function PimPortfolio({ groups }: Props) {
             ? "CAD"
             : "USD";
       const buyCurrencyForPos: "CAD" | "USD" =
-        buyTicker.endsWith(".U")
+        trade.buyCurrency ? trade.buyCurrency
+        : buyTicker.endsWith(".U")
           ? "USD"
           : buyTicker.endsWith("-T") || buyTicker.endsWith(".TO")
             ? "CAD"
@@ -3458,6 +3492,200 @@ export function PimPortfolio({ groups }: Props) {
     setExecutingTrades(false);
   }, [trades, executingTrades, executeTrade, fetchPrices]);
 
+  // ── Rebalance with switches ──────────────────────────────────────────
+  /** What the pre-flight needs to know: what can be sold, what can be bought
+   *  (the Watchlist, as in Buy / Sell) and what each model holds today. */
+  const switchCheckCtx = useMemo(() => ({
+    sellable: sellCandidates.map((c) => c.symbol),
+    buyable: stocks.filter((st) => st.bucket === "Watchlist").map((st) => st.ticker),
+    groups: pimModels.groups.map((g) => ({ id: g.id, name: g.name, symbols: g.holdings.map((h) => h.symbol) })),
+  }), [sellCandidates, stocks, pimModels]);
+  const switchCheck = useMemo(() => checkSwitches(rebSwitches, switchCheckCtx), [rebSwitches, switchCheckCtx]);
+  const queuedSwitches = rebSwitches.filter((d) => !isBlankSwitch(d));
+  const rebBusyRef = useRef(false);
+
+  /**
+   * The ONE entry point for both Execute buttons in the Rebalance panel.
+   *
+   * No switch queued → the rebalance exactly as before.
+   *
+   * Switches queued → 1) every rule is checked, nothing written on a failure;
+   * 2) a pre-trade snapshot is taken; 3) each switch runs through the SAME
+   * executor as Buy / Sell (model swap in every ticked model, position sized
+   * from the sale proceeds, trade log); 4) if any switch fails the run STOPS
+   * before the rebalance; 5) the rebalance then runs from the next render
+   * (see the effect below) with the bought names priced at their fill.
+   */
+  const runRebalance = useCallback(async (scope: "active" | "all") => {
+    if (rebBusyRef.current) return;
+    const filled = rebSwitches.filter((d) => !isBlankSwitch(d));
+
+    if (filled.length === 0) {
+      rebBusyRef.current = true;
+      setRebBusy(true);
+      setRebMsg("");
+      try {
+        const n = await (scope === "all" ? handleExecuteAllProfiles() : handleExecuteRebalance());
+        if (n === 0) setRebMsg("Nothing executed: enter an execution price for at least one trade.");
+      } finally {
+        rebBusyRef.current = false;
+        setRebBusy(false);
+      }
+      return;
+    }
+
+    const check = checkSwitches(rebSwitches, switchCheckCtx);
+    if (!check.ok) {
+      setRebMsg("Fix the switch marked above. Nothing was executed.");
+      return;
+    }
+
+    rebBusyRef.current = true;
+    setRebBusy(true);
+    const stop = (msg: string) => {
+      rebBusyRef.current = false;
+      setRebBusy(false);
+      setRebMsg(msg);
+    };
+
+    try {
+      // Sizing price for each bought name (previous close, like every other
+      // name in the rebalance; else live; else the fill itself).
+      setRebMsg("Checking prices…");
+      const px: Record<string, number> = {};
+      const toPriceTicker = (sym: string) => {
+        if (/^[A-Z]{2,4}\d{2,5}(-T)?$/i.test(sym)) return sym.replace(/-T$/i, "");
+        if (sym.endsWith("-T")) return sym.replace("-T", ".TO");
+        if (sym.endsWith(".U")) return sym.replace(".U", "-U.TO");
+        return sym;
+      };
+      const buys = check.ready.map((d) => d.buyTicker.trim().toUpperCase());
+      try {
+        const res = await fetch("/api/prices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tickers: buys.map(toPriceTicker) }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          for (const b of buys) {
+            const y = toPriceTicker(b);
+            const pc = data.previousCloses?.[y] ?? data.previousCloses?.[b];
+            const live = data.prices?.[y] ?? data.prices?.[b];
+            if (pc > 0) px[b] = pc;
+            else if (live > 0) px[b] = live;
+          }
+        }
+      } catch { /* fall back to the fill price below */ }
+      for (const d of check.ready) {
+        const b = d.buyTicker.trim().toUpperCase();
+        if (!(px[b] > 0)) px[b] = parseFloat(d.buyPrice);
+      }
+      switchPxRef.current = px;
+
+      // Rollback point before anything changes (same as the Buy / Sell queue).
+      try {
+        await fetch("/api/admin/pre-trade-snapshot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: `rebalance with ${check.ready.length} switch(es) from PimPortfolio` }),
+        });
+      } catch (e) {
+        console.warn("[PimPortfolio] pre-trade snapshot failed (continuing anyway):", e);
+      }
+
+      const warnings: string[] = [];
+      const done: string[] = [];
+      for (let i = 0; i < check.ready.length; i++) {
+        const d = check.ready[i];
+        const buy = d.buyTicker.trim().toUpperCase();
+        setRebMsg(`Switch ${i + 1} of ${check.ready.length}: ${displayTicker(d.sellSymbol)} to ${displayTicker(buy)}…`);
+        // The bought name takes the sold name's sleeve (a switch stays inside
+        // one sleeve) and, when its record says so, its real trading currency.
+        const soldClass = pimModelsRef.current.groups
+          .flatMap((g) => g.holdings)
+          .find((h) => symbolEq(h.symbol, d.sellSymbol))?.assetClass ?? "equity";
+        const cur = stocks.find((st) => symbolEq(st.ticker, buy))?.currency;
+        const res = await executeTrade({
+          id: d.id,
+          sellSymbol: d.sellSymbol,
+          sellPrice: d.sellPrice,
+          sellPercent: "100",
+          buyTicker: buy,
+          buyPrice: d.buyPrice,
+          buyName: d.buyName,
+          excludedGroupIds: d.excludedGroupIds,
+          buyAssetClass: soldClass,
+          ...(cur === "USD" || cur === "CAD" ? { buyCurrency: cur } : {}),
+        });
+        if (!res.ok) {
+          // Stop BEFORE the rebalance. Switches already written stay written
+          // (they are complete trades); drop them from the queue so a retry
+          // cannot run them twice.
+          setRebSwitches((arr) => arr.filter((x) => !done.includes(x.id)));
+          switchPxRef.current = {};
+          fetchPrices();
+          stop(`Stopped: switch ${i + 1} failed. The rebalance did NOT run.`);
+          alert(
+            `Switch ${i + 1} (${displayTicker(d.sellSymbol)} to ${displayTicker(buy)}) failed:\n\n${res.error || "unknown error"}` +
+            (done.length ? `\n\n${done.length} earlier switch(es) were completed and stay in place.` : "") +
+            "\n\nThe rebalance did NOT run." +
+            (warnings.length ? `\n\nWarnings:\n${warnings.join("\n\n")}` : ""),
+          );
+          return;
+        }
+        done.push(d.id);
+        if (res.warning) warnings.push(`${displayTicker(d.sellSymbol)} to ${displayTicker(buy)}: ${res.warning}`);
+      }
+
+      setThesisOwed(Array.from(new Set(buys)));
+      setRebMsg("Switches done. Rebalancing…");
+      // Hand over to the next render: its closures hold the post-switch
+      // models, positions and trade log.
+      const here = check.ready.filter((d) => !d.excludedGroupIds.includes(selectedGroupId));
+      setAfterSwitch({
+        id: generateId(),
+        scope,
+        prices: pricesAfterSwitches(rebalancePrices, here),
+        warnings,
+      });
+    } catch (e) {
+      switchPxRef.current = {};
+      stop(`Stopped: ${e instanceof Error ? e.message : String(e)}. Check the trade log before retrying.`);
+    }
+  }, [rebSwitches, switchCheckCtx, handleExecuteAllProfiles, handleExecuteRebalance, executeTrade, stocks, fetchPrices, rebalancePrices, selectedGroupId]);
+
+  // Second half of a rebalance with switches. Runs once per hand-over, from
+  // the render that already contains everything the switches wrote.
+  useEffect(() => {
+    if (!afterSwitch || afterSwitchRan.current === afterSwitch.id) return;
+    afterSwitchRan.current = afterSwitch.id;
+    const job = afterSwitch;
+    void (async () => {
+      let n = 0;
+      let failed = "";
+      try {
+        n = await (job.scope === "all" ? handleExecuteAllProfiles(job.prices) : handleExecuteRebalance(job.prices));
+      } catch (e) {
+        failed = e instanceof Error ? e.message : String(e);
+      }
+      switchPxRef.current = {};
+      rebBusyRef.current = false;
+      setAfterSwitch(null);
+      setRebSwitches([]);
+      setRebBusy(false);
+      setRebMsg(failed
+        ? `Switches done, but the rebalance failed: ${failed}`
+        : n === 0 ? "Switches done. No rebalance trades were needed." : "");
+      if (failed || job.warnings.length > 0) {
+        alert(
+          (failed ? `The switches were completed, but the rebalance failed:\n\n${failed}\n\n` : "") +
+          (job.warnings.length ? `Warnings:\n\n${job.warnings.join("\n\n")}` : ""),
+        );
+      }
+    })();
+  }, [afterSwitch, handleExecuteAllProfiles, handleExecuteRebalance]);
+
   // Display-only aggregate for the toolbar meta: total overweight vs target
   // (= sum of positive per-holding drifts). Read-only; touches no
   // rebalance/trade logic.
@@ -3679,7 +3907,7 @@ export function PimPortfolio({ groups }: Props) {
                   </div>
                 )}
                 {showRebalance ? (
-                  <button onClick={() => { setShowRebalance(false); setRebalancePrices({}); }} className={BTN_SECONDARY}>Cancel</button>
+                  <button onClick={() => { setShowRebalance(false); setRebalancePrices({}); setRebSwitches([]); setRebMsg(""); }} disabled={rebBusy} className={BTN_SECONDARY}>Cancel</button>
                 ) : (
                   <button onClick={() => setShowRebalance(true)} className={BTN_PRIMARY}>Queue trades</button>
                 )}
@@ -3718,6 +3946,124 @@ export function PimPortfolio({ groups }: Props) {
                 Prices are shared across profiles.
               </p>
             )}
+            {showRebalance && (() => {
+              const watchlistStocks = stocks
+                .filter((st) => st.bucket === "Watchlist")
+                .slice()
+                .sort((a, b) => a.ticker.localeCompare(b.ticker));
+              const patch = (id: string, p: Partial<SwitchDraft>) => {
+                setRebMsg("");
+                setRebSwitches((arr) => arr.map((d) => (d.id === id ? { ...d, ...p } : d)));
+              };
+              const blank = (): SwitchDraft => ({ id: generateId(), sellSymbol: "", sellPrice: "", buyTicker: "", buyPrice: "", buyName: "", excludedGroupIds: [] });
+              return (
+                <div className="border-b border-line-soft px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <span className="text-[12.5px] font-medium text-ink">Switches</span>
+                    <span className="text-[12.5px] text-ink-3">{queuedSwitches.length === 0 ? "none" : `${queuedSwitches.length} queued`}</span>
+                    <button onClick={() => { setRebMsg(""); setRebSwitches((arr) => [...arr, blank()]); }} disabled={rebBusy} className={`${BTN_SECONDARY} ml-auto`}>
+                      <AppIcon name="plus" size={13} /> Add a switch
+                    </button>
+                  </div>
+                  {rebSwitches.length > 0 && (
+                    <div className="mt-2.5 flex flex-col gap-2.5">
+                      {rebSwitches.map((d, idx) => {
+                        const err = switchCheck.errors[d.id];
+                        const sellLive = d.sellSymbol ? livePrices[d.sellSymbol] : 0;
+                        return (
+                          <div key={d.id} className="rounded-card border border-line-soft bg-surface-2 p-3">
+                            <div className="mb-2 flex items-center justify-between">
+                              <span className="text-[12.5px] text-ink-3">Switch {idx + 1}</span>
+                              <button onClick={() => { setRebMsg(""); setRebSwitches((arr) => arr.filter((x) => x.id !== d.id)); }} disabled={rebBusy}
+                                className="inline-flex items-center gap-1 text-[12.5px] text-ink-3 hover:text-neg disabled:opacity-50">
+                                <AppIcon name="x" size={12} /> Remove
+                              </button>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <div className="flex min-w-0 flex-col gap-1.5">
+                                <label className="text-[12.5px] text-neg">Sell all of</label>
+                                <select value={d.sellSymbol} disabled={rebBusy}
+                                  onChange={(e) => patch(d.id, { sellSymbol: e.target.value, sellPrice: e.target.value ? d.sellPrice : "" })}
+                                  className={`${INPUT} w-full min-w-0`}>
+                                  <option value="">Pick a holding</option>
+                                  {sellCandidates.map((h) => (
+                                    <option key={h.symbol} value={h.symbol}>
+                                      {displayTicker(h.symbol)} · {h.name}
+                                      {h.assetClass === "fixedIncome" ? " · fixed income" : h.assetClass === "alternative" ? " · alternative" : ""}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input type="number" step="0.01" placeholder="Sell price" value={d.sellPrice} disabled={rebBusy || !d.sellSymbol}
+                                  onChange={(e) => patch(d.id, { sellPrice: e.target.value })}
+                                  className={`${INPUT} w-full font-mono`} />
+                                {sellLive > 0 && <p className="text-[12.5px] text-ink-3">Market <span className="font-mono">{sellLive.toFixed(2)}</span></p>}
+                              </div>
+                              <div className="flex min-w-0 flex-col gap-1.5">
+                                <label className="text-[12.5px] text-pos">Buy (from Watchlist)</label>
+                                <select value={d.buyTicker} disabled={rebBusy}
+                                  onChange={(e) => {
+                                    const picked = watchlistStocks.find((st) => st.ticker === e.target.value);
+                                    // Same auto-rule as Buy / Sell: a US-listed buy is
+                                    // not eligible for the No US Situs model.
+                                    const autoExcluded =
+                                      e.target.value && isUsSitusTicker(e.target.value) &&
+                                      pimModels.groups.some((g) => g.id === NO_US_SITUS_GROUP_ID)
+                                        ? [NO_US_SITUS_GROUP_ID]
+                                        : [];
+                                    patch(d.id, {
+                                      buyTicker: e.target.value,
+                                      buyName: picked?.name || e.target.value,
+                                      buyPrice: e.target.value ? d.buyPrice : "",
+                                      excludedGroupIds: autoExcluded,
+                                    });
+                                  }}
+                                  className={`${INPUT} w-full min-w-0`}>
+                                  <option value="">Pick a Watchlist name</option>
+                                  {watchlistStocks.map((st) => (
+                                    <option key={st.ticker} value={st.ticker}>
+                                      {displayTicker(st.ticker)}{st.name && st.name !== st.ticker ? ` · ${st.name}` : ""}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input type="number" step="0.01" placeholder="Buy price" value={d.buyPrice} disabled={rebBusy || !d.buyTicker}
+                                  onChange={(e) => patch(d.id, { buyPrice: e.target.value })}
+                                  className={`${INPUT} w-full font-mono`} />
+                              </div>
+                            </div>
+                            {d.buyTicker && (
+                              <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                                <span className="text-[12.5px] text-ink-3">Models</span>
+                                {pimModels.groups.map((g) => (
+                                  <label key={g.id} className="inline-flex cursor-pointer items-center gap-1.5 text-[12.5px] text-ink">
+                                    <input type="checkbox" disabled={rebBusy}
+                                      checked={!d.excludedGroupIds.includes(g.id)}
+                                      onChange={(e) => {
+                                        const next = new Set(d.excludedGroupIds);
+                                        if (e.target.checked) next.delete(g.id); else next.add(g.id);
+                                        patch(d.id, { excludedGroupIds: [...next] });
+                                      }}
+                                      className="h-3.5 w-3.5 rounded border-line accent-accent" />
+                                    {g.name}
+                                  </label>
+                                ))}
+                              </div>
+                            )}
+                            {err && <p className="mt-2 text-[12.5px] font-medium text-neg">{err}</p>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <Explain prefKey="explain.positioning.rebalanceSwitch" label="How a switch works here" className="mt-2">
+                    A switch sells one holding in full and buys a Watchlist name in its place. On Execute the switch runs first, in every
+                    ticked model that holds the sold name: the new name takes over its model weight and the position is sized from the
+                    sale proceeds at the two prices you enter. The rebalance then runs straight after and brings every name, the new one
+                    included, to target; the new name is trued up at its buy price. An unticked model is left untouched. If a switch
+                    cannot run, nothing is rebalanced.
+                  </Explain>
+                </div>
+              );
+            })()}
             {showRebalance && (rebalanceVisible.length === 0 ? (
               <div className="px-3.5 py-3 text-[12px] text-ink-3">
                 {rebalanceRows.length === 0 ? "No model targets to rebalance against." : "Every position is on target at previous close."}
@@ -3753,13 +4099,19 @@ export function PimPortfolio({ groups }: Props) {
                           )}
                         </td>
                         <td className={`text-[12px] font-medium ${r.action === "SELL" ? "text-neg" : r.action === "BUY" ? "text-pos" : "text-ink-3"}`}>
-                          {r.action === "SELL" ? "Sell" : r.action === "BUY" ? "Buy" : "—"}
+                          {(() => {
+                            const sw = queuedSwitches.find((d) => symbolEq(d.sellSymbol, r.symbol) && !d.excludedGroupIds.includes(selectedGroupId));
+                            if (sw) return <span className="text-neg">Switch{sw.buyTicker ? ` to ${displayTicker(sw.buyTicker)}` : ""}</span>;
+                            return r.action === "SELL" ? "Sell" : r.action === "BUY" ? "Buy" : "—";
+                          })()}
                         </td>
                         <td className={`n ${r.action === "BUY" ? "text-pos" : r.action === "SELL" ? "text-neg" : "text-ink-3"}`}>
                           {r.action === "HOLD" ? "—" : `${-r.pcDrift > 0 ? "+" : ""}${(-r.pcDrift * 100).toFixed(2)}pp`}
                         </td>
                         <td className="n text-ink-3">
-                          {r.isMF ? (
+                          {queuedSwitches.some((d) => symbolEq(d.sellSymbol, r.symbol) && !d.excludedGroupIds.includes(selectedGroupId)) ? (
+                            <span className="text-[12.5px]">in switch</span>
+                          ) : r.isMF ? (
                             <span className="text-[11px]">pending</span>
                           ) : showRebalance && r.action !== "HOLD" ? (
                             <input type="number" step="0.01" placeholder={r.pcPrice > 0 ? r.pcPrice.toFixed(2) : "Price"}
@@ -3804,12 +4156,15 @@ export function PimPortfolio({ groups }: Props) {
             ))}
             {showRebalance && (
               <div className="flex min-h-[32px] flex-wrap items-center gap-2 border-t border-line-soft px-3.5 py-1.5 text-[11.5px] text-ink-3">
-                <button onClick={handleExecuteRebalance} className={BTN_PRIMARY}>
-                  Execute ({PROFILE_LABELS[activeProfile]})
+                <button onClick={() => void runRebalance("active")} disabled={rebBusy || (queuedSwitches.length > 0 && !switchCheck.ok)} className={BTN_PRIMARY}>
+                  {rebBusy ? "Working…" : `${queuedSwitches.length > 0 ? "Switch and execute" : "Execute"} (${PROFILE_LABELS[activeProfile]})`}
                 </button>
                 {availableProfiles.length > 1 && (
-                  <button onClick={handleExecuteAllProfiles} className={BTN_SECONDARY}>Execute all profiles</button>
+                  <button onClick={() => void runRebalance("all")} disabled={rebBusy || (queuedSwitches.length > 0 && !switchCheck.ok)} className={BTN_SECONDARY}>
+                    {queuedSwitches.length > 0 ? "Switch and execute all profiles" : "Execute all profiles"}
+                  </button>
                 )}
+                {rebMsg && <span className="min-w-0 break-words font-medium text-warn" role="status">{rebMsg}</span>}
                 {rebalanceHasMF && (
                   <span className="min-w-0 break-words">Mutual fund trades are recorded as pending — settle tomorrow when NAV is available.</span>
                 )}
