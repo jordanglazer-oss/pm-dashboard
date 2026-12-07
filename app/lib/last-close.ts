@@ -124,6 +124,17 @@ export function enteredForClose(stamp: string | null | undefined, now: Date = ne
 }
 
 /**
+ * The market close a hand-typed number DESCRIBES (YYYY-MM-DD): the close in
+ * force at the moment it was saved. Typed Friday morning → Thursday's close.
+ * This, not the day of saving, is the date to show beside the number.
+ */
+export function closeTypedFor(stamp: string | null | undefined): string | null {
+  if (!stamp) return null;
+  const at = new Date(stamp);
+  return Number.isNaN(at.getTime()) ? null : lastMarketClose(at);
+}
+
+/**
  * Is a strategist note the current one? Dated today (Eastern) always counts.
  * A note published after the close for the NEXT session ("prior-close", the
  * Newton default) also counts when dated on or after the last market close —

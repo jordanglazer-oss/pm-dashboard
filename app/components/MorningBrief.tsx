@@ -2,7 +2,7 @@
 
 import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { getTodayET } from "@/app/lib/market-hours";
-import { closeLabel, enteredForClose, lastMarketClose, noteIsCurrent } from "@/app/lib/last-close";
+import { closeLabel, closeTypedFor, enteredForClose, lastMarketClose, noteIsCurrent } from "@/app/lib/last-close";
 import { easternToday } from "@/app/lib/date-eastern";
 import { DeploymentLog, type LedgerStatus } from "@/app/components/DeploymentLog";
 import { CashScoreWorking } from "@/app/components/CashScoreWorking";
@@ -1206,18 +1206,29 @@ export function MorningBrief({
         const topStamps = (marketData.manualEditedAt ?? {}) as Record<string, string | undefined>;
         const saveTop = (f: "putCall" | "spOscillator", n: number) =>
           onUpdateMarketData({ [f]: n, manualEditedAt: { ...topStamps, [f]: new Date().toISOString() } } as Partial<MarketData>);
-        // What shows beside each box: a tick and the day it was last saved once it is in for this close; the
-        // day alone (amber) when the number on file is from an earlier close; "empty" when there is none.
-        const stampDay = (ts?: string) => {
+        // What shows beside each box is the market day the number is FOR (the close in force when it was
+        // typed), never the day it was typed: a figure typed Friday morning reads "for Dec 3" (Thursday).
+        // A tick = saved for the close now due; amber, no tick = on file for an earlier close; "empty" = none.
+        // When it was saved is in the hover text.
+        const shortDay = (date: string) => {
+          const d = new Date(`${date}T12:00:00Z`);
+          return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+        };
+        const savedWhen = (ts?: string) => {
           const d = ts ? new Date(ts) : null;
-          return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }) : null;
+          return d && !Number.isNaN(d.getTime())
+            ? d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" })
+            : null;
         };
         const Saved = ({ ts, fresh, none = "empty", note }: { ts?: string; fresh: boolean; none?: string; note?: string }) => {
-          const day = stampDay(ts);
-          const cls = "inline-flex w-[58px] shrink-0 items-center justify-end gap-1 whitespace-nowrap text-right text-[12.5px]";
+          const forClose = closeTypedFor(ts);
+          const cls = "inline-flex w-[84px] shrink-0 items-center justify-end gap-1 whitespace-nowrap text-right text-[12.5px]";
           if (note) return <span className={`${cls} text-warn`}>{note}</span>;
-          if (fresh && day) return <span className={`${cls} font-medium text-pos`} title={`Saved ${day}`}><AppIcon name="check" size={12} />{day}</span>;
-          if (day) return <span className={`${cls} text-warn`} title={`Last saved ${day}: not yet entered for this close`}>{day}</span>;
+          if (forClose) {
+            const tip = `For the ${closeLabel(forClose)} close. Saved ${savedWhen(ts)} ET.`;
+            if (fresh) return <span className={`${cls} font-medium text-pos`} title={tip}><AppIcon name="check" size={12} />for {shortDay(forClose)}</span>;
+            return <span className={`${cls} text-warn`} title={`${tip} Not yet entered for the ${closeLabel(lastMarketClose())} close.`}>for {shortDay(forClose)}</span>;
+          }
           return <span className={`${cls} text-ink-faint`}>{none}</span>;
         };
         const Ext = ({ href, title }: { href: string; title: string }) => (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enteredForClose, isUsTradingDay, lastMarketClose, noteIsCurrent, usMarketHolidays } from "@/app/lib/last-close";
+import { closeTypedFor, enteredForClose, isUsTradingDay, lastMarketClose, noteIsCurrent, usMarketHolidays } from "@/app/lib/last-close";
 
 // Eastern Standard Time is UTC-5 in late November; EDT is UTC-4 in summer.
 const est = (date: string, time: string) => new Date(`${date}T${time}:00-05:00`);
@@ -70,5 +70,16 @@ describe("Daily input checklist dates", () => {
     expect(noteIsCurrent("2026-11-24", "pre-market", wed3pm)).toBe(false);
     expect(noteIsCurrent("2026-11-24", "prior-close", wed8pm)).toBe(false); // Wednesday's close has happened
     expect(noteIsCurrent(undefined, "prior-close", wed3pm)).toBe(false);
+  });
+});
+
+describe("closeTypedFor", () => {
+  it("gives the market day a typed number describes, not the day it was typed", () => {
+    expect(closeTypedFor("2026-12-04T14:00:00Z")).toBe("2026-12-03"); // Friday 9 am → Thursday's close
+    expect(closeTypedFor("2026-12-04T22:00:00Z")).toBe("2026-12-04"); // Friday 5 pm → Friday's close
+    expect(closeTypedFor("2026-12-05T15:00:00Z")).toBe("2026-12-04"); // Saturday → Friday's close
+    expect(closeTypedFor("2026-12-07T14:00:00Z")).toBe("2026-12-04"); // Monday morning → Friday's close
+    expect(closeTypedFor(undefined)).toBeNull();
+    expect(closeTypedFor("not a date")).toBeNull();
   });
 });
