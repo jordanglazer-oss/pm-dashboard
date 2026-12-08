@@ -36,6 +36,8 @@ import { isMarketOpenOrAfterET } from "@/app/lib/market-hours";
 import { apportionColumn, fmtPct2, sameAtDisplay } from "@/app/lib/display-weights";
 import { planTrade } from "@/app/lib/trade-plan";
 import { checkSwitches, isBlankSwitch, pricesAfterSwitches, normalizeBuyTicker, switchReachesGroup, type SwitchDraft, type SwitchKind } from "@/app/lib/rebalance-switch";
+import { allowedBackdates, backdateLabel, prevWeekday as prevTradingDay } from "@/app/lib/rebalance-backdate";
+import { getTodayET } from "@/app/lib/market-hours";
 import { renderPositioningPng, type PositioningSnapshot } from "@/app/lib/positioning-image";
 
 function generateId(): string {
@@ -743,6 +745,19 @@ export function PimPortfolio({ groups }: Props) {
    *  by a switch in this run, in case the page's own prices have not caught
    *  up with the new name yet. Empty outside such a run. */
   const switchPxRef = useRef<Record<string, number>>({});
+  // ── Rebalance recorded as of an earlier day ───────────────────────
+  // "" = today (everything as before). A date = one of the last 5 trading
+  // days: units are sized on the close BEFORE that day, trades are dated that
+  // day, and recorded performance is cut over at that day's close by
+  // /api/rebalance-backdate (rules: app/lib/rebalance-backdate.ts).
+  const [rebDate, setRebDate] = useState("");
+  const [rebDateCheck, setRebDateCheck] = useState<null | { asOf: string; loading: boolean; problems: string[] }>(null);
+  /** Set for the duration of one back-dated run; read by the rebalance and
+   *  the switch executor for that day's prices, rates and timestamp. */
+  const backdateRef = useRef<null | {
+    asOf: string; iso: string; stamp: number; allGroups: boolean; expect: string[];
+    sizing: Record<string, number>; asOfClose: Record<string, number>; fxSizing: number; fxAsOf: number;
+  }>(null);
   const [executingTrades, setExecutingTrades] = useState(false);
   const [tradeExecProgress, setTradeExecProgress] = useState("");
 
@@ -1892,6 +1907,9 @@ export function PimPortfolio({ groups }: Props) {
 
     // Compute total value for this profile using PREVIOUS CLOSE prices.
     // Rebalance quantities must match the trading desk which runs off prior close.
+    const bd = backdateRef.current;
+    const sizingFx = bd ? bd.fxSizing : prevCloseUsdCad;
+    const txnIso = bd ? bd.iso : new Date().toISOString();
     let totalValCad = profPortfolio?.cashBalance || 0;
     const holdingInfo: { symbol: string; modelPct: number; units: number; priceCad: number; currency: "CAD" | "USD"; costBasis: number }[] = [];
     for (const h of profGroup.holdings) {
@@ -1905,9 +1923,12 @@ export function PimPortfolio({ groups }: Props) {
       const pos = profPositionMap.get(h.symbol);
       const units = pos?.units || 0;
       const costBasis = pos?.costBasis || sharedCostBasisMap.get(h.symbol) || 0;
-      // Use previous close for rebalance math; fall back to live if unavailable
-      const price = prevCloses[h.symbol] || switchPxRef.current[h.symbol] || livePrices[h.symbol] || 0;
-      const fxRate = h.currency === "USD" ? prevCloseUsdCad : 1;
+      // Use previous close for rebalance math; fall back to live if unavailable.
+      // Back-dated: the close BEFORE the chosen day, never today's prices.
+      const price = bd
+        ? (bd.sizing[h.symbol] || switchPxRef.current[h.symbol] || 0)
+        : (prevCloses[h.symbol] || switchPxRef.current[h.symbol] || livePrices[h.symbol] || 0);
+      const fxRate = h.currency === "USD" ? sizingFx : 1;
       const priceCad = price * fxRate;
       totalValCad += units * priceCad;
       holdingInfo.push({ symbol: h.symbol, modelPct, units, priceCad, currency: h.currency, costBasis });
@@ -1919,8 +1940,8 @@ export function PimPortfolio({ groups }: Props) {
       if (pos.units <= 0 || !stagedExits.some((x) => symbolEq(x, pos.symbol))) continue;
       if (selectedGroup.holdings.some((h) => symbolEq(h.symbol, pos.symbol))) continue;
       const usd = tickerIsUsd(pos.symbol);
-      const price = prevCloses[pos.symbol] || livePrices[pos.symbol] || 0;
-      const priceCad = price * (usd ? prevCloseUsdCad : 1);
+      const price = bd ? (bd.sizing[pos.symbol] || 0) : (prevCloses[pos.symbol] || livePrices[pos.symbol] || 0);
+      const priceCad = price * (usd ? sizingFx : 1);
       totalValCad += pos.units * priceCad;
       holdingInfo.push({ symbol: pos.symbol, modelPct: 0, units: pos.units, priceCad, currency: usd ? "USD" : "CAD", costBasis: pos.costBasis || sharedCostBasisMap.get(pos.symbol) || 0 });
     }
@@ -1937,8 +1958,12 @@ export function PimPortfolio({ groups }: Props) {
 
     for (const hi of holdingInfo) {
       const execPriceStr = priceOverrides[hi.symbol];
-      const execPrice = parseFloat(execPriceStr);
-      const isMutualFund = isFundservCode(hi.symbol);
+      let execPrice = parseFloat(execPriceStr);
+      // Back-dated: that day's NAV is already known, so a mutual fund settles
+      // at it now instead of waiting as a pending trade.
+      const navThatDay = bd && isFundservCode(hi.symbol) ? bd.asOfClose[hi.symbol] || 0 : 0;
+      if (navThatDay > 0 && !(execPrice > 0)) execPrice = navThatDay;
+      const isMutualFund = isFundservCode(hi.symbol) && !(navThatDay > 0);
 
       // Mutual funds: we don't need an exec price — we record dollar amount
       // Stocks/ETFs: need an exec price
@@ -1958,7 +1983,7 @@ export function PimPortfolio({ groups }: Props) {
         if (Math.abs(deltaUnits) < 0.001) continue; // skip only rounding noise
 
         const direction = deltaUnits > 0 ? "buy" as const : "sell" as const;
-        const fxRate = hi.currency === "USD" ? usdCadRate : 1;
+        const fxRate = hi.currency === "USD" ? (bd ? bd.fxAsOf : usdCadRate) : 1;
         const execPriceCad = execPrice * fxRate;
 
         const pos = updatedPositionMap.get(hi.symbol)!;
@@ -1975,7 +2000,7 @@ export function PimPortfolio({ groups }: Props) {
 
         transactions.push({
           id: generateId(),
-          date: new Date().toISOString(),
+          date: txnIso,
           groupId: selectedGroupId,
           type: "rebalance",
           symbol: hi.symbol,
@@ -1984,6 +2009,7 @@ export function PimPortfolio({ groups }: Props) {
           targetWeight: hi.modelPct,
           status: "settled",
           profile,
+          ...(navThatDay > 0 && bd ? { notes: `NAV ${bd.asOf}`, settledAt: txnIso } : {}),
         });
       } else {
         // Mutual funds: pending — record dollar amount, settle when NAV is known
@@ -1992,7 +2018,7 @@ export function PimPortfolio({ groups }: Props) {
 
         transactions.push({
           id: generateId(),
-          date: new Date().toISOString(),
+          date: txnIso,
           groupId: selectedGroupId,
           type: "rebalance",
           symbol: hi.symbol,
@@ -2068,7 +2094,7 @@ export function PimPortfolio({ groups }: Props) {
     try {
       await fetch("/api/kv/pim-positions", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(backdateRef.current ? { "x-trade-date": backdateRef.current.asOf } : {}) },
         body: JSON.stringify({ portfolios: allPositions }),
       });
     } catch { /* ignore */ }
@@ -2080,7 +2106,7 @@ export function PimPortfolio({ groups }: Props) {
         ...pimPortfolioState.groupStates.filter((gs) => gs.groupId !== selectedGroupId),
         {
           ...groupState,
-          lastRebalance: { date: new Date().toISOString(), prices: newPrices },
+          lastRebalance: { date: backdateRef.current?.iso ?? new Date().toISOString(), prices: newPrices },
           transactions: [...groupState.transactions, ...transactions],
         },
       ],
@@ -2162,7 +2188,7 @@ export function PimPortfolio({ groups }: Props) {
     try {
       await fetch("/api/kv/pim-positions", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(backdateRef.current ? { "x-trade-date": backdateRef.current.asOf } : {}) },
         body: JSON.stringify({ portfolios: allPositionsList }),
       });
     } catch { /* ignore */ }
@@ -2173,7 +2199,7 @@ export function PimPortfolio({ groups }: Props) {
         ...pimPortfolioState.groupStates.filter((gs) => gs.groupId !== selectedGroupId),
         {
           ...groupState,
-          lastRebalance: { date: new Date().toISOString(), prices: newPrices },
+          lastRebalance: { date: backdateRef.current?.iso ?? new Date().toISOString(), prices: newPrices },
           transactions: [...groupState.transactions, ...allNewTransactions],
         },
       ],
@@ -2377,6 +2403,10 @@ export function PimPortfolio({ groups }: Props) {
    * results.
    */
   const executeTrade = useCallback(async (trade: QueuedTrade): Promise<{ ok: boolean; error?: string; warning?: string }> => {
+    // A switch run inside a rebalance recorded as of an earlier day: that
+    // day's USD/CAD rate and timestamp. Otherwise today's, exactly as before.
+    const tradeFx = backdateRef.current ? backdateRef.current.fxAsOf : usdCadRate;
+    const txnIso = backdateRef.current ? backdateRef.current.iso : new Date().toISOString();
     const sellPrice = trade.sellSymbol ? parseFloat(trade.sellPrice) : 0;
     const buyPrice = trade.buyTicker ? parseFloat(trade.buyPrice) : 0;
     const buyTicker = trade.buyTicker.trim().toUpperCase();
@@ -2985,7 +3015,7 @@ export function PimPortfolio({ groups }: Props) {
         // convenience signal — readers (Appendix, Audit) can detect
         // partial vs full by checking the % alongside the type.
         txns.push({
-          id: generateId(), date: nowIso, groupId,
+          id: generateId(), date: txnIso, groupId,
           type: txnType, symbol: trade.sellSymbol, direction: "sell",
           price: sellPrice,
           targetWeight: isPartialSell ? soldWeightInClass * (sellPercent / 100) : soldWeightInClass,
@@ -2994,7 +3024,7 @@ export function PimPortfolio({ groups }: Props) {
       }
       if (buyTicker && buyPrice) {
         txns.push({
-          id: generateId(), date: nowIso, groupId,
+          id: generateId(), date: txnIso, groupId,
           type: txnType, symbol: buyTicker, direction: "buy",
           price: buyPrice,
           targetWeight: isPartialSell ? soldWeightInClass * (sellPercent / 100) : soldWeightInClass,
@@ -3006,7 +3036,7 @@ export function PimPortfolio({ groups }: Props) {
         ...existing,
         lastRebalance: existing.lastRebalance
           ? { ...existing.lastRebalance, prices }
-          : { date: nowIso, prices },
+          : { date: txnIso, prices },
         transactions: [...existing.transactions, ...txns],
       });
     }
@@ -3066,8 +3096,8 @@ export function PimPortfolio({ groups }: Props) {
           : buyTicker.endsWith("-T") || buyTicker.endsWith(".TO")
             ? "CAD"
             : swapPlan[0]?.soldHolding.currency ?? sellCurrency;
-      const sellFx = sellCurrency === "USD" ? usdCadRate : 1;
-      const buyFx = buyCurrencyForPos === "USD" ? usdCadRate : 1;
+      const sellFx = sellCurrency === "USD" ? tradeFx : 1;
+      const buyFx = buyCurrencyForPos === "USD" ? tradeFx : 1;
       const buyCostBasisCad = buyPrice * buyFx;
       const sellFraction = sellPercent / 100;
 
@@ -3159,7 +3189,7 @@ export function PimPortfolio({ groups }: Props) {
       try {
         await fetch("/api/kv/pim-positions", {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(backdateRef.current ? { "x-trade-date": backdateRef.current.asOf } : {}) },
           body: JSON.stringify({ portfolios: updatedPositions }),
         });
       } catch { /* non-fatal; local state is correct */ }
@@ -3167,7 +3197,7 @@ export function PimPortfolio({ groups }: Props) {
 
     // ── Sell-only: reduce or close the position, proceeds to cash ────────
     if (sellOnly && sellPrice > 0) {
-      const sellFx = tickerIsUsd(trade.sellSymbol) ? usdCadRate : 1;
+      const sellFx = tickerIsUsd(trade.sellSymbol) ? tradeFx : 1;
       const fraction = sellPercent / 100;
       const updated = positionsRef.current.map((pp) => {
         const soldPos = pp.positions.find((p) => tickerEq(p.symbol, trade.sellSymbol));
@@ -3191,7 +3221,7 @@ export function PimPortfolio({ groups }: Props) {
       positionsRef.current = updated;
       try {
         await fetch("/api/kv/pim-positions", {
-          method: "PUT", headers: { "Content-Type": "application/json" },
+          method: "PUT", headers: { "Content-Type": "application/json", ...(backdateRef.current ? { "x-trade-date": backdateRef.current.asOf } : {}) },
           body: JSON.stringify({ portfolios: updated }),
         });
       } catch { /* non-fatal; local state is correct */ }
@@ -3203,7 +3233,7 @@ export function PimPortfolio({ groups }: Props) {
     // executeRebalanceForProfile (including its alpha-profile renormalization)
     // rather than inventing a second sizing rule.
     if (buyOnly && buyPrice > 0) {
-      const buyFx = tickerIsUsd(buyTicker) ? usdCadRate : 1;
+      const buyFx = tickerIsUsd(buyTicker) ? tradeFx : 1;
       const buyCostBasisCad = buyPrice * buyFx;
       const modelsNow = pimModelsRef.current;
 
@@ -3263,7 +3293,7 @@ export function PimPortfolio({ groups }: Props) {
 
         let totalCad = pp.cashBalance || 0;
         for (const p of pp.positions) {
-          const fx = tickerIsUsd(p.symbol) ? usdCadRate : 1;
+          const fx = tickerIsUsd(p.symbol) ? tradeFx : 1;
           totalCad += p.units * (livePrices[p.symbol] || 0) * fx;
         }
         const targetValueCad = totalCad * targetPct;
@@ -3297,7 +3327,7 @@ export function PimPortfolio({ groups }: Props) {
       positionsRef.current = updated;
       try {
         await fetch("/api/kv/pim-positions", {
-          method: "PUT", headers: { "Content-Type": "application/json" },
+          method: "PUT", headers: { "Content-Type": "application/json", ...(backdateRef.current ? { "x-trade-date": backdateRef.current.asOf } : {}) },
           body: JSON.stringify({ portfolios: updated }),
         });
       } catch { /* non-fatal; local state is correct */ }
@@ -3342,7 +3372,7 @@ export function PimPortfolio({ groups }: Props) {
         const strays = held.filter((p) => !members.some((h) => tickerEq(h.symbol, p.symbol)));
         const missing = members.filter((h) => !held.some((p) => tickerEq(p.symbol, h.symbol)));
         let total = pp.cashBalance || 0;
-        for (const p of held) total += p.units * pxOf(p.symbol) * (tickerIsUsd(p.symbol) ? usdCadRate : 1);
+        for (const p of held) total += p.units * pxOf(p.symbol) * (tickerIsUsd(p.symbol) ? tradeFx : 1);
         const idleCash = (pp.cashBalance || 0) > total * 0.01;
         if (!strays.length && !missing.length && !idleCash) return pp;
         // Every member needs a price to be sized; otherwise leave the book and say so.
@@ -3357,7 +3387,7 @@ export function PimPortfolio({ groups }: Props) {
           // stock comes in at its model share of the stocks, and the names
           // already held scale together to fund it (or to absorb idle cash) —
           // their weights relative to each other are unchanged.
-          const cad = (sym: string) => pxOf(sym) * (tickerIsUsd(sym) ? usdCadRate : 1);
+          const cad = (sym: string) => pxOf(sym) * (tickerIsUsd(sym) ? tradeFx : 1);
           const keep = held.filter((p) => members.some((h) => tickerEq(h.symbol, p.symbol)));
           const keepValue = keep.reduce((t, p) => t + p.units * cad(p.symbol), 0);
           const missingShare = missing.reduce((t, h) => t + h.weightInClass / memberTotal, 0);
@@ -3376,7 +3406,7 @@ export function PimPortfolio({ groups }: Props) {
           return { ...pp, positions: [...kept, ...added], cashBalance: 0, lastUpdated: nowIso };
         }
         const next = members.map((h) => {
-          const priceCad = pxOf(h.symbol) * (tickerIsUsd(h.symbol) ? usdCadRate : 1);
+          const priceCad = pxOf(h.symbol) * (tickerIsUsd(h.symbol) ? tradeFx : 1);
           const units = (total * (h.weightInClass / memberTotal)) / priceCad;
           const prev = held.find((p) => tickerEq(p.symbol, h.symbol));
           // Cost basis: weighted with the existing lot where one exists.
@@ -3392,7 +3422,7 @@ export function PimPortfolio({ groups }: Props) {
         positionsRef.current = resized;
         try {
           await fetch("/api/kv/pim-positions", {
-            method: "PUT", headers: { "Content-Type": "application/json" },
+            method: "PUT", headers: { "Content-Type": "application/json", ...(backdateRef.current ? { "x-trade-date": backdateRef.current.asOf } : {}) },
             body: JSON.stringify({ portfolios: resized }),
           });
         } catch { /* non-fatal; local state is correct */ }
@@ -3629,7 +3659,62 @@ export function PimPortfolio({ groups }: Props) {
   }, [rebSwitches, stocks, buyLookup]);
   const switchCheck = useMemo(() => checkSwitches(rebSwitches, switchCheckCtx), [rebSwitches, switchCheckCtx]);
   const queuedSwitches = rebSwitches.filter((d) => !isBlankSwitch(d));
+  /** A chosen earlier date that is still being checked, or cannot be used. */
+  const rebDateBlocked = !!rebDate && (!rebDateCheck || rebDateCheck.asOf !== rebDate || rebDateCheck.loading || rebDateCheck.problems.length > 0);
   const rebBusyRef = useRef(false);
+
+  /** Every symbol a rebalance of this group can touch (model + books), plus
+   *  the names being bought by queued switches. */
+  const backdateSymbols = useCallback((extra: string[] = []) => {
+    const out = new Set<string>(extra);
+    for (const h of selectedGroup?.holdings ?? []) out.add(h.symbol);
+    for (const pp of positions) if (pp.groupId === selectedGroupId) for (const p of pp.positions) if (p.units > 0) out.add(p.symbol);
+    return [...out];
+  }, [selectedGroup, positions, selectedGroupId]);
+
+  const backdateCall = useCallback(async (payload: Record<string, unknown>) => {
+    const res = await fetch("/api/rebalance-backdate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ groupId: selectedGroupId, ...payload }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, data } as { ok: boolean; data: Record<string, unknown> };
+  }, [selectedGroupId]);
+
+  // Show what is wrong with a chosen date as soon as it is picked (read-only).
+  useEffect(() => {
+    if (!rebDate || !showRebalance) { setRebDateCheck(null); return; }
+    let cancelled = false;
+    setRebDateCheck({ asOf: rebDate, loading: true, problems: [] });
+    void (async () => {
+      try {
+        const { data } = await backdateCall({ mode: "check", asOf: rebDate, symbols: [] });
+        const problems = Array.isArray(data.problems) ? (data.problems as string[]) : data.error ? [String(data.error)] : [];
+        if (!cancelled) setRebDateCheck({ asOf: rebDate, loading: false, problems });
+      } catch {
+        if (!cancelled) setRebDateCheck({ asOf: rebDate, loading: false, problems: ["The date could not be checked. Try again."] });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [rebDate, showRebalance, backdateCall]);
+
+  /** Last step of a back-dated run: performance is restated from that day.
+   *  Always called once the cut-over was made, whatever happened in between. */
+  const finishBackdate = useCallback(async (): Promise<string> => {
+    const bd = backdateRef.current;
+    if (!bd) return "";
+    backdateRef.current = null;
+    setRebMsg(`Restating performance from ${backdateLabel(bd.asOf)}… keep this page open.`);
+    try {
+      const { ok, data } = await backdateCall({ mode: "finish", asOf: bd.asOf, stamp: bd.stamp, allGroups: bd.allGroups, expectSymbols: bd.expect });
+      if (!ok) return `Recorded as of ${backdateLabel(bd.asOf)}, but performance was not restated: ${String(data.error || "unknown error")} Open Performance and press Refresh.`;
+      if (data.recomputed === false) return `Recorded as of ${backdateLabel(bd.asOf)}. ${String(data.note || "Open Performance and press Refresh to restate the days since.")}`;
+      return `Recorded as of ${backdateLabel(bd.asOf)}. Performance restated${data.through ? ` through ${backdateLabel(String(data.through))}` : ""}.`;
+    } catch {
+      return `Recorded as of ${backdateLabel(bd.asOf)}, but the performance step did not answer. Open Performance and press Refresh.`;
+    }
+  }, [backdateCall]);
 
   /**
    * The ONE entry point for both Execute buttons in the Rebalance panel.
@@ -3647,22 +3732,8 @@ export function PimPortfolio({ groups }: Props) {
     if (rebBusyRef.current) return;
     const filled = rebSwitches.filter((d) => !isBlankSwitch(d));
 
-    if (filled.length === 0) {
-      rebBusyRef.current = true;
-      setRebBusy(true);
-      setRebMsg("");
-      try {
-        const n = await (scope === "all" ? handleExecuteAllProfiles() : handleExecuteRebalance());
-        if (n === 0) setRebMsg("Nothing executed: enter an execution price for at least one trade.");
-      } finally {
-        rebBusyRef.current = false;
-        setRebBusy(false);
-      }
-      return;
-    }
-
     const check = checkSwitches(rebSwitches, switchCheckCtx);
-    if (!check.ok) {
+    if (filled.length > 0 && !check.ok) {
       setRebMsg("Fix the switch marked above. Nothing was executed.");
       return;
     }
@@ -3674,6 +3745,73 @@ export function PimPortfolio({ groups }: Props) {
       setRebBusy(false);
       setRebMsg(msg);
     };
+
+    // ── Recorded as of an earlier day: check everything, then cut recorded
+    // performance over at that day BEFORE any trade is written. Any problem
+    // stops here with nothing changed.
+    const asOf = rebDate;
+    if (asOf) {
+      try {
+        const execEntered = Object.values(rebalancePrices).some((v) => parseFloat(v) > 0);
+        const hasFund = (selectedGroup?.holdings ?? []).some((h) => isFundservCode(h.symbol));
+        if (filled.length === 0 && !execEntered && !hasFund) {
+          stop("Nothing executed: enter an execution price for at least one trade.");
+          return;
+        }
+        setRebMsg(`Checking ${backdateLabel(asOf)}…`);
+        const buysNow = check.ready.map((d) => buyDetails(d.buyTicker)?.ticker ?? normalizeBuyTicker(d.buyTicker));
+        const symbols = backdateSymbols(buysNow);
+        const chk = await backdateCall({ mode: "check", asOf, symbols, allGroups: filled.length > 0 });
+        const problems = Array.isArray(chk.data.problems) ? (chk.data.problems as string[]) : [];
+        if (!chk.ok || problems.length > 0) {
+          stop(`Nothing executed. ${problems[0] || String(chk.data.error || "The date could not be checked.")}`);
+          return;
+        }
+        const unpriced = Array.isArray(chk.data.unpriced) ? (chk.data.unpriced as string[]) : [];
+        if (unpriced.length > 0) {
+          stop(`Nothing executed. No price was found for ${unpriced.map(displayTicker).join(", ")} on the day before ${backdateLabel(asOf)}, so the trades cannot be sized. Try again in a minute.`);
+          return;
+        }
+        const begin = await backdateCall({ mode: "begin", asOf, allGroups: filled.length > 0, confirm: `BACKDATE ${asOf}` });
+        if (!begin.ok || !begin.data.stamp) {
+          const bp = Array.isArray(begin.data.problems) ? (begin.data.problems as string[]) : [];
+          stop(`Nothing executed. ${bp[0] || String(begin.data.error || "The date could not be used.")}`);
+          return;
+        }
+        backdateRef.current = {
+          asOf, iso: String(chk.data.iso), stamp: Number(begin.data.stamp), allGroups: filled.length > 0,
+          expect: check.ready.filter((d) => !d.excludedGroupIds.includes(selectedGroupId)).map((d) => buyDetails(d.buyTicker)?.ticker ?? normalizeBuyTicker(d.buyTicker)),
+          sizing: (chk.data.sizing || {}) as Record<string, number>,
+          asOfClose: (chk.data.asOfClose || {}) as Record<string, number>,
+          fxSizing: Number(chk.data.fxSizing), fxAsOf: Number(chk.data.fxAsOf),
+        };
+      } catch {
+        backdateRef.current = null;
+        stop("Nothing executed: the date could not be checked. Try again.");
+        return;
+      }
+    }
+
+    if (filled.length === 0) {
+      setRebMsg(asOf ? `Recording the rebalance as of ${backdateLabel(asOf)}…` : "");
+      let n = 0;
+      let failed = "";
+      try {
+        n = await (scope === "all" ? handleExecuteAllProfiles() : handleExecuteRebalance());
+      } catch (e) {
+        failed = e instanceof Error ? e.message : String(e);
+      }
+      const restated = await finishBackdate();
+      rebBusyRef.current = false;
+      setRebBusy(false);
+      if (!failed && n > 0 && asOf) setRebDate("");
+      setRebMsg(
+        failed ? `The rebalance failed: ${failed}. Check the trade log before retrying.`
+          : n === 0 ? `Nothing executed: enter an execution price for at least one trade.${restated ? " Performance was left as recorded." : ""}`
+          : restated,
+      );
+      return;
+    }
 
     try {
       // Sizing price for each bought name (previous close, like every other
@@ -3707,6 +3845,9 @@ export function PimPortfolio({ groups }: Props) {
       } catch { /* fall back to the fill price below */ }
       for (const d of check.ready) {
         const b = buyOf(d);
+        // Back-dated: the close before the chosen day, like every other name.
+        const dated = backdateRef.current?.sizing[b];
+        if (dated && dated > 0) px[b] = dated;
         if (!(px[b] > 0)) px[b] = parseFloat(d.buyPrice);
       }
       switchPxRef.current = px;
@@ -3762,7 +3903,8 @@ export function PimPortfolio({ groups }: Props) {
           setRebSwitches((arr) => arr.filter((x) => !done.includes(x.id)));
           switchPxRef.current = {};
           fetchPrices();
-          stop(`Stopped: switch ${i + 1} failed. The rebalance did NOT run.`);
+          const restated = await finishBackdate();
+          stop(`Stopped: switch ${i + 1} failed. The rebalance did NOT run.${restated ? ` ${restated}` : ""}`);
           alert(
             `Switch ${i + 1} (${displayTicker(d.sellSymbol)} to ${displayTicker(buy)}) failed:\n\n${res.error || "unknown error"}` +
             (done.length ? `\n\n${done.length} earlier switch(es) were completed and stay in place.` : "") +
@@ -3788,9 +3930,10 @@ export function PimPortfolio({ groups }: Props) {
       });
     } catch (e) {
       switchPxRef.current = {};
-      stop(`Stopped: ${e instanceof Error ? e.message : String(e)}. Check the trade log before retrying.`);
+      const restated = await finishBackdate();
+      stop(`Stopped: ${e instanceof Error ? e.message : String(e)}. Check the trade log before retrying.${restated ? ` ${restated}` : ""}`);
     }
-  }, [rebSwitches, switchCheckCtx, handleExecuteAllProfiles, handleExecuteRebalance, executeTrade, stocks, fetchPrices, rebalancePrices, selectedGroupId, buyDetails]);
+  }, [rebSwitches, switchCheckCtx, handleExecuteAllProfiles, handleExecuteRebalance, executeTrade, stocks, fetchPrices, rebalancePrices, selectedGroupId, buyDetails, rebDate, selectedGroup, backdateSymbols, backdateCall, finishBackdate]);
 
   // Second half of a rebalance with switches. Runs once per hand-over, from
   // the render that already contains everything the switches wrote.
@@ -3807,13 +3950,15 @@ export function PimPortfolio({ groups }: Props) {
         failed = e instanceof Error ? e.message : String(e);
       }
       switchPxRef.current = {};
+      const restated = await finishBackdate();
       rebBusyRef.current = false;
       setAfterSwitch(null);
       setRebSwitches([]);
       setRebBusy(false);
+      if (restated && !failed) setRebDate("");
       setRebMsg(failed
-        ? `Switches done, but the rebalance failed: ${failed}`
-        : n === 0 ? "Switches done. No rebalance trades were needed." : "");
+        ? `Switches done, but the rebalance failed: ${failed}${restated ? ` ${restated}` : ""}`
+        : n === 0 ? `Switches done. No rebalance trades were needed.${restated ? ` ${restated}` : ""}` : restated);
       if (failed || job.warnings.length > 0) {
         alert(
           (failed ? `The switches were completed, but the rebalance failed:\n\n${failed}\n\n` : "") +
@@ -3821,7 +3966,7 @@ export function PimPortfolio({ groups }: Props) {
         );
       }
     })();
-  }, [afterSwitch, handleExecuteAllProfiles, handleExecuteRebalance]);
+  }, [afterSwitch, handleExecuteAllProfiles, handleExecuteRebalance, finishBackdate]);
 
   // Display-only aggregate for the toolbar meta: total overweight vs target
   // (= sum of positive per-holding drifts). Read-only; touches no
@@ -4044,12 +4189,15 @@ export function PimPortfolio({ groups }: Props) {
                   </div>
                 )}
                 {showRebalance ? (
-                  <button onClick={() => { setShowRebalance(false); setRebalancePrices({}); setRebSwitches([]); setRebMsg(""); }} disabled={rebBusy} className={BTN_SECONDARY}>Cancel</button>
+                  <button onClick={() => { setShowRebalance(false); setRebalancePrices({}); setRebSwitches([]); setRebMsg(""); setRebDate(""); }} disabled={rebBusy} className={BTN_SECONDARY}>Cancel</button>
                 ) : (
-                  <button onClick={() => setShowRebalance(true)} className={BTN_PRIMARY}>Queue trades</button>
+                  <button onClick={() => { setRebMsg(""); setShowRebalance(true); }} disabled={rebBusy} className={BTN_PRIMARY}>{rebBusy ? "Working…" : "Queue trades"}</button>
                 )}
               </div>
             </div>
+            {!showRebalance && rebMsg && (
+              <div className="border-b border-line-soft px-3.5 py-2 text-[12.5px] font-medium text-ink" role="status">{rebMsg}</div>
+            )}
             {/* Resting state: the size of the job, not the list of names. */}
             {!showRebalance && (
               rebalanceRows.length === 0 ? (
@@ -4075,6 +4223,35 @@ export function PimPortfolio({ groups }: Props) {
                   </p>
                 </div>
               )
+            )}
+            {showRebalance && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line-soft px-3.5 py-2.5">
+                <label htmlFor="reb-date" className="text-[12.5px] font-medium text-ink">Rebalance date</label>
+                <select id="reb-date" value={rebDate} disabled={rebBusy}
+                  onChange={(e) => { setRebMsg(""); setRebDate(e.target.value); }}
+                  className={`${INPUT} min-w-0`}>
+                  <option value="">Today</option>
+                  {allowedBackdates(getTodayET()).map((d) => (
+                    <option key={d} value={d}>{backdateLabel(d)}</option>
+                  ))}
+                </select>
+                {rebDate && (
+                  rebDateCheck?.loading ? <span className="text-[12.5px] text-ink-3">Checking…</span>
+                  : rebDateCheck && rebDateCheck.problems.length > 0
+                    ? <span className="min-w-0 break-words text-[12.5px] font-medium text-neg">{rebDateCheck.problems[0]}</span>
+                    : <span className="min-w-0 break-words text-[12.5px] text-ink-2">
+                        Sized on the {backdateLabel(prevTradingDay(rebDate))} close · trades dated {backdateLabel(rebDate)} · performance restated from {backdateLabel(rebDate)}
+                      </span>
+                )}
+                <Explain prefKey="explain.positioning.rebalanceDate" label="How an earlier date works" className="basis-full">
+                  Pick the day the desk traded (one of the last 5 trading days). Units are sized on the close before that day, as the
+                  desk did. Every trade, the last-rebalance stamp and the sales record are dated that day; mutual funds settle at that
+                  day&apos;s NAV straight away. Recorded performance keeps that day as it was recorded on the old holdings, and every day
+                  after it is recomputed on the new holdings. The trade list below shows today&apos;s drift, so the sizes written can
+                  differ slightly from it. A date is refused when trades are already on file after it, or when no performance was
+                  recorded for it (a market holiday).
+                </Explain>
+              </div>
             )}
             {showRebalance && (
               <p className="border-b border-line-soft px-3.5 py-2 text-[11.5px] leading-[1.5] text-ink-3">
@@ -4310,12 +4487,12 @@ export function PimPortfolio({ groups }: Props) {
             ))}
             {showRebalance && (
               <div className="flex min-h-[32px] flex-wrap items-center gap-2 border-t border-line-soft px-3.5 py-1.5 text-[11.5px] text-ink-3">
-                <button onClick={() => void runRebalance("active")} disabled={rebBusy || (queuedSwitches.length > 0 && !switchCheck.ok)} className={BTN_PRIMARY}>
-                  {rebBusy ? "Working…" : `${queuedSwitches.length > 0 ? "Switch and execute" : "Execute"} (${PROFILE_LABELS[activeProfile]})`}
+                <button onClick={() => void runRebalance("active")} disabled={rebBusy || rebDateBlocked || (queuedSwitches.length > 0 && !switchCheck.ok)} className={BTN_PRIMARY}>
+                  {rebBusy ? "Working…" : `${queuedSwitches.length > 0 ? "Switch and execute" : "Execute"} (${PROFILE_LABELS[activeProfile]})${rebDate ? ` as of ${backdateLabel(rebDate)}` : ""}`}
                 </button>
                 {availableProfiles.length > 1 && (
-                  <button onClick={() => void runRebalance("all")} disabled={rebBusy || (queuedSwitches.length > 0 && !switchCheck.ok)} className={BTN_SECONDARY}>
-                    {queuedSwitches.length > 0 ? "Switch and execute all profiles" : "Execute all profiles"}
+                  <button onClick={() => void runRebalance("all")} disabled={rebBusy || rebDateBlocked || (queuedSwitches.length > 0 && !switchCheck.ok)} className={BTN_SECONDARY}>
+                    {queuedSwitches.length > 0 ? "Switch and execute all profiles" : "Execute all profiles"}{rebDate ? ` as of ${backdateLabel(rebDate)}` : ""}
                   </button>
                 )}
                 {rebMsg && <span className="min-w-0 break-words font-medium text-warn" role="status">{rebMsg}</span>}

@@ -2,6 +2,8 @@ import { getRedis } from "@/app/lib/redis";
 import { NextRequest, NextResponse } from "next/server";
 import { missingFromBody } from "@/app/lib/kv-merge";
 import { appendSales, diffSales, type LedgerBook, type SaleEvent } from "@/app/lib/sales-ledger";
+import { allowedBackdates } from "@/app/lib/rebalance-backdate";
+import { getTodayET } from "@/app/lib/market-hours";
 
 const KEY = "pm:pim-positions";
 
@@ -55,7 +57,13 @@ export async function PUT(req: NextRequest) {
         }
         // Write-aside only (see sales-ledger.ts): note any units that went DOWN.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        saleEvents = diffSales((existing.portfolios ?? []) as LedgerBook[], (data as any).portfolios as LedgerBook[], "client");
+        // A rebalance recorded as of an earlier day names that day, so the
+        // sales record carries the trade's date (it is matched to the trade
+        // log by day). Only one of the allowed back-dates is honoured.
+        const tradeDate = req.headers.get("x-trade-date") || "";
+        const asOf = allowedBackdates(getTodayET()).includes(tradeDate) ? tradeDate : undefined;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        saleEvents = diffSales((existing.portfolios ?? []) as LedgerBook[], (data as any).portfolios as LedgerBook[], "client", asOf);
       } catch { /* unreadable existing blob — write as before */ }
     }
     await redis.set(KEY, JSON.stringify(data));
