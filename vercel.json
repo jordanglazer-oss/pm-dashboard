@@ -13,6 +13,10 @@
       "schedule": "45 21 * * 1-5"
     },
     {
+      "path": "/api/cron/holdings-recheck",
+      "schedule": "30 12 * * 1-5"
+    },
+    {
       "path": "/api/cron/stance-watch",
       "schedule": "0 22 * * 1-5"
     },

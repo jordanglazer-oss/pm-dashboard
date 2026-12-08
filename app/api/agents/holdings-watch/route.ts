@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { listHoldingsDays, listHoldingsEvents, runHoldingsWatch } from "@/app/lib/agents/holdings-watch";
+import { listHoldingsDays, listHoldingsEvents, recheckUnexplained, runHoldingsWatch } from "@/app/lib/agents/holdings-watch";
 
 /**
  * GET  /api/agents/holdings-watch — recent run summaries + events (Monitor).
@@ -19,7 +19,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const body = (await req.json().catch(() => ({}))) as { force?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { force?: unknown; recheck?: unknown };
+  // { recheck: true }: the second search of earlier moves still unexplained (what the weekday-morning cron does).
+  if (body.recheck === true) {
+    const r = await recheckUnexplained();
+    return NextResponse.json(r, { status: r.ok ? 200 : 502 });
+  }
   const out = await runHoldingsWatch({ force: body.force === true });
   return NextResponse.json(out, { status: out.ok ? 200 : 502 });
 }
