@@ -4032,7 +4032,27 @@ export function PimPortfolio({ groups }: Props) {
   // it replaces lived only in the render).
   const rebalanceBuyCount = rebalanceTrades.filter((r) => r.action === "BUY").length;
   const rebalanceSellCount = rebalanceTrades.filter((r) => r.action === "SELL").length;
-  const rebalanceVisible = rebalanceDetail ? rebalanceRows : rebalanceTrades;
+  // Display only: which trades the list shows and in what order. Execute
+  // always runs every trade, whatever is on screen.
+  const rebCcy = (uiPrefs["positioning.rebalance.ccy"] === "CAD" || uiPrefs["positioning.rebalance.ccy"] === "USD" ? uiPrefs["positioning.rebalance.ccy"] : "all") as "all" | "CAD" | "USD";
+  const rebSort = (uiPrefs["positioning.rebalance.sort"] === "symbol" || uiPrefs["positioning.rebalance.sort"] === "action" ? uiPrefs["positioning.rebalance.sort"] : "") as "" | "symbol" | "action";
+  const rebSortDesc = uiPrefs["positioning.rebalance.sortDir"] === "desc";
+  const cycleRebSort = (f: "symbol" | "action") => {
+    if (rebSort !== f) { setUiPref("positioning.rebalance.sort", f); setUiPref("positioning.rebalance.sortDir", "asc"); }
+    else if (!rebSortDesc) setUiPref("positioning.rebalance.sortDir", "desc");
+    else setUiPref("positioning.rebalance.sort", "");
+  };
+  const rebalanceBase = rebalanceDetail ? rebalanceRows : rebalanceTrades;
+  const rebalanceVisible = (() => {
+    const rows = rebCcy === "all" ? [...rebalanceBase] : rebalanceBase.filter((r) => r.currency === rebCcy);
+    if (!rebSort) return rows;
+    const bySymbol = (x: RebalanceRow, y: RebalanceRow) => displayTicker(x.symbol).localeCompare(displayTicker(y.symbol));
+    const rank = { SELL: 0, BUY: 1, HOLD: 2 } as const;
+    rows.sort((x, y) => (rebSort === "symbol" ? bySymbol(x, y) : rank[x.action] - rank[y.action] || bySymbol(x, y)));
+    if (rebSortDesc) rows.reverse();
+    return rows;
+  })();
+  const rebalanceHiddenByCcy = rebalanceBase.length - (rebCcy === "all" ? rebalanceBase.length : rebalanceBase.filter((r) => r.currency === rebCcy).length);
   const rebalanceHasMF = rebalanceRows.some((r) => r.isMF);
 
   // Column plan for the positions table. Weights-only (Oct 2026): no units /
@@ -4395,17 +4415,40 @@ export function PimPortfolio({ groups }: Props) {
                 </div>
               );
             })()}
+            {showRebalance && rebalanceBase.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-line-soft px-3.5 py-2">
+                <div className="seg" role="group" aria-label="Trades shown, by currency">
+                  {(["all", "CAD", "USD"] as const).map((c) => (
+                    <button key={c} type="button" className={rebCcy === c ? "on" : ""} aria-pressed={rebCcy === c}
+                      onClick={() => setUiPref("positioning.rebalance.ccy", c)}>
+                      {c === "all" ? "All" : c}
+                    </button>
+                  ))}
+                </div>
+                {rebCcy !== "all" && (
+                  <span className="min-w-0 break-words text-[12.5px] font-medium text-warn">
+                    Showing {rebCcy} only ({rebalanceHiddenByCcy} hidden). Execute still runs every trade.
+                  </span>
+                )}
+              </div>
+            )}
             {showRebalance && (rebalanceVisible.length === 0 ? (
-              <div className="px-3.5 py-3 text-[12px] text-ink-3">
-                {rebalanceRows.length === 0 ? "No model targets to rebalance against." : "Every position is on target at previous close."}
+              <div className="px-3.5 py-3 text-[12.5px] text-ink-3">
+                {rebalanceRows.length === 0 ? "No model targets to rebalance against." : rebalanceBase.length > 0 ? `No ${rebCcy} trades.` : "Every position is on target at previous close."}
               </div>
             ) : (
               <div className="tbl-wrap min-w-0">
                 <table data-nosort className="data-table">
                   <thead>
                     <tr>
-                      <th className="pl-3.5">Symbol</th>
-                      <th>Action</th>
+                      {(["symbol", "action"] as const).map((f) => (
+                        <th key={f} className={f === "symbol" ? "pl-3.5" : ""} aria-sort={rebSort === f ? (rebSortDesc ? "descending" : "ascending") : "none"}>
+                          <button type="button" onClick={() => cycleRebSort(f)} title="Click to sort" className="inline-flex items-center gap-1 hover:text-accent">
+                            <span>{f === "symbol" ? "Symbol" : "Action"}</span>
+                            <span aria-hidden className={rebSort === f ? "text-accent" : "text-ink-3"}>{rebSort === f ? (rebSortDesc ? "▼" : "▲") : "↕"}</span>
+                          </button>
+                        </th>
+                      ))}
                       <th className="n" title="Weight change, percentage points of the book">Δ Weight</th>
                       <th className="n">Exec</th>
                     </tr>
