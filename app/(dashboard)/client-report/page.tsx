@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Playfair_Display } from "next/font/google";
+import { titleSerif } from "@/app/fonts";
 import {
   useReportData,
   SLICE_COLORS,
@@ -391,13 +391,7 @@ const THEME = {
 
 // Heading serif for the report body only (scoped via className, so the
 // rest of the dashboard keeps IBM Plex).
-const reportSerif = Playfair_Display({
-  subsets: ["latin"],
-  style: ["normal", "italic"],
-  weight: ["400", "500", "600", "700"],
-  display: "swap",
-});
-const SERIF = reportSerif.style.fontFamily;
+const SERIF = titleSerif.style.fontFamily;
 const SANS = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
 // Allocation-slice colours re-tinted to the theme. Keyed by slice key so

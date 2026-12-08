@@ -20,7 +20,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Playfair_Display } from "next/font/google";
+import { titleSerif } from "@/app/fonts";
 import { useStocks } from "@/app/lib/StockContext";
 import { useReportData, type ReportAllocationSlice } from "@/app/lib/useReportData";
 import type { PimProfileType } from "@/app/lib/pim-types";
@@ -35,8 +35,7 @@ import { Explain } from "@/app/components/Explain";
 import { WhyPopup, useWhyStore } from "@/app/components/holdings/WhyWeOwn";
 import { displayTicker } from "@/app/lib/ticker";
 
-const serif = Playfair_Display({ subsets: ["latin"], style: ["normal", "italic"], weight: ["500", "600", "700"], display: "swap" });
-const SERIF = serif.style.fontFamily;
+const SERIF = titleSerif.style.fontFamily;
 
 // The client report's palette (app/(dashboard)/client-report/page.tsx THEME).
 const T = {
