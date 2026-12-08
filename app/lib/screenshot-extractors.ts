@@ -12,11 +12,12 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { createHash } from "crypto";
 import { getRedis } from "./redis";
 import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 
-const client = new Anthropic();
+const client = dashboardClient("screenshot-extractors");
 
 const SIA_CACHE_KEY = "pm:sia-scrape-cache";
 

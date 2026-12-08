@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseModelJson } from "@/app/lib/json-repair";
-import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import type { TechnicalIndicators } from "@/app/lib/technicals";
 import { formatTechnicalsForPrompt } from "@/app/lib/technicals";
 import { abbreviationRule } from "@/app/lib/prose-style";
 import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 
-const client = new Anthropic();
+const client = dashboardClient("analyze-chart");
 
 /**
  * Structured chart-analysis response. The original endpoint returned only

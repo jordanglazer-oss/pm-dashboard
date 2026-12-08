@@ -11,6 +11,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { createHash } from "crypto";
 import { getRedis } from "./redis";
 import type { ExtractedReport, AnalystRating } from "./analyst-snapshots";
@@ -20,7 +21,7 @@ import { pickPlaybook } from "./sector-playbook";
 import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 
 const CACHE_KEY = "pm:analyst-report-extract-cache";
-const client = new Anthropic();
+const client = dashboardClient("analyst-extract");
 
 export type AnalystSource = "rbc" | "jpm" | "morningstar";
 export const VALID_SOURCES: readonly AnalystSource[] = ["rbc", "jpm", "morningstar"] as const;

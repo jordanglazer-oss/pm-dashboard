@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { parseModelJson } from "@/app/lib/json-repair";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
@@ -32,7 +32,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
  */
 
 const CACHE_KEY = "pm:client-report-analysis-cache";
-const client = new Anthropic();
+const client = dashboardClient("client-report-analysis");
 
 /**
  * Bumped whenever the Anthropic prompt instructions change in a way

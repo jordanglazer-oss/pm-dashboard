@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureDailyValuesFresh } from "@/app/lib/daily-value-refresh";
 import { createProgressWriter } from "@/app/lib/brief-progress";
@@ -58,7 +59,7 @@ async function readMarketRegime(): Promise<MarketRegimeData | null> {
   }
 }
 
-const client = new Anthropic();
+const client = dashboardClient("morning-brief");
 
 // ── The brief's model call ────────────────────────────────────────────────
 // Sept 2026: the brief stopped generating right after adaptive thinking was

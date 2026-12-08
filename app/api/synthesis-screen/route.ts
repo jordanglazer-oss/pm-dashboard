@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
@@ -64,7 +65,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
  */
 
 const log = createLogger("Synthesis");
-const client = new Anthropic();
+const client = dashboardClient("synthesis-screen");
 
 export const maxDuration = 300;
 

@@ -10,13 +10,17 @@ const eslintConfig = defineConfig([
   // no watcher can bypass the spend stop.
   {
     files: ["**/*.ts", "**/*.tsx"],
-    ignores: ["app/lib/agents/gateway.ts"],
+    ignores: ["app/lib/agents/gateway.ts", "tests/dashboard-client.test.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
         {
           selector: "MemberExpression[property.name='ANTHROPIC_AGENTS_API_KEY'], Literal[value='ANTHROPIC_AGENTS_API_KEY']",
           message: "Only app/lib/agents/gateway.ts may read the agents key — call agentCall() instead.",
+        },
+        {
+          selector: "NewExpression[callee.name='Anthropic']",
+          message: "Do not create an Anthropic client here: use dashboardClient() (or agentCall() for a watcher) from app/lib/agents/gateway.ts so the call runs on the agents key and its spend is recorded.",
         },
       ],
     },

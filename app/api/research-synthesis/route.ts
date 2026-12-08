@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { parseModelJson } from "@/app/lib/json-repair";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "@/app/lib/redis";
@@ -40,7 +40,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 
 const STORE_KEY = "pm:research-synthesis";
 const STOCKS_KEY = "pm:stocks";
-const client = new Anthropic();
+const client = dashboardClient("research-synthesis");
 
 // ── Output schema ───────────────────────────────────────────────────
 

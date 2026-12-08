@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "@/app/lib/redis";
 import { loadAlertInputs } from "@/app/lib/alert-inputs";
@@ -47,7 +48,7 @@ import { loadThemes } from "@/app/lib/themes";
 
 export const maxDuration = 300;
 
-const client = new Anthropic();
+const client = dashboardClient("thesis-draft");
 
 type DraftCondition = {
   kind: KillConditionKind;

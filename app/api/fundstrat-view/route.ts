@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { parseModelJson } from "@/app/lib/json-repair";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
@@ -56,7 +56,7 @@ const LEVELS_PROMPT_VERSION = "l1";
 /** Notes per extraction call (first run backfills the last four weeks). */
 const MAX_NOTES_PER_EXTRACT = 10;
 const MAX_LEVEL_NOTE_CHARS = 9000;
-const client = new Anthropic();
+const client = dashboardClient("fundstrat-view");
 
 /** Per-note prompt budget: the analysis lives up front; appendices are cut. */
 const MAX_NOTE_CHARS = 14000;

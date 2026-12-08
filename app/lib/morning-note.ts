@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
 import { parseModelJson } from "@/app/lib/json-repair";
@@ -191,7 +192,7 @@ export type ModelCall = (system: string, user: string) => Promise<{ text: string
 
 /** The one paid call: Sonnet on the main key with capped web search. */
 const callSonnet: ModelCall = async (system, user) => {
-  const client = new Anthropic();
+  const client = dashboardClient("morning-note");
   const resp = await client.messages.create({
     model: SONNET_MODEL,
     thinking: THINKING_OFF,

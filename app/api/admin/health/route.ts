@@ -19,6 +19,7 @@
  * downstream computations.
  */
 
+import { agentsKeyState } from "@/app/lib/agents/gateway";
 import { NextResponse } from "next/server";
 import { getRedis } from "@/app/lib/redis";
 import { createLogger } from "@/app/lib/logger";
@@ -192,10 +193,10 @@ async function checkAnthropic(): Promise<CheckResult> {
   return timed("Anthropic API (env)", "ai", async () => {
     // Deliberately do NOT call the Anthropic API — every call costs money
     // and we don't want the health page running up the bill. Just
-    // confirm the env var that the SDK reads is present.
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) return { status: "fail", message: "ANTHROPIC_API_KEY not set" };
-    return { status: "ok", message: `key present (${key.length} chars)` };
+    // confirm the key every Anthropic call uses is present.
+    const state = agentsKeyState();
+    if (state !== "ok") return { status: "fail", message: state === "missing" ? "agents key not set" : "agents key equals the old main key" };
+    return { status: "ok", message: "agents key present" };
   });
 }
 

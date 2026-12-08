@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 import { createLogger } from "@/app/lib/logger";
@@ -15,7 +15,7 @@ import type { EquityBucket, PimAssetClass } from "@/app/lib/pim-types";
  */
 
 const log = createLogger("Model-staging-parse");
-const client = new Anthropic();
+const client = dashboardClient("model-staging-parse");
 
 const PROMPT = `You are reading a screenshot of an investment model's holdings table (an Excel sheet). Extract EVERY holding row.
 

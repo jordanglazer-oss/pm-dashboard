@@ -35,6 +35,7 @@ type Status = {
     stopUsd: number;
     stopped: boolean;
     byWatcher: { id: string; usd: number; calls: number }[];
+    dashboard?: { usd: number; calls: number };
     recent: { at: string; watcher: string; model: string; usd: number; inputTokens: number; outputTokens: number; searches: number; note?: string }[];
   };
   watchers: { id: string; label: string; phase: number; what: string; model: "haiku" | "sonnet"; defaultModel: "haiku" | "sonnet"; shadow: string | null; on: boolean }[];
@@ -744,7 +745,8 @@ export default function MonitorPage() {
                   {usd(status.spend.totalUsd)}
                   <span className="ml-2 font-sans text-[11.5px] font-normal text-ink-3">
                     of the {usd(status.spend.stopUsd)} stop line ({usd(status.spend.capUsd)} hard cap)
-                    {status.spend.stopped && <span className="text-neg"> · stopped for the month</span>}
+                    {status.spend.stopped && <span className="text-neg"> · watchers stopped for the month</span>}
+                    {status.spend.dashboard && status.spend.dashboard.calls > 0 && <span> · dashboard features {usd(status.spend.dashboard.usd)}</span>}
                   </span>
                 </>
               ),

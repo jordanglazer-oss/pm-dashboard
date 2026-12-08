@@ -11,6 +11,7 @@
  * Returns: { companySummary: string, investmentThesis: string }
  */
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 import { createLogger } from "@/app/lib/logger";
 import { callAnthropicWithRetry } from "@/app/lib/anthropic-retry";
@@ -19,7 +20,7 @@ import { SCORE_GROUPS, MAX_SCORE } from "@/app/lib/types";
 import { RATING_BANDS } from "@/app/lib/rating-bands";
 import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 
-const client = new Anthropic();
+const client = dashboardClient("backfill-summaries");
 const log = createLogger("Backfill-summaries");
 
 export async function POST(request: NextRequest) {

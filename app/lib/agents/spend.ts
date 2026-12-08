@@ -135,13 +135,15 @@ export type SpendSummary = {
   stopUsd: number;
   stopped: boolean;
   byWatcher: { id: string; usd: number; calls: number }[];
+  /** Every dashboard feature that is not a watcher (scoring, the brief, ...). */
+  dashboard: { usd: number; calls: number };
   recent: CallLogEntry[];
 };
 
 export async function spendSummary(month = monthKey()): Promise<SpendSummary> {
   const redis = await getRedis();
   const ids = WATCHERS.map((w) => w.id);
-  const keys = [k(month, "total"), ...ids.map((id) => k(month, `usd:${id}`)), ...ids.map((id) => k(month, `calls:${id}`))];
+  const keys = [k(month, "total"), ...ids.map((id) => k(month, `usd:${id}`)), ...ids.map((id) => k(month, `calls:${id}`)), k(month, "usd:dashboard"), k(month, "calls:dashboard")];
   const vals = await redis.mGet(keys);
   const num = (v: string | null | undefined) => {
     const n = v ? Number(v) : 0;
@@ -162,6 +164,7 @@ export async function spendSummary(month = monthKey()): Promise<SpendSummary> {
     stopUsd: STOP_USD,
     stopped: totalUsd >= STOP_USD,
     byWatcher: ids.map((id, i) => ({ id, usd: num(vals[1 + i]), calls: num(vals[1 + ids.length + i]) })),
+    dashboard: { usd: num(vals[1 + 2 * ids.length]), calls: num(vals[2 + 2 * ids.length]) },
     recent,
   };
 }

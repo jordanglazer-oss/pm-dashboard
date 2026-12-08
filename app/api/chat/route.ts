@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest } from "next/server";
 import { getRedis } from "@/app/lib/redis";
 import type { Stock } from "@/app/lib/types";
@@ -36,7 +37,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
  * the cached portion. First message in a fresh thread pays full price.
  */
 
-const client = new Anthropic();
+const client = dashboardClient("chat");
 
 const MAX_MESSAGES_IN_HISTORY = 40; // hard cap to keep context manageable
 const MODEL = SONNET_MODEL;

@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 
 /**
@@ -12,7 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
  * Response: { title: string }
  */
 
-const client = new Anthropic();
+const client = dashboardClient("chat-title");
 
 export async function POST(req: NextRequest) {
   try {

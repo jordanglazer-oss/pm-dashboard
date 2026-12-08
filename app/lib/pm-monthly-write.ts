@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { SONNET_MODEL, THINKING_OFF } from "./claude-model";
 import { webResearch } from "./web-research";
 import { PM_MONTHLY_EXAMPLES_EN, PM_MONTHLY_EXAMPLES_FR } from "./pm-monthly-style";
@@ -89,7 +90,7 @@ Write the update for ${month} between the markers <<<UPDATE>>> and <<<END>>>, st
 }
 
 export async function translateToFrench(en: string, month: string): Promise<string> {
-  const client = new Anthropic();
+  const client = dashboardClient("pm-monthly-write");
   const resp = await client.messages.create({
     model: SONNET_MODEL,
     thinking: THINKING_OFF,

@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { getRedis } from "./redis";
 import { createLogger } from "./logger";
 import { parseModelJson } from "./json-repair";
@@ -161,7 +162,7 @@ Rules:
 /** Main-key extraction. Throws on unusable output so the ingest reports it. */
 export async function parseEarningsPreview(body: string): Promise<Omit<EarningsPreview, "id" | "ticker" | "subject" | "ingestedAt">> {
   const cleaned = stripEmailBoilerplate(body);
-  const msg = await new Anthropic().messages.create({
+  const msg = await dashboardClient("earnings-previews").messages.create({
     model: SONNET_MODEL,
     thinking: THINKING_OFF,
     max_tokens: 2000,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { parseModelJson } from "@/app/lib/json-repair";
 import { getRedis } from "@/app/lib/redis";
 import { buildHedgingCostsBlock, buildHedgeChecklistBlock, computeHedgeChecklist } from "@/app/lib/hedging";
@@ -27,7 +28,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 
 export const maxDuration = 60;
 
-const client = new Anthropic();
+const client = dashboardClient("hedging-refresh");
 
 /** SPY % change on the day from Yahoo (live intraday). Best-effort: null on failure. */
 async function fetchSpyDayPct(): Promise<number | null> {

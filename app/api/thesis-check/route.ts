@@ -1,5 +1,6 @@
 import { MAX_SCORE } from "@/app/lib/types";
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 import { getRedis } from "@/app/lib/redis";
 import { loadAlertInputs } from "@/app/lib/alert-inputs";
@@ -28,7 +29,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
  * safe to nuke. GET returns the cached check without ever spending.
  */
 
-const client = new Anthropic();
+const client = dashboardClient("thesis-check");
 
 type CheckResult = {
   breaksThesis: "direct" | "partial" | "no";

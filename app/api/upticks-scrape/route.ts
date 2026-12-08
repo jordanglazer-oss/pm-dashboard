@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
 import { getRedis } from "@/app/lib/redis";
@@ -21,7 +22,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
  */
 
 const CACHE_KEY = "pm:upticks-scrape-cache";
-const client = new Anthropic();
+const client = dashboardClient("upticks-scrape");
 
 type AttachmentInput = { id: string; label: string; dataUrl: string };
 

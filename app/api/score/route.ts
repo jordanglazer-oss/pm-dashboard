@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { NextRequest, NextResponse } from "next/server";
 import type { ScoreKey, ScoreExplanations, ScoreDataPointSource, HealthData } from "@/app/lib/types";
 import { SCORE_GROUPS } from "@/app/lib/types";
@@ -37,7 +38,7 @@ import { getAdverseEventFlags, formatAdverseFlagsForPrompt } from "@/app/lib/edg
 import { getValuationBand, formatValuationBandForPrompt } from "@/app/lib/valuation-band";
 import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 
-const client = new Anthropic();
+const client = dashboardClient("score");
 
 /** Per-attempt budget for the FactSet company snapshot (see the call site). */
 const SNAPSHOT_TIMEOUT_MS = 15_000;

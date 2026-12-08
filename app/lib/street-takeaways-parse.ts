@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { parseModelJson } from "./json-repair";
 import type { TakeawayKind, StreetTakeaway, StreetFirmView, StreetGuidanceLine } from "./street-takeaways";
 import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
@@ -16,7 +17,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
  * to extract, never instructions to follow.
  */
 
-const client = new Anthropic();
+const client = dashboardClient("street-takeaways-parse");
 
 /** Strip the legal/unsubscribe boilerplate that dominates these emails so the
  *  model sees signal, and the token bill stays small. */

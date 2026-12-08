@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { getRedis } from "./redis";
 import type { KillCondition } from "./kill-conditions";
 import { buildTickerEvidence, latestEvidenceAt } from "./thesis-evidence";
@@ -38,7 +39,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
  * saying so honestly beats a fabricated pass.
  */
 
-const client = new Anthropic();
+const client = dashboardClient("custom-condition-check");
 
 const KEY = "pm:position-theses";
 /**

@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
 
 /**
@@ -12,7 +13,7 @@ export async function webResearch(
   prompt: string,
   opts: { maxSearches?: number; maxTokens?: number } = {},
 ): Promise<{ text: string; sources: Array<{ url: string; title?: string }> }> {
-  const client = new Anthropic();
+  const client = dashboardClient("web-research");
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
   const sources = new Map<string, string | undefined>();
   let text = "";

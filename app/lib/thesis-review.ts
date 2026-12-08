@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { dashboardClient } from "@/app/lib/agents/gateway";
 import { createHash } from "crypto";
 import { getRedis } from "./redis";
 import { createLogger } from "./logger";
@@ -36,7 +37,7 @@ import { SONNET_MODEL, THINKING_OFF } from "@/app/lib/claude-model";
  */
 
 const log = createLogger("ThesisReview");
-const client = new Anthropic();
+const client = dashboardClient("thesis-review");
 const keyFor = (tk: string) => `pm:thesis-review:${tk.toUpperCase()}`;
 const MAX_PER_RUN = 5;
 

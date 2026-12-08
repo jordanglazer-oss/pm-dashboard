@@ -6,18 +6,24 @@ import { readAgentSettings, modelFor } from "./settings";
 import { STOP_USD, costOfUsage, monthSpend, recordSpend, worstCaseCost } from "./spend";
 
 /**
- * The ONLY door to the agents key.
+ * The ONLY door to the Anthropic key.
  *
- * Two keys, kept apart on purpose:
- *   - ANTHROPIC_API_KEY        every existing dashboard feature (scoring, the
- *                              brief, Draft with AI, …) via `new Anthropic()`.
- *   - ANTHROPIC_AGENTS_API_KEY the watchers only, through this file. Its
- *                              workspace has a $100/month limit.
- * Guards: the agents key is read nowhere else (an ESLint rule (eslint.config.mjs) flags it as an error
- * if any other file touches it); a missing agents key never falls back to the
- * main key; the two keys being identical is refused (the agents' spend would
- * land on the main account); the monthly stop line, the pause switch and an
- * unknown watcher id all refuse BEFORE any tokens are spent.
+ * Since 2026-12-08 (the PM's call) EVERY Anthropic request runs on
+ * ANTHROPIC_AGENTS_API_KEY (its workspace has a $100/month limit):
+ *   - the watchers and the report reader through `agentCall()`: refused
+ *     BEFORE spending when paused, switched off, or the month's stop line
+ *     ($90) would be crossed;
+ *   - every other dashboard feature (scoring, the brief, the morning note,
+ *     drafts, the RBC / J.P. Morgan report reader, chat, ...) through
+ *     `dashboardClient()`: same key, spend recorded on the same monthly
+ *     counter under "dashboard", NOT refused at the stop line (only the
+ *     workspace's own limit stops them), so the background watchers stop
+ *     first and the PM's own clicks keep working for the last $10.
+ * The agents key is read nowhere else, and `new Anthropic()` is written
+ * nowhere else (two ESLint rules in eslint.config.mjs). ANTHROPIC_API_KEY
+ * (the old main key) is used ONLY when the agents key is not set at all
+ * (a local run); spend on it is not recorded here. A watcher never falls
+ * back to it.
  */
 
 const log = createLogger("Agent-gateway");
@@ -93,6 +99,58 @@ function maxSearches(p: AgentCallParams): number {
     if (tool.type?.startsWith("web_search")) return tool.max_uses ?? 5;
   }
   return 0;
+}
+
+/** The spend counter's id for dashboard features (not a watcher: no switch,
+ *  no model setting). */
+export const DASHBOARD_SPEND_ID = "dashboard";
+
+type UsageMessage = { model: string; usage: Anthropic.Usage };
+function hasUsage(m: unknown): m is UsageMessage {
+  const o = m as { model?: unknown; usage?: { input_tokens?: unknown } } | null;
+  return !!o && typeof o === "object" && typeof o.model === "string" && !!o.usage && typeof o.usage.input_tokens === "number";
+}
+
+async function recordDashboard(feature: string, m: unknown): Promise<void> {
+  if (!hasUsage(m)) return; // a raw stream: counted when its final message arrives
+  await recordSpend({
+    at: new Date().toISOString(),
+    watcher: DASHBOARD_SPEND_ID,
+    model: m.model,
+    usd: costOfUsage(m.model, m.usage),
+    inputTokens: (m.usage.input_tokens ?? 0) + (m.usage.cache_read_input_tokens ?? 0) + (m.usage.cache_creation_input_tokens ?? 0),
+    outputTokens: m.usage.output_tokens ?? 0,
+    searches: m.usage.server_tool_use?.web_search_requests ?? 0,
+    note: feature,
+  });
+}
+
+/**
+ * The Anthropic client for a dashboard feature (anything that is not a
+ * watcher). Runs on the agents key; each finished call is added to the
+ * month's spend. Recording happens beside the call and can never change,
+ * delay or fail its answer. `feature` is the label in the call log.
+ */
+export function dashboardClient(feature: string): Anthropic {
+  const key = process.env.ANTHROPIC_AGENTS_API_KEY?.trim();
+  if (!key) {
+    log.warn(feature, "agents key not set: using the old main key, spend not recorded");
+    return new Anthropic();
+  }
+  const c = new Anthropic({ apiKey: key });
+  const create = c.messages.create.bind(c.messages) as (...a: unknown[]) => PromiseLike<unknown>;
+  c.messages.create = ((...a: unknown[]) => {
+    const p = create(...a);
+    void Promise.resolve(p).then((m) => recordDashboard(feature, m)).catch(() => {});
+    return p;
+  }) as unknown as typeof c.messages.create;
+  const stream = c.messages.stream.bind(c.messages);
+  c.messages.stream = ((...a: Parameters<typeof stream>) => {
+    const s = stream(...a);
+    s.on("finalMessage", (m) => void recordDashboard(feature, m).catch(() => {}));
+    return s;
+  }) as typeof c.messages.stream;
+  return c;
 }
 
 /** One Messages call on the agents key, budget-checked and recorded. */
