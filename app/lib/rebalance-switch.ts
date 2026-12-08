@@ -5,6 +5,9 @@
  * same executor the Buy / Sell panel uses, then the rebalance sizes every
  * name, the new one included.
  *
+ * The buy side can be ANY ticker (a Watchlist name, or an ETF / fund / stock
+ * typed in), as long as it was found and is the same kind as the sold name.
+ *
  * This file is the pre-flight: every rule is checked BEFORE anything is
  * written, so a switch that cannot run cleanly never starts. No React, no
  * Redis, no network. Tested in tests/rebalance-switch.test.ts. */
@@ -20,11 +23,22 @@ export type SwitchDraft = {
   excludedGroupIds: string[];
 };
 
+/** A stock, or a fund / ETF. A switch stays inside one kind: replacing a
+ *  stock with a fund (or the reverse) changes the size of the Core / Managed
+ *  Alpha / Alpha buckets, which only Stage changes may do. */
+export type SwitchKind = "stock" | "fund";
+
+/** What is known about a ticker typed on the buy side. */
+export type BuyInfo = { found: boolean; kind?: SwitchKind };
+
 export type SwitchCheckContext = {
   /** Names that can be sold (model holdings and held positions). */
   sellable: string[];
-  /** Names that can be bought (the Watchlist). */
-  buyable: string[];
+  /** What is known about a buy ticker: any ticker may be bought, a Watchlist
+   *  name or not, once it has been found. undefined = still being looked up. */
+  buyInfo: (ticker: string) => BuyInfo | undefined;
+  /** Stock or fund for a sold name; undefined = not known (no kind rule). */
+  sellKind: (symbol: string) => SwitchKind | undefined;
   /** Every model group with the symbols it holds today. */
   groups: { id: string; name: string; symbols: string[] }[];
 };
@@ -65,7 +79,18 @@ export function checkSwitches(drafts: SwitchDraft[], ctx: SwitchCheckContext): S
     if (!d.buyTicker) { fail("Pick the name to buy."); continue; }
     if (sameSymbol(d.sellSymbol, d.buyTicker)) { fail("Sell and buy are the same name."); continue; }
     if (!ctx.sellable.some((s) => sameSymbol(s, d.sellSymbol))) { fail(`${d.sellSymbol} is not held, so it cannot be sold.`); continue; }
-    if (!ctx.buyable.some((s) => sameSymbol(s, d.buyTicker))) { fail(`${d.buyTicker} is not on the Watchlist.`); continue; }
+    const info = ctx.buyInfo(d.buyTicker);
+    if (!info) { fail(`Checking ${d.buyTicker}…`); continue; }
+    if (!info.found) { fail(`${d.buyTicker} was not found. Check the ticker (Toronto listings end in .TO).`); continue; }
+    const sellKind = ctx.sellKind(d.sellSymbol);
+    if (sellKind && info.kind && sellKind !== info.kind) {
+      fail(
+        sellKind === "stock"
+          ? `${d.buyTicker} is a fund or ETF and ${d.sellSymbol} is a stock. Swapping one for the other changes the bucket sizes: use Stage changes on Models.`
+          : `${d.buyTicker} is a stock and ${d.sellSymbol} is a fund or ETF. Swapping one for the other changes the bucket sizes: use Stage changes on Models.`,
+      );
+      continue;
+    }
     if (!price(d.sellPrice)) { fail("Enter the sell price."); continue; }
     if (!price(d.buyPrice)) { fail("Enter the buy price."); continue; }
 
@@ -79,8 +104,11 @@ export function checkSwitches(drafts: SwitchDraft[], ctx: SwitchCheckContext): S
     if (holders.length === 0) { fail(`None of the ticked models holds ${d.sellSymbol}.`); continue; }
 
     // A model that already holds the bought name would be skipped by the
-    // executor, leaving the sold name in place there. Refuse up front.
-    const already = included.filter((g) => g.symbols.some((s) => sameSymbol(s, d.buyTicker)));
+    // executor, leaving the sold name in place there. Refuse up front. A fund
+    // only REPLACES the sold name (it is never added to a model that did not
+    // hold it), so for a fund only the models holding the sold name matter.
+    const touched = info.kind === "fund" ? holders : included;
+    const already = touched.filter((g) => g.symbols.some((s) => sameSymbol(s, d.buyTicker)));
     if (already.length > 0) {
       fail(`${d.buyTicker} is already held in ${already.map((g) => g.name).join(", ")}. Untick ${already.length === 1 ? "that model" : "those models"} or pick another name.`);
       continue;
@@ -116,4 +144,21 @@ export function pricesAfterSwitches(
   }
   for (const s of switches) out[s.buyTicker.trim().toUpperCase()] = s.buyPrice;
   return out;
+}
+
+/** The ticker as it will be stored for a name typed on the buy side: upper
+ *  case, and a Toronto listing typed "XIU-T" saved as "XIU.TO" (fund codes
+ *  such as FID5982 are left alone). */
+export function normalizeBuyTicker(raw: string): string {
+  const t = (raw || "").trim().toUpperCase();
+  if (/^[A-Z]{2,4}\d{2,5}(-T)?$/.test(t)) return t.replace(/-T$/, "");
+  return t.replace(/-T$/, ".TO");
+}
+
+/** Models a switch can touch. A stock is also ADDED to ticked models that do
+ *  not hold the sold name; a fund or ETF only replaces the sold name where it
+ *  is held. */
+export function switchReachesGroup(kind: SwitchKind | undefined, groupSymbols: string[], sellSymbol: string): boolean {
+  if (kind !== "fund") return true;
+  return groupSymbols.some((s) => sameSymbol(s, sellSymbol));
 }

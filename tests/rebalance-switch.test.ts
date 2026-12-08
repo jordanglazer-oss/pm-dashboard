@@ -1,9 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { checkSwitches, pricesAfterSwitches, sameSymbol, type SwitchDraft, type SwitchCheckContext } from "@/app/lib/rebalance-switch";
+import { checkSwitches, pricesAfterSwitches, sameSymbol, normalizeBuyTicker, switchReachesGroup, type SwitchDraft, type SwitchCheckContext, type BuyInfo, type SwitchKind } from "@/app/lib/rebalance-switch";
 
+const BUYS: Record<string, BuyInfo> = {
+  AAPL: { found: true, kind: "stock" }, "SHOP.TO": { found: true, kind: "stock" }, MSFT: { found: true, kind: "stock" },
+  "CLS.TO": { found: true, kind: "stock" }, TSLA: { found: true, kind: "stock" },
+  QQQM: { found: true, kind: "fund" }, "ZCN.TO": { found: true, kind: "fund" }, NOPE: { found: false },
+};
+const KINDS: Record<string, SwitchKind> = { NVDA: "stock", "CLS-T": "stock", "XIU-T": "fund", JBND: "fund", AAPL: "stock" };
 const ctx: SwitchCheckContext = {
   sellable: ["NVDA", "CLS-T", "XIU-T", "JBND"],
-  buyable: ["AAPL", "SHOP.TO", "MSFT"],
+  buyInfo: (t) => BUYS[t.toUpperCase()],
+  sellKind: (s) => KINDS[s],
   groups: [
     { id: "pim", name: "PIM", symbols: ["NVDA", "CLS-T", "XIU-T", "JBND"] },
     { id: "no-us-situs", name: "No US Situs", symbols: ["CLS-T", "XIU-T"] },
@@ -42,13 +49,37 @@ describe("checkSwitches", () => {
   });
 
   it("refuses the same name on both sides, across -T / .TO spellings", () => {
-    const r = checkSwitches([row({ sellSymbol: "CLS-T", buyTicker: "CLS.TO" })], { ...ctx, buyable: ["CLS.TO"] });
+    const r = checkSwitches([row({ sellSymbol: "CLS-T", buyTicker: "CLS.TO" })], ctx);
     expect(r.errors.a).toMatch(/same name/);
   });
 
-  it("refuses a sell that is not held or a buy that is not on the Watchlist", () => {
+  it("refuses a sell that is not held", () => {
     expect(checkSwitches([row({ sellSymbol: "TSLA" })], ctx).errors.a).toMatch(/not held/);
-    expect(checkSwitches([row({ buyTicker: "TSLA" })], ctx).errors.a).toMatch(/Watchlist/);
+  });
+
+  it("takes any ticker that was found, on the Watchlist or not", () => {
+    expect(checkSwitches([row({ buyTicker: "TSLA" })], ctx).ok).toBe(true);
+    expect(checkSwitches([row({ sellSymbol: "XIU-T", buyTicker: "ZCN.TO" })], ctx).ok).toBe(true);
+  });
+
+  it("waits for a ticker still being looked up and refuses one that was not found", () => {
+    const waiting = checkSwitches([row({ buyTicker: "ZZZZ" })], ctx);
+    expect(waiting.ok).toBe(false);
+    expect(waiting.errors.a).toMatch(/Checking ZZZZ/);
+    expect(checkSwitches([row({ buyTicker: "NOPE" })], ctx).errors.a).toMatch(/not found/);
+  });
+
+  it("refuses a fund for a stock and a stock for a fund", () => {
+    expect(checkSwitches([row({ buyTicker: "QQQM" })], ctx).errors.a).toMatch(/is a fund or ETF and NVDA is a stock/);
+    expect(checkSwitches([row({ sellSymbol: "XIU-T", buyTicker: "AAPL" })], ctx).errors.a).toMatch(/is a stock and XIU-T is a fund/);
+  });
+
+  it("for a fund, only the models holding the sold name count as already holding the buy", () => {
+    // KPMG holds QQQM but not XIU-T: a fund switch never touches KPMG.
+    const c: SwitchCheckContext = { ...ctx, groups: [...ctx.groups.slice(0, 2), { id: "kpmg", name: "KPMG", symbols: ["NVDA", "QQQM"] }] };
+    expect(checkSwitches([row({ sellSymbol: "XIU-T", buyTicker: "QQQM" })], c).ok).toBe(true);
+    const held: SwitchCheckContext = { ...ctx, groups: [{ id: "pim", name: "PIM", symbols: ["XIU-T", "QQQM"] }] };
+    expect(checkSwitches([row({ sellSymbol: "XIU-T", buyTicker: "QQQM" })], held).errors.a).toMatch(/already held in PIM/);
   });
 
   it("refuses a buy already held in a ticked model, and allows it once unticked", () => {
@@ -98,5 +129,23 @@ describe("sameSymbol", () => {
     expect(sameSymbol("CLS-T", "cls.to")).toBe(true);
     expect(sameSymbol("", "")).toBe(false);
     expect(sameSymbol("NVDA", "AAPL")).toBe(false);
+  });
+});
+
+describe("normalizeBuyTicker", () => {
+  it("upper-cases, saves a Toronto -T as .TO and leaves fund codes alone", () => {
+    expect(normalizeBuyTicker(" xiu-t ")).toBe("XIU.TO");
+    expect(normalizeBuyTicker("qqqm")).toBe("QQQM");
+    expect(normalizeBuyTicker("zcn.to")).toBe("ZCN.TO");
+    expect(normalizeBuyTicker("fid5982-t")).toBe("FID5982");
+    expect(normalizeBuyTicker("xus.u")).toBe("XUS.U");
+  });
+});
+
+describe("switchReachesGroup", () => {
+  it("a stock reaches every ticked model, a fund only the models holding the sold name", () => {
+    expect(switchReachesGroup("stock", ["NVDA"], "CLS-T")).toBe(true);
+    expect(switchReachesGroup("fund", ["NVDA"], "XIU-T")).toBe(false);
+    expect(switchReachesGroup("fund", ["XIU.TO"], "XIU-T")).toBe(true);
   });
 });

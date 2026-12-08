@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { bucketTests } from "@/app/lib/sleeve-targets";
+import { bucketTests, bucketOf, modelBucketLookup } from "@/app/lib/sleeve-targets";
 import { tickerMatch } from "@/app/lib/rebalance";
 import { ZERO_SCORES as ALL_ZERO_SCORES } from "@/app/lib/types";
 import { useSearchParams } from "next/navigation";
@@ -35,7 +35,7 @@ import { usePersistedOpen } from "@/app/lib/useCollapsed";
 import { isMarketOpenOrAfterET } from "@/app/lib/market-hours";
 import { apportionColumn, fmtPct2, sameAtDisplay } from "@/app/lib/display-weights";
 import { planTrade } from "@/app/lib/trade-plan";
-import { checkSwitches, isBlankSwitch, pricesAfterSwitches, type SwitchDraft } from "@/app/lib/rebalance-switch";
+import { checkSwitches, isBlankSwitch, pricesAfterSwitches, normalizeBuyTicker, switchReachesGroup, type SwitchDraft, type SwitchKind } from "@/app/lib/rebalance-switch";
 import { renderPositioningPng, type PositioningSnapshot } from "@/app/lib/positioning-image";
 
 function generateId(): string {
@@ -72,6 +72,19 @@ type QueuedTrade = {
    *  record). Set only by a switch queued inside a rebalance; when absent the
    *  executor infers it exactly as before (suffix, else the sold name's). */
   buyCurrency?: "CAD" | "USD";
+  /** The three below are set only by a switch queued inside a rebalance, for
+   *  a FUND or ETF typed in (not necessarily a Watchlist name). Absent = the
+   *  executor behaves exactly as before.
+   *  buyBucket: the bought fund takes the sold fund's bucket (Core stays
+   *  Core, Managed Alpha stays Managed Alpha), on the model holding and, when
+   *  its stock record has none, as that record's designation.
+   *  buyInstrumentType: stock / ETF / mutual fund as already looked up, so a
+   *  failed name lookup at execution cannot file a fund as a stock.
+   *  replaceOnly: the bought name only REPLACES the sold name where it is
+   *  held; it is not added (at a zero weight) to models that never held it. */
+  buyBucket?: "core" | "thematic";
+  buyInstrumentType?: InstrumentType;
+  replaceOnly?: boolean;
 };
 function newTrade(): QueuedTrade {
   return {
@@ -717,6 +730,10 @@ export function PimPortfolio({ groups }: Props) {
   const [rebSwitches, setRebSwitches] = useState<SwitchDraft[]>([]);
   const [rebBusy, setRebBusy] = useState(false);
   const [rebMsg, setRebMsg] = useState("");
+  /** What a look-up found for a buy ticker that has no stock record (an ETF or
+   *  fund typed in). Keyed by the normalized ticker. Display + pre-flight
+   *  only; nothing here is saved. */
+  const [buyLookup, setBuyLookup] = useState<Record<string, { found: boolean; name: string; instrumentType: InstrumentType; currency?: "CAD" | "USD" }>>({});
   /** Set once the switches have been written; the rebalance then runs from
    *  the NEXT render, whose closures hold the post-switch models, positions
    *  and trade log (never a stale copy). */
@@ -2500,7 +2517,7 @@ export function PimPortfolio({ groups }: Props) {
     // never reached it even though KPMG was ticked. The residual rule funds
     // the addition from that model's own Core ETFs.
     const buyOnlyAddGroups: string[] = [];
-    if (buyTicker) {
+    if (buyTicker && !trade.replaceOnly) {
       for (const g of originalPim.groups) {
         if (excludedSet.has(g.id)) continue;
         if (modelPlan.some((p) => p.groupId === g.id)) continue;
@@ -2530,7 +2547,7 @@ export function PimPortfolio({ groups }: Props) {
     }
 
     let buyName = trade.buyName || buyTicker;
-    let buyInstrumentType: InstrumentType = "stock";
+    let buyInstrumentType: InstrumentType = trade.buyInstrumentType ?? "stock";
     let buySector = "";
     /** The buy-side Stock, passed to rebalanceStockWeights as `extraStock`.
      *  That function classifies holdings off the `stocks` context array, which
@@ -2558,7 +2575,9 @@ export function PimPortfolio({ groups }: Props) {
           const data = await res.json();
           if (data.names?.[buyTicker]) buyName = data.names[buyTicker];
           if (data.sectors?.[buyTicker]) buySector = data.sectors[buyTicker];
-          if (data.types?.[buyTicker]) buyInstrumentType = data.types[buyTicker] as InstrumentType;
+          // A type already looked up by the caller wins: this lookup answers
+          // "stock" when it finds nothing.
+          if (data.types?.[buyTicker] && !trade.buyInstrumentType) buyInstrumentType = data.types[buyTicker] as InstrumentType;
         }
       } catch { /* fallback to defaults */ }
 
@@ -2573,6 +2592,7 @@ export function PimPortfolio({ groups }: Props) {
           weights: { portfolio: 0 },
           scores: { ...ZERO_SCORES },
           notes: "",
+          ...(trade.buyBucket ? { designation: trade.buyBucket } : {}),
           ...(excludedSet.size > 0 ? { modelEligibility: eligibilityMap } : {}),
         };
         // isSwitch: the atomic swap below computes and writes the final
@@ -2582,6 +2602,12 @@ export function PimPortfolio({ groups }: Props) {
         addStock(stock, { skipPimModels: isSwitch, assetClass: buyAC });
       } else {
         buyStockForRebalance = existingStock;
+        // A fund taking over another fund's bucket: record it on a stock
+        // record that has no designation yet (never overwrite one).
+        if (trade.buyBucket && !existingStock.designation) {
+          buyStockForRebalance = { ...existingStock, designation: trade.buyBucket };
+          updateStockFields(buyTicker, { designation: trade.buyBucket });
+        }
         // Persist any user-set eligibility BEFORE the bucket flip so the
         // addToPimModels triggered by moveBucket (Watchlist → Portfolio)
         // respects the choice. (For switches the atomic swap below
@@ -2828,6 +2854,7 @@ export function PimPortfolio({ groups }: Props) {
                   currency: buyCurrency,
                   assetClass: plan.soldHolding.assetClass,
                   weightInClass: plan.soldHolding.weightInClass,
+                  ...(trade.buyBucket ? { bucket: plan.soldHolding.bucket ?? trade.buyBucket } : {}),
                 }
               : h
           ),
@@ -3493,13 +3520,113 @@ export function PimPortfolio({ groups }: Props) {
   }, [trades, executingTrades, executeTrade, fetchPrices]);
 
   // ── Rebalance with switches ──────────────────────────────────────────
-  /** What the pre-flight needs to know: what can be sold, what can be bought
-   *  (the Watchlist, as in Buy / Sell) and what each model holds today. */
+  /** Everything known about a buy ticker: its stock record when there is one
+   *  (any bucket), else what the look-up found. undefined = not looked up yet. */
+  const buyDetails = useCallback((raw: string) => {
+    const t = normalizeBuyTicker(raw);
+    if (!t) return undefined;
+    const rec = stocks.find((st) => symbolEq(st.ticker, t));
+    if (rec) {
+      const instrumentType: InstrumentType = rec.instrumentType || "stock";
+      const cur = (rec.currency || "").toUpperCase();
+      return {
+        found: true, ticker: rec.ticker, name: rec.name || rec.ticker, instrumentType,
+        kind: (instrumentType === "stock" ? "stock" : "fund") as SwitchKind,
+        currency: cur === "USD" || cur === "CAD" ? (cur as "USD" | "CAD") : undefined,
+        onFile: true,
+      };
+    }
+    const hit = buyLookup[t];
+    if (!hit) return undefined;
+    return {
+      found: hit.found, ticker: t, name: hit.name, instrumentType: hit.instrumentType,
+      kind: (hit.instrumentType === "stock" ? "stock" : "fund") as SwitchKind,
+      currency: hit.currency, onFile: false,
+    };
+  }, [stocks, buyLookup]);
+
+  /** Stock, or fund / ETF, for a name being sold. */
+  const sellKindOf = useCallback((symbol: string): SwitchKind | undefined => {
+    if (!symbol) return undefined;
+    const cand = sellCandidates.find((c) => symbolEq(c.symbol, symbol));
+    if (cand && cand.assetClass !== "equity") return "fund";
+    const rec = stocks.find((st) => symbolEq(st.ticker, symbol));
+    if (rec?.instrumentType && rec.instrumentType !== "stock") return "fund";
+    if (isFundservCode(symbol.replace(/-T$/i, ""))) return "fund";
+    return isStockSym(symbol) ? "stock" : "fund";
+  }, [sellCandidates, stocks, isStockSym]);
+
+  /** What the pre-flight needs to know: what can be sold, what is known about
+   *  each buy ticker (ANY ticker, not only the Watchlist) and what each model
+   *  holds today. */
   const switchCheckCtx = useMemo(() => ({
     sellable: sellCandidates.map((c) => c.symbol),
-    buyable: stocks.filter((st) => st.bucket === "Watchlist").map((st) => st.ticker),
+    buyInfo: (t: string) => { const d = buyDetails(t); return d ? { found: d.found, kind: d.kind } : undefined; },
+    sellKind: sellKindOf,
     groups: pimModels.groups.map((g) => ({ id: g.id, name: g.name, symbols: g.holdings.map((h) => h.symbol) })),
-  }), [sellCandidates, stocks, pimModels]);
+  }), [sellCandidates, buyDetails, sellKindOf, pimModels]);
+
+  // Look up a typed buy ticker that has no stock record: price feed first (it
+  // answers name, type and currency in one go), then the name search. Waits
+  // for a pause in typing. Reads only; nothing is saved.
+  useEffect(() => {
+    const need = Array.from(new Set(
+      rebSwitches.map((d) => normalizeBuyTicker(d.buyTicker)).filter((t) => t.length >= 1),
+    )).filter((t) => !stocks.some((st) => symbolEq(st.ticker, t)) && !buyLookup[t]);
+    if (need.length === 0) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const toPriceTicker = (sym: string) => (sym.endsWith(".U") ? sym.replace(".U", "-U.TO") : sym);
+      const out: typeof buyLookup = {};
+      let prices: { prices?: Record<string, number | null>; previousCloses?: Record<string, number | null>; names?: Record<string, string | null>; quoteTypes?: Record<string, string | null>; currencies?: Record<string, string | null> } = {};
+      try {
+        const res = await fetch("/api/prices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tickers: need.map(toPriceTicker) }),
+        });
+        if (res.ok) prices = await res.json();
+      } catch { /* fall through to the name search */ }
+      const missing: string[] = [];
+      for (const t of need) {
+        const y = toPriceTicker(t);
+        const px = prices.prices?.[y] ?? prices.previousCloses?.[y] ?? 0;
+        if (!(px && px > 0)) { missing.push(t); continue; }
+        const qt = (prices.quoteTypes?.[y] || "").toUpperCase();
+        const cur = (prices.currencies?.[y] || "").toUpperCase();
+        out[t] = {
+          found: true,
+          name: prices.names?.[y] || t,
+          instrumentType: isFundservCode(t) || qt === "MUTUALFUND" ? "mutual-fund" : qt === "ETF" ? "etf" : "stock",
+          currency: cur === "USD" || cur === "CAD" ? (cur as "USD" | "CAD") : undefined,
+        };
+      }
+      // Priced but unnamed (fund codes): the name search fills the name in.
+      const nameless = need.filter((t) => out[t] && out[t].name === t);
+      if (missing.length > 0 || nameless.length > 0) {
+        let names: { names?: Record<string, string>; types?: Record<string, string> } = {};
+        try {
+          const res = await fetch(`/api/company-name?tickers=${encodeURIComponent([...missing, ...nameless].join(","))}`);
+          if (res.ok) names = await res.json();
+        } catch { /* not found below */ }
+        for (const t of nameless) {
+          const n = names.names?.[t];
+          if (n && n.toUpperCase() !== t) out[t] = { ...out[t], name: n };
+        }
+        for (const t of missing) {
+          const n = names.names?.[t];
+          const ok = !!n && n.toUpperCase() !== t;
+          out[t] = {
+            found: ok,
+            name: ok ? n! : t,
+            instrumentType: isFundservCode(t) ? "mutual-fund" : ((names.types?.[t] as InstrumentType) || "stock"),
+          };
+        }
+      }
+      if (!cancelled) setBuyLookup((prev) => ({ ...prev, ...out }));
+    }, 600);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [rebSwitches, stocks, buyLookup]);
   const switchCheck = useMemo(() => checkSwitches(rebSwitches, switchCheckCtx), [rebSwitches, switchCheckCtx]);
   const queuedSwitches = rebSwitches.filter((d) => !isBlankSwitch(d));
   const rebBusyRef = useRef(false);
@@ -3559,7 +3686,8 @@ export function PimPortfolio({ groups }: Props) {
         if (sym.endsWith(".U")) return sym.replace(".U", "-U.TO");
         return sym;
       };
-      const buys = check.ready.map((d) => d.buyTicker.trim().toUpperCase());
+      const buyOf = (d: SwitchDraft) => buyDetails(d.buyTicker)?.ticker ?? normalizeBuyTicker(d.buyTicker);
+      const buys = check.ready.map(buyOf);
       try {
         const res = await fetch("/api/prices", {
           method: "POST",
@@ -3578,7 +3706,7 @@ export function PimPortfolio({ groups }: Props) {
         }
       } catch { /* fall back to the fill price below */ }
       for (const d of check.ready) {
-        const b = d.buyTicker.trim().toUpperCase();
+        const b = buyOf(d);
         if (!(px[b] > 0)) px[b] = parseFloat(d.buyPrice);
       }
       switchPxRef.current = px;
@@ -3598,14 +3726,21 @@ export function PimPortfolio({ groups }: Props) {
       const done: string[] = [];
       for (let i = 0; i < check.ready.length; i++) {
         const d = check.ready[i];
-        const buy = d.buyTicker.trim().toUpperCase();
+        const buy = buyOf(d);
+        const info = buyDetails(d.buyTicker);
         setRebMsg(`Switch ${i + 1} of ${check.ready.length}: ${displayTicker(d.sellSymbol)} to ${displayTicker(buy)}…`);
         // The bought name takes the sold name's sleeve (a switch stays inside
         // one sleeve) and, when its record says so, its real trading currency.
         const soldClass = pimModelsRef.current.groups
           .flatMap((g) => g.holdings)
           .find((h) => symbolEq(h.symbol, d.sellSymbol))?.assetClass ?? "equity";
-        const cur = stocks.find((st) => symbolEq(st.ticker, buy))?.currency;
+        const cur = info?.currency;
+        // A fund or ETF takes over the sold fund's bucket and only replaces
+        // it where it is held (see QueuedTrade).
+        const isFund = info?.kind === "fund";
+        const soldBucket = isFund && soldClass === "equity"
+          ? modelBucketLookup(pimModelsRef.current)(d.sellSymbol) ?? bucketOf(d.sellSymbol, stocks)
+          : undefined;
         const res = await executeTrade({
           id: d.id,
           sellSymbol: d.sellSymbol,
@@ -3613,10 +3748,12 @@ export function PimPortfolio({ groups }: Props) {
           sellPercent: "100",
           buyTicker: buy,
           buyPrice: d.buyPrice,
-          buyName: d.buyName,
+          buyName: info?.name || d.buyName || buy,
           excludedGroupIds: d.excludedGroupIds,
           buyAssetClass: soldClass,
           ...(cur === "USD" || cur === "CAD" ? { buyCurrency: cur } : {}),
+          ...(isFund ? { replaceOnly: true, buyInstrumentType: info!.instrumentType } : {}),
+          ...(soldBucket === "core" || soldBucket === "thematic" ? { buyBucket: soldBucket } : {}),
         });
         if (!res.ok) {
           // Stop BEFORE the rebalance. Switches already written stay written
@@ -3646,14 +3783,14 @@ export function PimPortfolio({ groups }: Props) {
       setAfterSwitch({
         id: generateId(),
         scope,
-        prices: pricesAfterSwitches(rebalancePrices, here),
+        prices: pricesAfterSwitches(rebalancePrices, here.map((d) => ({ ...d, buyTicker: buyOf(d) }))),
         warnings,
       });
     } catch (e) {
       switchPxRef.current = {};
       stop(`Stopped: ${e instanceof Error ? e.message : String(e)}. Check the trade log before retrying.`);
     }
-  }, [rebSwitches, switchCheckCtx, handleExecuteAllProfiles, handleExecuteRebalance, executeTrade, stocks, fetchPrices, rebalancePrices, selectedGroupId]);
+  }, [rebSwitches, switchCheckCtx, handleExecuteAllProfiles, handleExecuteRebalance, executeTrade, stocks, fetchPrices, rebalancePrices, selectedGroupId, buyDetails]);
 
   // Second half of a rebalance with switches. Runs once per hand-over, from
   // the render that already contains everything the switches wrote.
@@ -3951,6 +4088,13 @@ export function PimPortfolio({ groups }: Props) {
                 .filter((st) => st.bucket === "Watchlist")
                 .slice()
                 .sort((a, b) => a.ticker.localeCompare(b.ticker));
+              const buyList = (
+                <datalist id="reb-switch-buy-list">
+                  {watchlistStocks.map((st) => (
+                    <option key={st.ticker} value={st.ticker}>{st.name && st.name !== st.ticker ? st.name : ""}</option>
+                  ))}
+                </datalist>
+              );
               const patch = (id: string, p: Partial<SwitchDraft>) => {
                 setRebMsg("");
                 setRebSwitches((arr) => arr.map((d) => (d.id === id ? { ...d, ...p } : d)));
@@ -3958,6 +4102,7 @@ export function PimPortfolio({ groups }: Props) {
               const blank = (): SwitchDraft => ({ id: generateId(), sellSymbol: "", sellPrice: "", buyTicker: "", buyPrice: "", buyName: "", excludedGroupIds: [] });
               return (
                 <div className="border-b border-line-soft px-3.5 py-2.5">
+                  {buyList}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                     <span className="text-[12.5px] font-medium text-ink">Switches</span>
                     <span className="text-[12.5px] text-ink-3">{queuedSwitches.length === 0 ? "none" : `${queuedSwitches.length} queued`}</span>
@@ -3970,6 +4115,7 @@ export function PimPortfolio({ groups }: Props) {
                       {rebSwitches.map((d, idx) => {
                         const err = switchCheck.errors[d.id];
                         const sellLive = d.sellSymbol ? livePrices[d.sellSymbol] : 0;
+                        const bought = d.buyTicker ? buyDetails(d.buyTicker) : undefined;
                         return (
                           <div key={d.id} className="rounded-card border border-line-soft bg-surface-2 p-3">
                             <div className="mb-2 flex items-center justify-between">
@@ -3999,32 +4145,33 @@ export function PimPortfolio({ groups }: Props) {
                                 {sellLive > 0 && <p className="text-[12.5px] text-ink-3">Market <span className="font-mono">{sellLive.toFixed(2)}</span></p>}
                               </div>
                               <div className="flex min-w-0 flex-col gap-1.5">
-                                <label className="text-[12.5px] text-pos">Buy (from Watchlist)</label>
-                                <select value={d.buyTicker} disabled={rebBusy}
+                                <label className="text-[12.5px] text-pos">Buy</label>
+                                <input type="text" list="reb-switch-buy-list" value={d.buyTicker} disabled={rebBusy}
+                                  placeholder="Type a ticker or pick a Watchlist name"
+                                  autoCapitalize="characters" autoCorrect="off" spellCheck={false}
                                   onChange={(e) => {
-                                    const picked = watchlistStocks.find((st) => st.ticker === e.target.value);
+                                    const v = e.target.value.toUpperCase().replace(/\s+/g, "");
                                     // Same auto-rule as Buy / Sell: a US-listed buy is
                                     // not eligible for the No US Situs model.
                                     const autoExcluded =
-                                      e.target.value && isUsSitusTicker(e.target.value) &&
+                                      v && isUsSitusTicker(v) &&
                                       pimModels.groups.some((g) => g.id === NO_US_SITUS_GROUP_ID)
                                         ? [NO_US_SITUS_GROUP_ID]
                                         : [];
                                     patch(d.id, {
-                                      buyTicker: e.target.value,
-                                      buyName: picked?.name || e.target.value,
-                                      buyPrice: e.target.value ? d.buyPrice : "",
+                                      buyTicker: v,
+                                      buyName: "",
+                                      buyPrice: v ? d.buyPrice : "",
                                       excludedGroupIds: autoExcluded,
                                     });
                                   }}
-                                  className={`${INPUT} w-full min-w-0`}>
-                                  <option value="">Pick a Watchlist name</option>
-                                  {watchlistStocks.map((st) => (
-                                    <option key={st.ticker} value={st.ticker}>
-                                      {displayTicker(st.ticker)}{st.name && st.name !== st.ticker ? ` · ${st.name}` : ""}
-                                    </option>
-                                  ))}
-                                </select>
+                                  className={`${INPUT} w-full min-w-0 font-mono`} />
+                                {bought && bought.found && (
+                                  <p className="text-[12.5px] text-ink-2">
+                                    {bought.name}
+                                    <span className="text-ink-3"> · {bought.instrumentType === "etf" ? "ETF" : bought.instrumentType === "mutual-fund" ? "Fund" : "Stock"}{bought.currency ? ` · ${bought.currency}` : ""}{bought.onFile ? "" : " · new to the dashboard"}</span>
+                                  </p>
+                                )}
                                 <input type="number" step="0.01" placeholder="Buy price" value={d.buyPrice} disabled={rebBusy || !d.buyTicker}
                                   onChange={(e) => patch(d.id, { buyPrice: e.target.value })}
                                   className={`${INPUT} w-full font-mono`} />
@@ -4033,10 +4180,14 @@ export function PimPortfolio({ groups }: Props) {
                             {d.buyTicker && (
                               <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5">
                                 <span className="text-[12.5px] text-ink-3">Models</span>
-                                {pimModels.groups.map((g) => (
-                                  <label key={g.id} className="inline-flex cursor-pointer items-center gap-1.5 text-[12.5px] text-ink">
-                                    <input type="checkbox" disabled={rebBusy}
-                                      checked={!d.excludedGroupIds.includes(g.id)}
+                                {pimModels.groups.map((g) => {
+                                  // A fund or ETF only replaces the sold name where it is held.
+                                  const reach = !d.sellSymbol || switchReachesGroup(bought?.kind, g.holdings.map((h) => h.symbol), d.sellSymbol);
+                                  return (
+                                  <label key={g.id} title={reach ? undefined : `${g.name} does not hold ${displayTicker(d.sellSymbol)}`}
+                                    className={`inline-flex items-center gap-1.5 text-[12.5px] ${reach ? "cursor-pointer text-ink" : "text-ink-3"}`}>
+                                    <input type="checkbox" disabled={rebBusy || !reach}
+                                      checked={reach && !d.excludedGroupIds.includes(g.id)}
                                       onChange={(e) => {
                                         const next = new Set(d.excludedGroupIds);
                                         if (e.target.checked) next.delete(g.id); else next.add(g.id);
@@ -4045,19 +4196,22 @@ export function PimPortfolio({ groups }: Props) {
                                       className="h-3.5 w-3.5 rounded border-line accent-accent" />
                                     {g.name}
                                   </label>
-                                ))}
+                                  );
+                                })}
                               </div>
                             )}
-                            {err && <p className="mt-2 text-[12.5px] font-medium text-neg">{err}</p>}
+                            {err && <p className={`mt-2 text-[12.5px] font-medium ${err.startsWith("Checking ") ? "text-ink-3" : "text-neg"}`}>{err}</p>}
                           </div>
                         );
                       })}
                     </div>
                   )}
                   <Explain prefKey="explain.positioning.rebalanceSwitch" label="How a switch works here" className="mt-2">
-                    A switch sells one holding in full and buys a Watchlist name in its place. On Execute the switch runs first, in every
-                    ticked model that holds the sold name: the new name takes over its model weight and the position is sized from the
-                    sale proceeds at the two prices you enter. The rebalance then runs straight after and brings every name, the new one
+                    A switch sells one holding in full and buys another name in its place: pick a Watchlist name or type any ticker
+                    (an ETF, a fund code such as FID5982, or a stock). A stock replaces a stock and a fund or ETF replaces a fund or ETF;
+                    the new fund takes the sold fund&apos;s bucket (Core or Managed Alpha) and only goes into models that held the sold one.
+                    On Execute the switch runs first, in every ticked model that holds the sold name: the new name takes over its model
+                    weight and the position is sized from the sale proceeds at the two prices you enter. The rebalance then runs straight after and brings every name, the new one
                     included, to target; the new name is trued up at its buy price. An unticked model is left untouched. If a switch
                     cannot run, nothing is rebalanced.
                   </Explain>
