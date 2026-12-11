@@ -38,6 +38,8 @@ import type { ClientReportBullets } from "@/app/api/client-report-bullets/route"
 import { displayTicker } from "@/app/lib/ticker";
 import { LOOKTHROUGH_RULES, nestedBondFund, nonEquityLeaf, shareClassSaysFund, type FundFacts, type HoldingsOrigin } from "@/app/lib/lookthrough-check";
 import { LookthroughCheck } from "@/app/components/client-report/LookthroughCheck";
+import { XRayUpload } from "@/app/components/client-report/XRayUpload";
+import { xrayClientSide, type XRayReport } from "@/app/lib/xray-report";
 
 // ───────── Client portfolio comparison types ─────────
 
@@ -81,7 +83,7 @@ type ClientPosition = {
 
 type ClientPortfolioResult = {
   /** Raw input positions (pre-look-through) with weights and names. */
-  positions: { ticker: string; name: string; weight: number; marketValue: number }[];
+  positions: { ticker: string; name: string; weight: number; marketValue: number; isFund?: boolean }[];
   cash: number;
   cashWeight: number;
   /** Manual fixed-income placeholder. Lets the PM enter a fixed-income
@@ -105,7 +107,55 @@ type ClientPortfolioResult = {
   /** One row per fund the look-through met: how much of it was broken
    *  down, from which source and date. Feeds the check table only. */
   fundFacts?: FundFacts[];
+  /** Set when the client side was filled from a Morningstar Portfolio
+   *  X-Ray instead of the dashboard's own look-through. `perFundFeePct`
+   *  is the fee shown on each fund row so the rows add up to the X-Ray's
+   *  fund expense as a share of the whole portfolio (null = not read). */
+  morningstar?: { asOf: string | null; perFundFeePct: number | null };
 };
+
+/** The client side of the comparison, straight from a Morningstar X-Ray. */
+function resultFromXRay(report: XRayReport): ClientPortfolioResult {
+  const c = xrayClientSide(report);
+  const fi = report.assetAllocation.find((a) => a.label === "Fixed Income")?.portfolio ?? 0;
+  return {
+    positions: c.positions,
+    cash: 0,
+    cashWeight: c.cashWeight,
+    fixedIncome: 0,
+    fixedIncomeWeight: fi,
+    totalValue: c.totalValue,
+    allocation: c.allocation.map((a) => ({ ...a, color: SLICE_COLORS[a.key] ?? "#94a3b8" })),
+    xray: c.xray,
+    morningstar: { asOf: report.asOf, perFundFeePct: c.perFundFeePct },
+  };
+}
+
+/** Fee rows for the client side. From an X-Ray: stocks carry no fee and
+ *  every fund carries the X-Ray's fund expense spread over the funds, so
+ *  the blended figure is that expense as a share of the whole portfolio. */
+function clientMerRows(
+  clientResult: ClientPortfolioResult,
+  dashByCanon: Map<string, Stock>,
+  typedByCanon: Map<string, { mer?: number; instrumentType?: "stock" | "fund" }>,
+): MerContribRow[] {
+  const ms = clientResult.morningstar;
+  if (!ms) {
+    return clientResult.positions.map((p) =>
+      classifyMerRow(
+        { symbol: p.ticker, name: p.name, weight: p.weight },
+        dashByCanon,
+        typedByCanon.get(canonClientTicker(p.ticker)),
+      ),
+    );
+  }
+  return clientResult.positions.map((p): MerContribRow => {
+    const base = { symbol: p.ticker.trim().toUpperCase(), name: p.name || p.ticker, weight: p.weight };
+    if (!p.isFund) return { ...base, mer: 0, classification: "stock", source: "Morningstar X-Ray: stock" };
+    if (ms.perFundFeePct == null) return { ...base, mer: null, classification: "fund-uncovered", source: "Morningstar X-Ray: no fee read" };
+    return { ...base, mer: ms.perFundFeePct, classification: "fund-covered", source: "Morningstar X-Ray: average over the funds" };
+  });
+}
 
 /**
  * Convert user-typed preferred share tickers to the format Yahoo Finance
@@ -347,13 +397,7 @@ function buildMerBreakdown(
   const m = summarizeMerRows(modelRows);
   let clientSide: MerBreakdown["client"] = null;
   if (clientResult) {
-    const clientRows = clientResult.positions.map((p) =>
-      classifyMerRow(
-        { symbol: p.ticker, name: p.name, weight: p.weight },
-        dashByCanon,
-        typedByCanon.get(canonClientTicker(p.ticker)),
-      ),
-    );
+    const clientRows = clientMerRows(clientResult, dashByCanon, typedByCanon);
     const c = summarizeMerRows(clientRows);
     clientSide = { rows: clientRows, blended: c.blended, coveragePct: c.coveragePct };
   }
@@ -561,6 +605,11 @@ export default function ClientReportPage() {
   const [clientLoading, setClientLoading] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
   const [showComparison, setShowComparison] = useState(false);
+  // Morningstar Portfolio X-Ray figures for the client side (Dec 2026).
+  // When set, the comparison is filled from them and the typed holdings
+  // below are left as they are, unused. Saved with the rest of the
+  // comparison in pm:client-portfolio (`xray`); the PDF is never stored.
+  const [xrayReport, setXrayReport] = useState<XRayReport | null>(null);
   const clientPortfolioLoaded = useRef(false);
 
   // ── AI-generated analysis (pros/cons + recommendations + summary) ──
@@ -586,7 +635,7 @@ export default function ClientReportPage() {
     let cancelled = false;
     fetch("/api/kv/client-portfolio", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { data: null }))
-      .then((payload: { data?: { positions?: ClientPosition[]; cash?: number; fixedIncome?: number; manualTotalValue?: number; inputMode?: ClientInputMode; analysis?: ClientReportAnalysis; presentationBullets?: StoredBullets; metricsOverrides?: Record<string, MetricsOverride> } | null }) => {
+      .then((payload: { data?: { positions?: ClientPosition[]; cash?: number; fixedIncome?: number; manualTotalValue?: number; inputMode?: ClientInputMode; analysis?: ClientReportAnalysis; presentationBullets?: StoredBullets; metricsOverrides?: Record<string, MetricsOverride>; xray?: XRayReport } | null }) => {
         if (cancelled) return;
         const d = payload?.data;
         if (d) {
@@ -609,6 +658,14 @@ export default function ClientReportPage() {
           }
           if (d.metricsOverrides && typeof d.metricsOverrides === "object") {
             setMetricsOverrides(d.metricsOverrides);
+          }
+          if (
+            d.xray && typeof d.xray === "object" &&
+            Array.isArray(d.xray.assetAllocation) && Array.isArray(d.xray.holdings) && Array.isArray(d.xray.topUnderlying)
+          ) {
+            setXrayReport(d.xray as XRayReport);
+            setClientResult(resultFromXRay(d.xray as XRayReport));
+            setShowComparison(true);
           }
         }
         clientPortfolioLoaded.current = true;
@@ -678,11 +735,12 @@ export default function ClientReportPage() {
           analysis,
           presentationBullets: bullets,
           metricsOverrides,
+          xray: xrayReport,
         }),
       }).catch(() => { /* best effort */ });
     }, 800);
     return () => clearTimeout(handle);
-  }, [clientPositions, clientCash, clientFixedIncome, clientManualTotalValue, clientInputMode, analysis, bullets, metricsOverrides]);
+  }, [clientPositions, clientCash, clientFixedIncome, clientManualTotalValue, clientInputMode, analysis, bullets, metricsOverrides, xrayReport]);
 
   const addPosition = useCallback(() => {
     setClientPositions((prev) => [
@@ -1497,13 +1555,7 @@ export default function ClientReportPage() {
             instrumentType: pos.instrumentType,
           });
         }
-        const clientRows: MerContribRow[] = clientResult.positions.map((p) =>
-          classifyMerRow(
-            { symbol: p.ticker, name: p.name, weight: p.weight },
-            dashByCanon,
-            typedByCanon.get(canonClientTicker(p.ticker)),
-          ),
-        );
+        const clientRows: MerContribRow[] = clientMerRows(clientResult, dashByCanon, typedByCanon);
         const modelRows: MerContribRow[] = data.rawHoldings.map((h) =>
           classifyMerRow(
             { symbol: h.symbol, name: h.name || h.symbol, weight: h.weight },
@@ -2014,6 +2066,29 @@ export default function ClientReportPage() {
                 don't belong on personal devices. The comparison section
                 now uses generic "Current" labels instead of a typed
                 name. */}
+            <XRayUpload
+              report={xrayReport}
+              onLoaded={(r) => {
+                // The portfolio's name as typed in Morningstar can be a
+                // client's name: it is not kept.
+                const clean = { ...r, title: "" };
+                setXrayReport(clean);
+                setClientResult(resultFromXRay(clean));
+                setShowComparison(true);
+                setClientError(null);
+              }}
+              onRemove={() => {
+                setXrayReport(null);
+                setClientResult(null);
+                setShowComparison(false);
+              }}
+            />
+            {xrayReport && (
+              <p className="mb-1 text-xs text-slate-500">
+                Typed holdings are kept but not used while an X-Ray is loaded. Remove it to enter holdings by hand.
+              </p>
+            )}
+            {!xrayReport && (<>
             <div className="flex items-center gap-3 mb-3">
               <p className="text-xs text-slate-500 flex-1">
                 Add the client&apos;s current holdings to generate a side-by-side comparison on the PDF.
@@ -2315,7 +2390,8 @@ export default function ClientReportPage() {
             {clientError && (
               <div className="mt-2 text-xs text-rose-600">{clientError}</div>
             )}
-            {clientResult && (
+            </>)}
+            {clientResult && !clientResult.morningstar && (
               <div className="mt-2 text-xs text-emerald-600">
                 Portfolio analyzed: {clientResult.positions.length} positions
                 {clientResult.totalValue > 0 &&
@@ -2735,6 +2811,14 @@ function OnePager({
             title="Portfolio"
             accent="Comparison"
           />
+          {clientPortfolio.morningstar && (
+            <div className="-mt-1 mb-2 text-[9px] text-slate-500">
+              Current portfolio: Morningstar Portfolio X-Ray
+              {clientPortfolio.morningstar.asOf
+                ? `, data as of ${new Date(`${clientPortfolio.morningstar.asOf}T00:00:00Z`).toLocaleDateString("en-CA", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })}`
+                : ""}.
+            </div>
+          )}
 
           {/* Side-by-side allocation pies */}
           <div className="grid grid-cols-2 gap-5 break-inside-avoid">
