@@ -45,6 +45,7 @@ export function XRayUpload({
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<XRayProblem[]>([]);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [over, setOver] = useState(false);
 
   const upload = async (file: File) => {
     setBusy(true);
@@ -79,6 +80,30 @@ export function XRayUpload({
       if (input.current) input.current.value = "";
     }
   };
+
+  // The whole box takes a dropped PDF, the same as choosing one.
+  const drop = {
+    onDragOver: (e: React.DragEvent) => {
+      if (!e.dataTransfer.types.includes("Files")) return;
+      e.preventDefault();
+      setOver(true);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setOver(false);
+      if (busy) return;
+      const files = Array.from(e.dataTransfer.files);
+      if (files.length > 1) {
+        setError("Drop one X-Ray at a time.");
+        return;
+      }
+      if (files[0]) void upload(files[0]);
+    },
+  };
+  const ring = over ? " ring-2 ring-[#0a2a50] ring-offset-1" : "";
 
   const picker = (
     <>
@@ -123,11 +148,11 @@ export function XRayUpload({
 
   if (!report) {
     return (
-      <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5">
+      <div {...drop} className={`mb-3 rounded-lg border border-dashed border-slate-300 bg-slate-50/70 px-3 py-2.5${ring}`}>
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-xs font-semibold text-slate-800">Client portfolio from Morningstar</div>
-            <div className="text-xs text-slate-500">Build the portfolio in Morningstar, print its Portfolio X-Ray to PDF, upload it here.</div>
+            <div className="text-xs text-slate-500">{over ? "Drop the X-Ray to read it." : "Print the Portfolio X-Ray to PDF in Morningstar, then drag it here or choose the file."}</div>
           </div>
           {picker}
         </div>
@@ -156,12 +181,12 @@ export function XRayUpload({
   );
 
   return (
-    <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3 py-2.5">
+    <div {...drop} className={`mb-3 rounded-lg border border-emerald-200 bg-emerald-50/50 px-3 py-2.5${ring}`}>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="text-xs font-semibold text-slate-800">Client side: Morningstar X-Ray</div>
           <div className="truncate text-xs text-slate-600">
-            {report.title ? `${report.title} · ` : ""}Data as of {niceDate(report.asOf)}
+            {over ? "Drop a newer X-Ray to replace this one." : `${report.title ? `${report.title} · ` : ""}Data as of ${niceDate(report.asOf)}`}
           </div>
         </div>
         {picker}
