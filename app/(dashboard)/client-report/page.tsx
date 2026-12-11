@@ -39,6 +39,8 @@ import { displayTicker } from "@/app/lib/ticker";
 import { LOOKTHROUGH_RULES, nestedBondFund, nonEquityLeaf, shareClassSaysFund, type FundFacts, type HoldingsOrigin } from "@/app/lib/lookthrough-check";
 import { LookthroughCheck } from "@/app/components/client-report/LookthroughCheck";
 import { XRayUpload } from "@/app/components/client-report/XRayUpload";
+import { LayersSlide } from "@/app/components/client-report/LayersSlide";
+import { layersFacts, type LayersFacts } from "@/app/lib/portfolio-layers";
 import { xrayClientSide, type XRayReport } from "@/app/lib/xray-report";
 
 // ───────── Client portfolio comparison types ─────────
@@ -2483,7 +2485,7 @@ export default function ClientReportPage() {
         <div className="print:hidden mx-auto mt-4 max-w-4xl px-4">
           <div className="rounded border border-slate-200 bg-white p-3">
             <div className="mb-2 text-[11px] font-semibold text-slate-700">
-              Risk figures on slide 1 <span className="font-normal text-slate-500">· Retrieve from SIA · not shown on the report</span>
+              Risk figures on the overview slide <span className="font-normal text-slate-500">· Retrieve from SIA · not shown on the report</span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
               {(() => {
@@ -2520,6 +2522,11 @@ export default function ClientReportPage() {
               : null
           }
           metricsOverride={metricsOverrides[`${groupId}::${profile}`] ?? {}}
+          layers={(() => {
+            // The intro slide reads the MODEL (target weights), not positions.
+            const g = pimModels.groups.find((x) => x.id === groupId);
+            return g ? layersFacts(g, profile, stocks) : null;
+          })()}
         />
       )}
 
@@ -3009,6 +3016,7 @@ function SlideDeck({
   bullets,
   merBreakdown,
   metricsOverride,
+  layers,
 }: {
   data: ReportData | null;
   loading: boolean;
@@ -3019,6 +3027,7 @@ function SlideDeck({
   bullets: StoredBullets | null;
   merBreakdown: MerBreakdown | null;
   metricsOverride: MetricsOverride;
+  layers: LayersFacts | null;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -3058,6 +3067,8 @@ function SlideDeck({
 
   const slides: React.ReactNode[] = [];
   if (data) {
+    // Intro for prospects: the approach in four layers, for this mandate.
+    if (layers) slides.push(<LayersSlide key="layers" facts={layers} />);
     slides.push(
       <OverviewSlide
         key="overview"
@@ -3096,7 +3107,7 @@ function SlideDeck({
       </div>
       {highlightsOverflow && visibleBullets(bullets).length > 0 && (
         <div className="print:hidden mx-auto mb-3 max-w-4xl rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-center text-[11px] text-amber-800">
-          The portfolio highlights are too long to fit on slide 1 — shorten or remove a bullet above.
+          The portfolio highlights are too long to fit on the overview slide — shorten or remove a bullet above.
         </div>
       )}
       {loading && !data && (
