@@ -36,6 +36,8 @@ import { colorForSector } from "@/app/lib/sectorColors";
 import type { ClientReportAnalysis } from "@/app/api/client-report-analysis/route";
 import type { ClientReportBullets } from "@/app/api/client-report-bullets/route";
 import { displayTicker } from "@/app/lib/ticker";
+import { LOOKTHROUGH_RULES, type FundFacts, type HoldingsOrigin } from "@/app/lib/lookthrough-check";
+import { LookthroughCheck } from "@/app/components/client-report/LookthroughCheck";
 
 // ───────── Client portfolio comparison types ─────────
 
@@ -77,240 +79,6 @@ type ClientPosition = {
   instrumentType?: "stock" | "fund";
 };
 
-/**
- * Per-fund URL override card. Lets the PM paste a holdings URL for a
- * fund the auto look-through couldn't resolve. POSTs the URL to
- * /api/fund-data which scrapes the page (Morningstar, iShares CSV,
- * issuer factsheet, etc.) and returns parsed top holdings. The
- * holdings then get PATCHed into pm:fund-data-cache, which the
- * look-through reads from on the next compute.
- */
-function UnresolvedFundsPanel({
-  funds,
-  onCachedAndRecompute,
-}: {
-  funds: Array<{ symbol: string; name: string; weight: number; usedBalancedSplit: boolean }>;
-  onCachedAndRecompute: () => Promise<void> | void;
-}) {
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<Record<string, boolean>>({});
-  const [status, setStatus] = useState<Record<string, { ok?: string; err?: string }>>({});
-
-  /**
-   * Generate likely Morningstar URLs for a ticker. Morningstar's URL
-   * routing depends on whether it's an ETF or mutual fund, and which
-   * exchange. We can't always know up front, so we suggest the most
-   * common patterns. The PM clicks the one that matches and the URL
-   * pre-fills the input.
-   *
-   * Morningstar serves these pages to anonymous scrapers (no
-   * Cloudflare bot wall) and renders the holdings table as plain
-   * HTML, which the scraper picks up reliably.
-   */
-  const morningstarSuggestions = (symbol: string, name: string): Array<{ label: string; url: string }> => {
-    const sym = symbol.toLowerCase();
-    const isMorningstarId = /^0p[a-z0-9]{8}$/i.test(symbol);
-    const isLikelyMutualFund =
-      isMorningstarId ||
-      /\b(FUND|ALLOCATION|LIFESTYLE|TARGET\s+(DATE|RETIREMENT))\b/i.test(name) ||
-      /^[A-Z]{2,4}\d{2,5}$/.test(symbol); // FUNDSERV
-    if (isLikelyMutualFund) {
-      return [
-        { label: "Morningstar US fund", url: `https://www.morningstar.com/funds/xnas/${sym}/portfolio` },
-        { label: "Morningstar Canadian fund", url: `https://www.morningstar.ca/ca/funds/snapshot/snapshot.aspx?id=${symbol}` },
-      ];
-    }
-    // Likely ETF.
-    return [
-      { label: "Morningstar (NYSE)", url: `https://www.morningstar.com/etfs/arcx/${sym}/portfolio` },
-      { label: "Morningstar (NASDAQ)", url: `https://www.morningstar.com/etfs/xnas/${sym}/portfolio` },
-    ];
-  };
-
-  /**
-   * Force-retry the auto-resolution path via /api/fund-data?force=1.
-   * Useful when an ETF (like SCHG) was negative-cached after a
-   * transient Yahoo failure and the cache still says "no data" even
-   * though Yahoo would now return it. Bypasses both the negative
-   * cache and the in-app fund-data-cache positive cache.
-   */
-  const handleForceAutoResolve = async (symbol: string) => {
-    setBusy((b) => ({ ...b, [symbol]: true }));
-    setStatus((s) => ({ ...s, [symbol]: {} }));
-    try {
-      const res = await fetch(`/api/fund-data?ticker=${encodeURIComponent(symbol)}&force=1`, { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok || !data?.fundData?.topHoldings?.length) {
-        setStatus((s) => ({ ...s, [symbol]: { err: data?.error || "Auto-resolve still returned no holdings — try a URL above" } }));
-        return;
-      }
-      // Persist to the cache so future computes skip the live fetch.
-      await fetch("/api/kv/fund-data-cache", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          entries: {
-            [symbol.toUpperCase()]: {
-              topHoldings: data.fundData.topHoldings,
-              sectorWeightings: data.fundData.sectorWeightings || [],
-              holdingsSource: data.fundData.holdingsSource || "Yahoo Finance",
-              lastUpdated: new Date().toISOString(),
-            },
-          },
-        }),
-      });
-      setStatus((s) => ({ ...s, [symbol]: { ok: `Auto-resolved ${data.fundData.topHoldings.length} holdings — recomputing...` } }));
-      await onCachedAndRecompute();
-    } catch (e) {
-      setStatus((s) => ({ ...s, [symbol]: { err: e instanceof Error ? e.message : "Request failed" } }));
-    } finally {
-      setBusy((b) => ({ ...b, [symbol]: false }));
-    }
-  };
-
-  const handleSave = async (symbol: string) => {
-    const url = (urls[symbol] || "").trim();
-    if (!url) return;
-    setBusy((b) => ({ ...b, [symbol]: true }));
-    setStatus((s) => ({ ...s, [symbol]: {} }));
-    try {
-      // 1. Scrape the URL via the existing /api/fund-data POST handler.
-      const scrapeRes = await fetch("/api/fund-data", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, ticker: symbol }),
-      });
-      const scrapeData = await scrapeRes.json();
-      if (!scrapeRes.ok) {
-        setStatus((s) => ({ ...s, [symbol]: { err: scrapeData?.error || "Could not scrape this URL" } }));
-        return;
-      }
-      const topHoldings = scrapeData?.topHoldings;
-      if (!topHoldings?.length) {
-        setStatus((s) => ({ ...s, [symbol]: { err: "Page parsed but no holdings table was found" } }));
-        return;
-      }
-      // 2. Persist to pm:fund-data-cache so future look-throughs use it.
-      const cacheRes = await fetch("/api/kv/fund-data-cache", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          entries: {
-            [symbol.toUpperCase()]: {
-              topHoldings,
-              sectorWeightings: scrapeData.sectorWeightings || [],
-              holdingsSource: (() => {
-                try { return new URL(url).hostname; } catch { return "User URL"; }
-              })(),
-              lastUpdated: new Date().toISOString(),
-            },
-          },
-        }),
-      });
-      if (!cacheRes.ok) {
-        setStatus((s) => ({ ...s, [symbol]: { err: "Scraped OK but failed to save to cache" } }));
-        return;
-      }
-      setStatus((s) => ({ ...s, [symbol]: { ok: `Saved ${topHoldings.length} holdings — recomputing...` } }));
-      await onCachedAndRecompute();
-    } catch (e) {
-      setStatus((s) => ({ ...s, [symbol]: { err: e instanceof Error ? e.message : "Request failed" } }));
-    } finally {
-      setBusy((b) => ({ ...b, [symbol]: false }));
-    }
-  };
-
-  return (
-    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
-      <div className="text-xs font-semibold text-amber-900 mb-1">
-        ⚠ {funds.length} fund{funds.length === 1 ? "" : "s"} couldn&apos;t be auto-resolved
-      </div>
-      <div className="text-[11px] text-amber-800 mb-2.5">
-        Yahoo Finance doesn&apos;t have holdings data for {funds.length === 1 ? "this fund" : "these funds"}. Provide a holdings URL (Morningstar, fund factsheet, iShares CSV, etc.) to enable proper look-through. Cached after the first scrape — won&apos;t need to re-enter.
-        {funds.some((f) => f.usedBalancedSplit) && (
-          <> A name-based default split is being used in the meantime so the asset allocation isn&apos;t wildly wrong.</>
-        )}
-      </div>
-      <div className="space-y-2">
-        {funds.map((f) => {
-          const suggestions = morningstarSuggestions(f.symbol, f.name);
-          return (
-            <div key={f.symbol} className="rounded border border-amber-100 bg-white px-2.5 py-2">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <div className="text-xs font-medium text-slate-700 truncate">
-                  <span className="font-mono font-bold">{displayTicker(f.symbol)}</span>
-                  {f.name && f.name !== f.symbol && <span className="text-slate-500"> · {f.name}</span>}
-                </div>
-                <span className="text-[10px] tabular-nums text-slate-500">{f.weight.toFixed(2)}% of portfolio</span>
-              </div>
-
-              {/* Quick-action row: try the auto-resolution path again
-                  (bypasses negative cache via force=1) before resorting
-                  to a manual URL. Useful for ETFs that were falsely
-                  cached as missing. */}
-              <div className="flex items-center gap-2 mb-1.5 flex-wrap text-[11px]">
-                <button
-                  onClick={() => { void handleForceAutoResolve(f.symbol); }}
-                  disabled={busy[f.symbol]}
-                  className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition-colors"
-                  title="Skip the cache and re-attempt the auto-resolution against Yahoo Finance. Use this if the fund SHOULD have data (major ETF, well-covered fund) and was likely cached as missing during a transient failure."
-                >
-                  Retry auto-resolution
-                </button>
-                <span className="text-slate-400">or paste a holdings URL:</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="url"
-                  value={urls[f.symbol] || ""}
-                  onChange={(e) => setUrls((u) => ({ ...u, [f.symbol]: e.target.value }))}
-                  placeholder="https://www.morningstar.com/... or fund factsheet URL"
-                  className="flex-1 rounded border border-slate-200 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-400"
-                />
-                <button
-                  onClick={() => { void handleSave(f.symbol); }}
-                  disabled={busy[f.symbol] || !(urls[f.symbol] || "").trim()}
-                  className="rounded bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors whitespace-nowrap"
-                >
-                  {busy[f.symbol] ? "Scraping..." : "Save & Recompute"}
-                </button>
-              </div>
-
-              {/* Click-to-fill Morningstar URL suggestions. Morningstar
-                  serves to scrapers (no Cloudflare bot wall) and renders
-                  holdings as plain HTML, so it's the most reliable
-                  source. Issuer sites (Schwab, BlackRock, etc.) often
-                  block automated requests. */}
-              <div className="mt-1.5 text-[10px] text-slate-500 flex items-center gap-1.5 flex-wrap">
-                <span>Suggested URLs (click to fill):</span>
-                {suggestions.map((s) => (
-                  <button
-                    key={s.label}
-                    type="button"
-                    onClick={() => setUrls((u) => ({ ...u, [f.symbol]: s.url }))}
-                    className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600 hover:bg-slate-200 transition-colors"
-                    title={s.url}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-
-              {status[f.symbol]?.ok && (
-                <div className="mt-1 text-[11px] text-emerald-700">{status[f.symbol].ok}</div>
-              )}
-              {status[f.symbol]?.err && (
-                <div className="mt-1 text-[11px] text-red-600">{status[f.symbol].err}</div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 type ClientPortfolioResult = {
   /** Raw input positions (pre-look-through) with weights and names. */
   positions: { ticker: string; name: string; weight: number; marketValue: number }[];
@@ -334,6 +102,9 @@ type ClientPortfolioResult = {
    *  look-through. The result is scraped via /api/fund-data and
    *  written to pm:fund-data-cache for future use. */
   unresolvedFunds?: Array<{ symbol: string; name: string; weight: number; usedBalancedSplit: boolean }>;
+  /** One row per fund the look-through met: how much of it was broken
+   *  down, from which source and date. Feeds the check table only. */
+  fundFacts?: FundFacts[];
 };
 
 /**
@@ -999,7 +770,7 @@ export default function ClientReportPage() {
       }
 
       // Fetch fund-data-cache for look-through expansion.
-      let fundCache: Record<string, { topHoldings?: FundHolding[] }> = {};
+      let fundCache: Record<string, { topHoldings?: FundHolding[]; holdingsSource?: string; lastUpdated?: string }> = {};
       try {
         const fcRes = await fetch("/api/kv/fund-data-cache", { cache: "no-store" });
         if (fcRes.ok) {
@@ -1212,10 +983,16 @@ export default function ClientReportPage() {
       // US Equity, not Canadian Equity (its listing exchange).
       const normalizeForApi = (sym: string) => sym.replace(/-T$/, ".TO");
 
-      const fundInfoCache = new Map<
-        string,
-        { topHoldings?: FundHolding[]; sectorWeightings?: FundSectorWeight[] } | null
-      >();
+      // `origin` / `source` / `asOf` only describe where the holdings came
+      // from, for the look-through check table. They change no figure.
+      type FundInfo = {
+        topHoldings?: FundHolding[];
+        sectorWeightings?: FundSectorWeight[];
+        origin: HoldingsOrigin;
+        source?: string;
+        asOf?: string;
+      };
+      const fundInfoCache = new Map<string, FundInfo | null>();
 
       const getFundInfo = async (sym: string) => {
         const key = sym.toUpperCase();
@@ -1224,13 +1001,26 @@ export default function ClientReportPage() {
         if (key !== altKey && fundInfoCache.has(altKey)) return fundInfoCache.get(altKey) ?? null;
         const ownStock = stockBySymbol.get(sym) ?? stockBySymbol.get(key) ?? stockBySymbol.get(altKey);
         if (ownStock?.fundData?.topHoldings?.length) {
-          const info = { topHoldings: ownStock.fundData.topHoldings, sectorWeightings: ownStock.fundData.sectorWeightings };
+          const ofd = ownStock.fundData;
+          const info: FundInfo = {
+            topHoldings: ofd.topHoldings,
+            sectorWeightings: ofd.sectorWeightings,
+            origin: "book",
+            source: ofd.holdingsSource,
+            asOf: (ofd as { holdingsAsOf?: string }).holdingsAsOf ?? ofd.holdingsLastUpdated ?? ofd.lastUpdated,
+          };
           fundInfoCache.set(key, info);
           return info;
         }
         const cached = fundCache[key] ?? fundCache[altKey];
         if (cached?.topHoldings?.length) {
-          const info = { topHoldings: cached.topHoldings, sectorWeightings: undefined as FundSectorWeight[] | undefined };
+          const info: FundInfo = {
+            topHoldings: cached.topHoldings,
+            sectorWeightings: undefined,
+            origin: "saved",
+            source: cached.holdingsSource,
+            asOf: cached.lastUpdated,
+          };
           fundInfoCache.set(key, info);
           return info;
         }
@@ -1253,7 +1043,13 @@ export default function ClientReportPage() {
           if (!res.ok) { fundInfoCache.set(key, null); return null; }
           const d = await res.json().catch(() => null);
           const fd = d?.fundData as FundData | undefined;
-          const info = { topHoldings: fd?.topHoldings, sectorWeightings: fd?.sectorWeightings };
+          const info: FundInfo = {
+            topHoldings: fd?.topHoldings,
+            sectorWeightings: fd?.sectorWeightings,
+            origin: fd?.topHoldings?.length ? "live" : "none",
+            source: fd?.holdingsSource,
+            asOf: fd?.topHoldings?.length ? new Date().toISOString() : undefined,
+          };
           fundInfoCache.set(key, info);
           return info;
         } catch {
@@ -1344,6 +1140,28 @@ export default function ClientReportPage() {
         unresolvedFundsAcc.set(key, prev);
       };
 
+      // One fact row per fund the look-through met, for the check table
+      // under the Analyze button (app/lib/lookthrough-check.ts). Recording
+      // only: nothing here feeds the allocation or the xray.
+      const fundFactsAcc = new Map<string, FundFacts>();
+      const recordFund = (
+        sym: string, name: string, weightPct: number, resolved: number, top: boolean,
+        extra: Partial<FundFacts>,
+      ) => {
+        const key = sym.toUpperCase();
+        const prev = fundFactsAcc.get(key) ?? {
+          symbol: key, name, weight: 0, resolved: 0, topWeight: 0, topResolved: 0,
+          kind: "fund" as const, holdings: 0, holdingsSum: 0, origin: "none" as const, bondsInside: 0,
+        };
+        const bondsInside = prev.bondsInside + (extra.bondsInside ?? 0);
+        Object.assign(prev, extra, { bondsInside });
+        prev.weight += weightPct;
+        prev.resolved += resolved;
+        if (top) { prev.topWeight += weightPct; prev.topResolved += resolved; }
+        if (name && name.length > prev.name.length) prev.name = name;
+        fundFactsAcc.set(key, prev);
+      };
+
       // Alias dual-class shares + name-keyed entries so look-through
       // weight accumulates into one row per security. Same map as the
       // model report (useReportData.ts); kept inline here rather than
@@ -1422,8 +1240,11 @@ export default function ClientReportPage() {
         sym: string, name: string, weightPct: number,
         depth: number, qt: string | null,
         parentCountry?: Country,
-      ): Promise<void> => {
-        if (weightPct <= 0 || !sym) return;
+        // Returns, for the check table only: how much of this weight ended
+        // at an identified security, and how much was bond holdings.
+      ): Promise<{ resolved: number; bonds: number }> => {
+        const NOTHING = { resolved: 0, bonds: 0 };
+        if (weightPct <= 0 || !sym) return NOTHING;
         const st = stockBySymbol.get(sym);
 
         // Preferred shares discovered during recursion are not equity —
@@ -1431,7 +1252,7 @@ export default function ClientReportPage() {
         // include in the equity look-through xray.
         if (isPreferredShare(sym, st?.name || name)) {
           allocTotals.preferredShares += weightPct;
-          return;
+          return { resolved: weightPct, bonds: 0 };
         }
 
         const isFund = looksLikeFund(sym, name, st, qt);
@@ -1441,13 +1262,13 @@ export default function ClientReportPage() {
           const lookThrough = depth === 0 ? 0 : weightPct;
           addXRay(sym, st?.name || name, direct, lookThrough);
           addEquityToAllocation(sym, weightPct, parentCountry);
-          return;
+          return { resolved: weightPct, bonds: 0 };
         }
 
         // Bond/FI funds discovered during recursion: don't expand, don't
         // contribute to equity. They've already been classified at top
         // level if they were the input position.
-        if (isBondLike(name, qt)) return;
+        if (isBondLike(name, qt)) return { resolved: weightPct, bonds: weightPct };
 
         // Determine this fund's own country — used as the parentCountry
         // hint for any unsuffixed children we recurse into.
@@ -1456,7 +1277,7 @@ export default function ClientReportPage() {
         if (depth >= MAX_DEPTH) {
           // Can't expand further — fall back to fund's own country for allocation.
           addEquityToAllocation(sym, weightPct, parentCountry);
-          return;
+          return NOTHING;
         }
         const info = await getFundInfo(sym);
         const top = info?.topHoldings ?? [];
@@ -1473,7 +1294,8 @@ export default function ClientReportPage() {
           } else {
             addEquityToAllocation(sym, weightPct, parentCountry);
           }
-          return;
+          recordFund(sym, name, weightPct, 0, depth === 0, { origin: "none", guessedSplit: !!split });
+          return NOTHING;
         }
         // Yahoo's top-holdings list typically covers only the top 10
         // names (sums to ~50-70% of the fund, not 100%). If we only
@@ -1491,10 +1313,10 @@ export default function ClientReportPage() {
         const attributedFraction = Math.min(Math.max(childWeightSum / 100, 0), 1);
         const unattributedWeight = weightPct * (1 - attributedFraction);
 
-        await Promise.all(
+        const parts = await Promise.all(
           top.map((h) => {
             const childSym = (h.symbol || h.name || "").trim();
-            if (!childSym) return Promise.resolve();
+            if (!childSym) return Promise.resolve(NOTHING);
             const childWeight = (weightPct * h.weight) / 100;
             return expandClient(childSym, h.name, childWeight, depth + 1, null, fundCountry);
           })
@@ -1508,6 +1330,23 @@ export default function ClientReportPage() {
           addEquityToAllocation(sym, unattributedWeight, parentCountry);
           addXRay(sym, name, depth === 0 ? unattributedWeight : 0, depth === 0 ? 0 : unattributedWeight);
         }
+
+        const resolved = Math.min(weightPct, parts.reduce((a, x) => a + x.resolved, 0));
+        const bonds = Math.min(weightPct, parts.reduce((a, x) => a + x.bonds, 0));
+        const biggest = [...top].sort((a, b) => (b.weight || 0) - (a.weight || 0))[0];
+        recordFund(sym, name, weightPct, resolved, depth === 0, {
+          holdings: top.length,
+          holdingsSum: childWeightSum,
+          origin: info?.origin ?? "none",
+          source: info?.source,
+          asOf: info?.asOf,
+          wrapperOf:
+            biggest && (biggest.weight || 0) >= LOOKTHROUGH_RULES.wrapperPct
+              ? displayTicker(biggest.symbol || "") || biggest.name
+              : undefined,
+          bondsInside: bonds,
+        });
+        return { resolved, bonds };
       };
 
       // Run look-through on all positions. Top-level branch by category:
@@ -1522,10 +1361,12 @@ export default function ClientReportPage() {
           }
           if (isBondLike(p.name, p.quoteType)) {
             allocTotals.fixedIncome += p.weight;
+            recordFund(p.ticker, p.name, p.weight, 0, true, { kind: "bond" });
             return; // No look-through for bonds.
           }
           if (isAltLike(p.name)) {
             allocTotals.alternatives += p.weight;
+            recordFund(p.ticker, p.name, p.weight, 0, true, { kind: "alternative" });
             return; // No look-through for alts.
           }
           await expandClient(p.ticker, p.name, p.weight, 0, qtMap.get(p.ticker) ?? null);
@@ -1590,6 +1431,7 @@ export default function ClientReportPage() {
         allocation,
         xray,
         unresolvedFunds: unresolvedFunds.length > 0 ? unresolvedFunds : undefined,
+        fundFacts: Array.from(fundFactsAcc.values()),
       });
       setShowComparison(true);
     } catch (e) {
@@ -2464,23 +2306,17 @@ export default function ClientReportPage() {
               </div>
             )}
 
-            {/* Unresolved-funds override panel. Surfaces any funds the
-                look-through couldn't auto-resolve (Yahoo doesn't have
-                holdings for them). The PM can paste a holdings URL —
-                fund factsheet, Morningstar holdings page, an iShares
-                CSV, etc. — and we'll scrape it via /api/fund-data and
-                cache the result in pm:fund-data-cache. Future
-                computations use the cached data automatically.
-                Mirrors the URL-paste workflow on individual stock
-                pages for ETFs without auto-resolved holdings. */}
-            {clientResult?.unresolvedFunds && clientResult.unresolvedFunds.length > 0 && (
-              <UnresolvedFundsPanel
-                funds={clientResult.unresolvedFunds}
+            {/* Look-through check: one row per fund in the comparison,
+                with how much of it was broken down, the source and date
+                of its holdings, and a link box / retry on every row
+                (not only the funds that returned nothing). */}
+            {clientResult?.fundFacts && clientResult.fundFacts.length > 0 && (
+              <LookthroughCheck
+                facts={clientResult.fundFacts}
+                busy={clientLoading}
                 onCachedAndRecompute={async () => {
-                  // Recompute the comparison so the newly-cached
-                  // holdings flow into the look-through. The fund-info
-                  // memoization inside expandClient is per-call, so a
-                  // fresh compute picks up the cache change.
+                  // The fund-info memo inside the compute is per call, so
+                  // a fresh compute picks up the newly saved holdings.
                   await computeClientPortfolio();
                 }}
               />
