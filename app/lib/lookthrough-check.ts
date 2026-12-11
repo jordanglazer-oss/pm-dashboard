@@ -46,8 +46,10 @@ export type FundFacts = {
   guessedSplit?: boolean;
   /** The one fund this fund holds, when it is a wrapper. */
   wrapperOf?: string;
-  /** Weight of bond holdings found inside the fund, which the asset mix does not count. */
+  /** Weight of bond holdings found inside the fund (counted as fixed income in the asset mix). */
   bondsInside: number;
+  /** The holdings lookup did not finish (timed out or failed), so "no holdings" is not a finding. */
+  lookupFailed?: boolean;
 };
 
 export type CheckStatus = "good" | "partial" | "none" | "na";
@@ -105,7 +107,7 @@ export function checkFund(f: FundFacts, today: string): FundCheckRow {
   if (!f.holdings) {
     status = "none";
     treatedAs = f.guessedSplit ? "Balanced fund, split guessed from its name" : "Equity fund, counted whole";
-    flags.push("No holdings found");
+    flags.push(f.lookupFailed ? "Lookup did not finish: press Analyze again" : "No holdings found");
   } else {
     status = coveredPct >= LOOKTHROUGH_RULES.goodPct ? "good" : "partial";
     treatedAs = "Equity fund";
@@ -113,7 +115,7 @@ export function checkFund(f: FundFacts, today: string): FundCheckRow {
     if (f.holdingsSum > LOOKTHROUGH_RULES.sumMaxPct) flags.push(`Holdings add to ${f.holdingsSum.toFixed(0)}%`);
     if (f.wrapperOf) flags.push(`Holds one fund: ${f.wrapperOf}`);
     if (f.weight > 0 && f.bondsInside / f.weight >= 0.05) {
-      flags.push(`${((f.bondsInside / f.weight) * 100).toFixed(0)}% bonds inside, not in the asset mix`);
+      flags.push(`${((f.bondsInside / f.weight) * 100).toFixed(0)}% bonds inside, counted as fixed income`);
     }
     if (ageDays == null) flags.push("No date on the holdings");
     else if (ageDays > LOOKTHROUGH_RULES.staleDays) flags.push(`Holdings ${ageDays} days old`);
@@ -145,4 +147,41 @@ export function summarizeChecks(facts: FundFacts[], today: string): CheckSummary
     // Only what the client holds directly; a fund inside another fund is detail of its parent's row.
     needAttention: rows.filter((r) => r.topWeight > 0 && r.status !== "na" && (r.status !== "good" || r.flags.length > 0)).length,
   };
+}
+
+// ── Rules the look-through itself uses (Dec 11 2026 fixes) ──────────────────
+
+const FUND_WORD_RE = /\b(FUND|FUNDS|PORTFOLIO|POOL|TRUST|ETF|INDEX|MANDATE)\b/;
+
+/**
+ * Does a share-class suffix in the name mean "this is a fund"?
+ * "Class F / I / O / D" and "Series F / I / O / A / D" are fund series.
+ * "Class A" alone is ALSO how companies name their shares (Alphabet Inc
+ * Class A, Meta Platforms Inc Class A, Shopify Subordinate Voting Class A,
+ * Brookfield Class A), so it counts only when the name also has a fund word.
+ */
+export function shareClassSaysFund(name: string): boolean {
+  const u = (name || "").toUpperCase();
+  if (/\bCLASS\s+[FIOD]\b/.test(u)) return true;
+  if (/\bSERIES\s+[FIOAD]\b/.test(u)) return true;
+  if (/\bCLASS\s+A\b/.test(u)) return FUND_WORD_RE.test(u);
+  return false;
+}
+
+const BOND_FUND_NAME_RE = /\b(BOND|BONDS|BD|FIXED\s*INCOME|AGGREGATE|AGGT|TREASURY|TREASURIES|INCOME\s*FUND|GOVT|GOVERNMENT|CORE\s*PLUS|DEBENTURE|MORTGAGE)\b/;
+
+/** A FUND held inside another fund whose name says it holds bonds. */
+export function nestedBondFund(name: string): boolean {
+  return BOND_FUND_NAME_RE.test((name || "").toUpperCase());
+}
+
+/**
+ * A single (non-fund) holding inside a fund that is not equity: an individual
+ * bond or bill is fixed income, a cash-like line is cash. Null = equity.
+ */
+export function nonEquityLeaf(name: string): "fixedIncome" | "cash" | null {
+  const u = (name || "").toUpperCase();
+  if (/\b(CASH|MONEY\s*MARKET|REPO|COMMERCIAL\s*PAPER)\b/.test(u)) return "cash";
+  if (/\b(TREASURY|T-BILL|BOND|GOVT|GOVERNMENT)\b/.test(u)) return "fixedIncome";
+  return null;
 }

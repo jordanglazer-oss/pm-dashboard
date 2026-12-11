@@ -36,7 +36,7 @@ import { colorForSector } from "@/app/lib/sectorColors";
 import type { ClientReportAnalysis } from "@/app/api/client-report-analysis/route";
 import type { ClientReportBullets } from "@/app/api/client-report-bullets/route";
 import { displayTicker } from "@/app/lib/ticker";
-import { LOOKTHROUGH_RULES, type FundFacts, type HoldingsOrigin } from "@/app/lib/lookthrough-check";
+import { LOOKTHROUGH_RULES, nestedBondFund, nonEquityLeaf, shareClassSaysFund, type FundFacts, type HoldingsOrigin } from "@/app/lib/lookthrough-check";
 import { LookthroughCheck } from "@/app/components/client-report/LookthroughCheck";
 
 // ───────── Client portfolio comparison types ─────────
@@ -991,6 +991,8 @@ export default function ClientReportPage() {
         origin: HoldingsOrigin;
         source?: string;
         asOf?: string;
+        /** The lookup timed out or failed: "no holdings" is not a finding. */
+        failed?: boolean;
       };
       const fundInfoCache = new Map<string, FundInfo | null>();
 
@@ -1026,11 +1028,12 @@ export default function ClientReportPage() {
         }
         const fetchTicker = normalizeForApi(sym);
         try {
-          // Hard 5s timeout per fund lookup. Anything slower is almost
-          // certainly Yahoo not knowing the ticker; the abort cuts off
-          // the wait so the rest of the look-through can proceed.
+          // 15s limit per fund lookup (5s until Dec 11 2026: a fund the
+          // server needed 6s for was silently counted whole, so the same
+          // portfolio gave different answers on two runs). A lookup that
+          // still does not finish is marked `failed` and said on the page.
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 5000);
+          const timer = setTimeout(() => controller.abort(), 15000);
           let res: Response;
           try {
             res = await fetch(`/api/fund-data?ticker=${encodeURIComponent(fetchTicker)}`, {
@@ -1053,9 +1056,10 @@ export default function ClientReportPage() {
           fundInfoCache.set(key, info);
           return info;
         } catch {
-          // AbortError or any other failure → cache null, move on.
-          fundInfoCache.set(key, null);
-          return null;
+          // AbortError or any other failure: no holdings, and say so.
+          const info: FundInfo = { origin: "none", failed: true };
+          fundInfoCache.set(key, info);
+          return info;
         }
       };
 
@@ -1095,9 +1099,9 @@ export default function ClientReportPage() {
         if (/\bETF\b/.test(u)) return true;
         if (/\bINDEX\b/.test(u)) return true;
         if (/\b(MUTUAL|INDEX|INCOME|BOND|EQUITY)\s+FUND\b/.test(u)) return true;
-        if (/\bCLASS\s+[FIOAD]\b/.test(u)) return true;
-        if (/\bSERIES\s+[FIOAD]\b/.test(u)) return true;
-        return false;
+        // "Class A" alone is how companies name their shares (Alphabet Inc
+        // Class A), so it needs a fund word beside it (lookthrough-check.ts).
+        return shareClassSaysFund(u);
       };
 
       /** For balanced/allocation funds whose underlying holdings can't
@@ -1257,6 +1261,14 @@ export default function ClientReportPage() {
 
         const isFund = looksLikeFund(sym, name, st, qt);
         if (!isFund) {
+          // A single bond, bill or cash line INSIDE a fund is not equity
+          // (it used to be added to the equity buckets). Direct client
+          // positions are classified at the top level, as before.
+          const nonEq = depth > 0 ? nonEquityLeaf(st?.name || name) : null;
+          if (nonEq) {
+            allocTotals[nonEq] += weightPct;
+            return { resolved: weightPct, bonds: nonEq === "fixedIncome" ? weightPct : 0 };
+          }
           // Stock leaf — include in xray AND classify by country for allocation.
           const direct = depth === 0 ? weightPct : 0;
           const lookThrough = depth === 0 ? 0 : weightPct;
@@ -1268,6 +1280,13 @@ export default function ClientReportPage() {
         // Bond/FI funds discovered during recursion: don't expand, don't
         // contribute to equity. They've already been classified at top
         // level if they were the input position.
+        // A bond fund INSIDE another fund (a balanced fund's bond ETFs) is
+        // fixed income. Nested calls carry no quote type, so it is told by
+        // its name; before Dec 11 2026 it was expanded and counted as equity.
+        if (depth > 0 && nestedBondFund(name)) {
+          allocTotals.fixedIncome += weightPct;
+          return { resolved: weightPct, bonds: weightPct };
+        }
         if (isBondLike(name, qt)) return { resolved: weightPct, bonds: weightPct };
 
         // Determine this fund's own country — used as the parentCountry
@@ -1294,7 +1313,7 @@ export default function ClientReportPage() {
           } else {
             addEquityToAllocation(sym, weightPct, parentCountry);
           }
-          recordFund(sym, name, weightPct, 0, depth === 0, { origin: "none", guessedSplit: !!split });
+          recordFund(sym, name, weightPct, 0, depth === 0, { origin: "none", guessedSplit: !!split, lookupFailed: !!info?.failed });
           return NOTHING;
         }
         // Yahoo's top-holdings list typically covers only the top 10
