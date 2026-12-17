@@ -142,6 +142,8 @@ type StockContextType = {
   updateModelWeight: (ticker: string, groupId: string, weight: number) => void;
   pimPortfolioState: PimPortfolioState;
   updatePimPortfolioState: (data: PimPortfolioState) => void;
+  /** Re-read the trade log after the server changed it. Writes nothing. */
+  reloadPimPortfolioState: () => Promise<void>;
   getGroupState: (groupId: string) => PimModelGroupState;
   uiPrefs: Record<string, string>;
   setUiPref: (key: string, value: string) => void;
@@ -1667,6 +1669,15 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
     persistPortfolioState(data);
   }, [persistPortfolioState]);
 
+  const reloadPimPortfolioState = useCallback(async () => {
+    try {
+      const j = (await fetch("/api/kv/pim-portfolio-state", { cache: "no-store" }).then((r) => r.json())) as PimPortfolioState;
+      if (Array.isArray(j?.groupStates) && j.groupStates.length > 0) setPimPortfolioState(j);
+    } catch (e) {
+      console.error("reloadPimPortfolioState failed:", e);
+    }
+  }, []);
+
   const getGroupState = useCallback((groupId: string): PimModelGroupState => {
     const existing = pimPortfolioState.groupStates.find((gs) => gs.groupId === groupId);
     return existing || { groupId, lastRebalance: null, trackingStart: null, transactions: [] };
@@ -2107,6 +2118,7 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
         updateModelWeight,
         pimPortfolioState,
         updatePimPortfolioState,
+        reloadPimPortfolioState,
         getGroupState,
         uiPrefs,
         setUiPref,

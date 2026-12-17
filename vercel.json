@@ -9,6 +9,10 @@
       "schedule": "30 21 * * 1-5"
     },
     {
+      "path": "/api/cron/fund-price",
+      "schedule": "15 3,11,14 * * 2-6"
+    },
+    {
       "path": "/api/cron/holdings-watch",
       "schedule": "45 21 * * 1-5"
     },

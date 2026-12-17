@@ -40,6 +40,8 @@ import {
   carriedRebalancePrice, checkQueue, checkTicket, coreBookIntake, shiftTargetsToCore, spreadProceeds, defaultBuyCurrency, filledSells, isBlankTicket, isFundCode, moveWeightToBuy, sameName,
   sellPct, symbolCurrency, verifySaved, type TicketSell, type TradeTicket,
 } from "@/app/lib/trade-ticket";
+import { etDay, stampBooks } from "@/app/lib/fund-price-confirm";
+import { FundPricesToConfirm } from "./FundPricesToConfirm";
 import { allowedBackdates, backdateLabel, prevWeekday as prevTradingDay } from "@/app/lib/rebalance-backdate";
 import { getTodayET } from "@/app/lib/market-hours";
 import { renderPositioningPng, type PositioningSnapshot } from "@/app/lib/positioning-image";
@@ -90,6 +92,8 @@ type QueuedTrade = {
    *  Core, the bucket targets shift, and the Alpha / Managed Alpha books spread
    *  the proceeds over what they still hold instead of buying a Core name. */
   intoCore?: boolean;
+  /** A fund bought at the latest price; corrected once the day's is published. */
+  buyPriceEstimated?: boolean;
   buyInstrumentType?: InstrumentType;
   replaceOnly?: boolean;
 };
@@ -630,7 +634,7 @@ type Props = {
 };
 
 export function PimPortfolio({ groups }: Props) {
-  const { uiPrefs, setUiPref, stocks, pimPortfolioState, updatePimPortfolioState, getGroupState, addStock, scoredStocks, pimModels, updatePimModels, moveBucket, rebalanceStockWeights, updateStockFields, reloadPimModels, loading } = useStocks();
+  const { uiPrefs, setUiPref, stocks, pimPortfolioState, updatePimPortfolioState, reloadPimPortfolioState, getGroupState, addStock, scoredStocks, pimModels, updatePimModels, moveBucket, rebalanceStockWeights, updateStockFields, reloadPimModels, loading } = useStocks();
 
   const selectedGroupId = "pim";
   // Version (profile) is shared via the URL (?version=) so the header selector
@@ -3062,6 +3066,7 @@ export function PimPortfolio({ groups }: Props) {
           price: buyPrice,
           targetWeight: isPartialSell ? soldWeightInClass * (sellPercent / 100) : soldWeightInClass,
           pairedWith: trade.sellSymbol || undefined,
+          ...(trade.buyPriceEstimated ? { provisional: { price: buyPrice, day: etDay(txnIso) } } : {}),
         });
       }
 
@@ -3642,6 +3647,24 @@ export function PimPortfolio({ groups }: Props) {
   /** A ticket with every automatic choice filled in (ticker as stored, sleeve,
    *  currency, models) and the result of the pre-flight rules. The panel and
    *  Execute both use this one reading. */
+  // Latest published price of each fund code being bought (used when the price
+  // is left blank).
+  const [fundNavs, setFundNavs] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const need = [...new Set(trades.map((t) => normalizeBuyTicker(t.buyTicker)).filter((t) => isFundCode(t) && fundNavs[t] === undefined))];
+    if (need.length === 0) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/prices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tickers: need }) });
+        if (!res.ok) return;
+        const j = (await res.json()) as { prices?: Record<string, number | null> };
+        if (!cancelled) setFundNavs((prev) => ({ ...prev, ...Object.fromEntries(need.map((t) => [t, j.prices?.[t] ?? 0])) }));
+      } catch { /* the price can still be typed */ }
+    }, 600);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [trades, fundNavs]);
+
   const resolveTicket = useCallback((t: TradeTicket) => {
     const info = t.buyTicker ? buyDetails(t.buyTicker) : undefined;
     const buy = t.buyTicker ? info?.ticker ?? normalizeBuyTicker(t.buyTicker) : "";
@@ -3656,7 +3679,9 @@ export function PimPortfolio({ groups }: Props) {
           .map((g) => g.id)
       : [];
     const excludedGroupIds = t.excludedGroupIds ?? auto;
-    const ticket: TradeTicket = { ...t, buyTicker: buy };
+    /** Fund price left blank: record at the latest one, corrected when the day's is published. */
+    const nav = isFundCode(buy) && sells.length > 0 && !t.buyPrice.trim() ? fundNavs[normalizeBuyTicker(t.buyTicker)] ?? 0 : 0;
+    const ticket: TradeTicket = { ...t, buyTicker: buy, ...(nav > 0 ? { buyPrice: String(nav) } : {}) };
     const check = checkTicket(ticket, {
       groups: pimModels.groups.map((g) => ({
         id: g.id, name: g.name, holdings: g.holdings,
@@ -3667,8 +3692,10 @@ export function PimPortfolio({ groups }: Props) {
       sellKind: sellKindOf,
       excludedGroupIds,
     });
-    return { ticket, info, buy, sells, assetClass, currency, excludedGroupIds, auto, check };
-  }, [buyDetails, ticketSellCandidates, pimModels, stocks, positions, sellKindOf]);
+    // A fund going into Core re-sizes several books, so it needs its real price.
+    if (nav > 0 && check.intoCore) { check.errors.push(`Enter the buy price for ${buy}.`); check.ok = false; }
+    return { ticket, info, buy, sells, assetClass, currency, excludedGroupIds, auto, check, estimated: nav > 0 };
+  }, [buyDetails, ticketSellCandidates, pimModels, stocks, positions, sellKindOf, fundNavs]);
 
   /**
    * Run the queue. Each ticket becomes one leg per name sold, through the one
@@ -3727,6 +3754,8 @@ export function PimPortfolio({ groups }: Props) {
     const lines: string[] = [];
     const warnings: string[] = [];
     const touched = new Set<string>();
+    const booksBefore = positionsRef.current;
+    const idsBefore = new Set(pimPortfolioStateRef.current.groupStates.flatMap((g) => g.transactions.map((t) => t.id)));
     let failure = "";
     let remaining = trades;
     for (const v of views) {
@@ -3749,6 +3778,7 @@ export function PimPortfolio({ groups }: Props) {
             sellPercent: leg ? String(sellPct(leg)) : "100",
             buyTicker: v.buy,
             buyPrice: v.buy ? v.ticket.buyPrice : "",
+            ...(v.estimated ? { buyPriceEstimated: true } : {}),
             buyName: v.info?.name || v.buy,
             excludedGroupIds: v.excludedGroupIds,
             buyAssetClass: v.assetClass,
@@ -3776,6 +3806,7 @@ export function PimPortfolio({ groups }: Props) {
       }
       if (done.length > 0 || !failure) {
         const names = v.check.effects.filter((e) => e.included && e.applies).map((e) => e.name).join(", ");
+        if (v.estimated) warnings.push(`${displayTicker(v.buy)} is recorded at ${v.ticket.buyPrice}, its latest price. It is corrected once today's price is published.`);
         lines.push(`${done.length ? `Sold ${done.map(displayTicker).join(", ")}` : ""}${done.length && v.buy ? " · " : ""}${v.buy ? `Bought ${displayTicker(v.buy)}` : ""} in ${names}.`);
       }
       if (failure) break;
@@ -3784,6 +3815,13 @@ export function PimPortfolio({ groups }: Props) {
     // Read back what was saved. The model save runs behind the page, so allow
     // it a few seconds; the trade log is sent once more (it merges by trade).
     setTradeExecProgress("Checking what was saved…");
+    // Fund buys at an estimated price: note the units each book got, for the correction.
+    const newIds = new Set(pimPortfolioStateRef.current.groupStates.flatMap((g) => g.transactions.map((t) => t.id)).filter((x) => !idsBefore.has(x)));
+    const stamped = stampBooks(pimPortfolioStateRef.current, newIds, booksBefore, positionsRef.current);
+    if (stamped !== pimPortfolioStateRef.current) {
+      pimPortfolioStateRef.current = stamped;
+      updatePimPortfolioState(stamped);
+    }
     let problems: string[] = ["the saved copy could not be read"];
     if (touched.size > 0) {
       for (let i = 0; i < 10 && problems.length > 0; i++) {
@@ -5123,6 +5161,15 @@ export function PimPortfolio({ groups }: Props) {
 
       {showRebalance && rebalancePanel}
 
+      <FundPricesToConfirm state={pimPortfolioState} busy={loading || executingTrades || editMode || saving || showRebalance || showSettlement || settling || rebBusy}
+        onChanged={async () => {
+          await reloadPimPortfolioState();
+          try {
+            const j = (await fetch("/api/kv/pim-positions", { cache: "no-store" }).then((x) => x.json())) as { portfolios?: PimPortfolioPositions[] };
+            if (Array.isArray(j.portfolios) && j.portfolios.length > 0) { positionsRef.current = j.portfolios; setPositions(j.portfolios); }
+          } catch { /* Execute re-reads the saved positions before it writes */ }
+        }} />
+
       {/* Recent trades: last settled transactions from the group's
               persisted log. Read-only — we don't store per-trade share counts,
               so execution price is shown instead of "+N sh". */}
@@ -5156,6 +5203,7 @@ export function PimPortfolio({ groups }: Props) {
                       {(t.type === "switch" || t.type === "rebalance") && (
                         <span className="min-w-0 break-words text-[11.5px] text-ink-3">{t.type}{t.pairedWith ? ` · ${displayTicker(t.pairedWith)}` : ""}</span>
                       )}
+                      {t.provisional && <span className="text-[12px] font-medium text-warn">price to be confirmed</span>}
                       <span className="ml-auto shrink-0 font-mono text-ink-2">{t.price > 0 ? `@ ${t.price.toFixed(2)}` : "—"}</span>
                     </div>
                   ))}
@@ -5392,7 +5440,7 @@ export function PimPortfolio({ groups }: Props) {
                             buyCurrency: undefined, buyAssetClass: undefined, excludedGroupIds: undefined,
                           })}
                           className={`${INPUT} min-w-[150px] flex-1 font-mono`} />
-                        <input type="number" step="0.01" placeholder={isFundCode(v.buy) ? "NAV" : "Price"} value={t.buyPrice} disabled={busy || !t.buyTicker}
+                        <input type="number" step="0.01" placeholder={v.estimated ? v.ticket.buyPrice : isFundCode(v.buy) ? "NAV" : "Price"} value={t.buyPrice} disabled={busy || !t.buyTicker}
                           aria-label="Buy price"
                           onChange={(e) => updateTrade(t.id, { buyPrice: e.target.value })}
                           className={`${INPUT} w-24 font-mono`} />
@@ -5410,6 +5458,9 @@ export function PimPortfolio({ groups }: Props) {
                           {v.info.name}
                           <span className="text-ink-3"> · {v.info.instrumentType === "etf" ? "ETF" : v.info.instrumentType === "mutual-fund" ? "Fund" : "Stock"}{v.sells.length > 0 ? ` · ${sleeve}` : ""}{v.info.onFile ? "" : " · new to the dashboard"}</span>
                         </p>
+                      )}
+                      {v.estimated && (
+                        <p className="text-[12.5px] text-ink-2">Price to be confirmed: uses {v.ticket.buyPrice} for now, corrected once today&apos;s price is published. Type a price to fix it instead.</p>
                       )}
                       {t.buyTicker && isFundCode(v.buy) && (
                         <p className="text-[12.5px] font-medium text-warn">Check the currency: a fund code does not say which one it trades in.</p>
@@ -5532,6 +5583,7 @@ export function PimPortfolio({ groups }: Props) {
               them. A stock takes the equal stock weight in every ticked model. Positions are sized from the sale proceeds at the prices you enter.
               When the fund bought is already a Core holding, the weight moves from Managed Alpha to Core and the bucket targets move with
               it; the Alpha and Managed Alpha books then spread the proceeds over the names they still hold.
+              A fund&apos;s price can be left blank: the latest one is used and corrected once the trade day&apos;s price is published.
               Selling less than 100% moves that share of the weight. With nothing bought, the proceeds stay in cash and the model weight
               goes to the Core ETFs (or to the other holdings in that fixed income or alternatives sleeve). An unticked model is left
               exactly as it is. The bought name is also marked not eligible for the models left unticked.

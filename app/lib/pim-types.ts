@@ -167,6 +167,11 @@ export type PimTransaction = {
   targetAmount?: number; // dollar amount for pending mutual fund trades (CAD)
   profile?: PimProfileType; // which profile this transaction belongs to
   settledAt?: string; // ISO datetime when pending trade was settled
+  /** A fund buy recorded at the latest price, waiting for the trade day's own
+   *  price (fund-price-confirm.ts). `books` = units it added per book. */
+  provisional?: { price: number; day: string; books?: { profile: string; units: number; unitsAfter: number }[]; problem?: string };
+  /** The published price has replaced the estimate. */
+  priceConfirmed?: { estimate: number; navDate: string; at: string; source: "feed" | "hand" };
 };
 
 export type PimModelGroupState = {
