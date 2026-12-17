@@ -1,4 +1,5 @@
 import type { PimModelData, PimPortfolioPositions } from "./pim-types";
+import { symbolCurrency } from "./trade-ticket";
 
 /**
  * Trade unit planning — what a Buy/Sell will actually do, computed BEFORE it
@@ -50,9 +51,6 @@ const eq = (a: string, b: string) =>
   a.toUpperCase() === b.toUpperCase() ||
   a.toUpperCase().replace("-T", ".TO") === b.toUpperCase().replace("-T", ".TO");
 
-const currencyOf = (sym: string): "CAD" | "USD" =>
-  sym.endsWith(".U") ? "USD" : sym.endsWith("-T") || sym.endsWith(".TO") ? "CAD" : "USD";
-
 /**
  * Plan the unit-level effect of one trade.
  *
@@ -73,20 +71,22 @@ export function planTrade(args: {
   usdCadRate: number;
   positions: PimPortfolioPositions[];
   models: PimModelData;
+  /** Currency the bought name trades in, when known; else worked out. */
+  buyCurrency?: "CAD" | "USD";
   /** Groups the model swap will touch (from the eligibility selection). */
   affectedGroupIds?: string[];
 }): TradePlan {
   const {
     sellSymbol, buySymbol, sellPrice, buyPrice, sellPercent,
-    usdCadRate, positions, models, affectedGroupIds,
+    usdCadRate, positions, models, affectedGroupIds, buyCurrency,
   } = args;
 
   const rows: TradePlanRow[] = [];
   const warnings: string[] = [];
   const groupName = (id: string) => models.groups.find((g) => g.id === id)?.name ?? id;
 
-  const sellFx = currencyOf(sellSymbol) === "USD" ? usdCadRate : 1;
-  const buyFx = currencyOf(buySymbol) === "USD" ? usdCadRate : 1;
+  const sellFx = symbolCurrency(sellSymbol, models) === "USD" ? usdCadRate : 1;
+  const buyFx = (buyCurrency ?? symbolCurrency(buySymbol, models)) === "USD" ? usdCadRate : 1;
   const buyCostBasisCad = buyPrice * buyFx;
   const fraction = Math.min(Math.max(sellPercent, 0), 100) / 100;
 

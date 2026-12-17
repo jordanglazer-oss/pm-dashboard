@@ -696,7 +696,9 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
               const base = h.symbol.replace(/-T$/, "");
               if (/^[A-Z]{2,4}\d{2,5}$/i.test(base)) {
                 // Look up the correct currency from the loaded baseline (Redis first, seed fallback)
-                let seedCurrency: "CAD" | "USD" = "CAD"; // default fallback
+                // A fund the baseline does not know keeps the currency the trade
+                // recorded (a US-dollar class was flipped to CAD on every load).
+                let seedCurrency: "CAD" | "USD" = h.currency === "USD" ? "USD" : "CAD";
                 for (const sg of baselineGroups) {
                   const seedHolding = sg.holdings.find((sh) => sh.symbol === h.symbol || sh.symbol === base);
                   if (seedHolding) { seedCurrency = seedHolding.currency; break; }
@@ -931,9 +933,13 @@ export function StockProvider({ children }: { children: React.ReactNode }) {
   const rebalanceStockWeights = useCallback((holdings: PimHolding[], extraStock?: Stock, groupId?: string): PimHolding[] => {
     // Pure math lives in app/lib/rebalance.ts (unit-tested); sleeveTargetsRef is
     // read at call time exactly as before.
+    // `stocksRef`, not the `stocks` of the render that created this function: a
+    // queue of trades calls it again after an earlier trade added a name, and
+    // with the older list that name (a fund) was taken for a Core ETF and
+    // absorbed weight.
     void groupId;
-    return rebalanceHoldings(holdings, { stocks, pimBaseline, extraStock, useSeedRatios: !sleeveTargetsRef.current });
-  }, [stocks, pimBaseline]);
+    return rebalanceHoldings(holdings, { stocks: stocksRef.current, pimBaseline, extraStock, useSeedRatios: !sleeveTargetsRef.current });
+  }, [pimBaseline]);
 
   /* ─── Helper: get balanced asset class allocation for a group ─── */
   const getBalancedAlloc = useCallback((group: { profiles: Partial<Record<string, { fixedIncome: number; equity: number; alternatives: number }>> }, assetClass: "fixedIncome" | "equity" | "alternative"): number => {
