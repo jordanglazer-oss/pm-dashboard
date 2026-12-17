@@ -59,11 +59,19 @@ export function layersFacts(group: PimModelGroup, profile: PimProfileType, stock
     equity = { core, managedAlpha, stocks: Math.round((explore - managedAlpha) * 10) / 10, explore };
   }
 
-  const funds = (cls: "fixedIncome" | "alternative", share: number): LayerFund[] =>
-    group.holdings
-      .filter((h) => h.assetClass === cls && h.weightInClass > 0)
-      .map((h) => ({ symbol: h.symbol, name: h.name || h.symbol, pct: pct(h.weightInClass * share) }))
-      .sort((a, b) => b.pct - a.pct);
+  // Two share classes of one fund (DYN3361 + DYN3366) are one manager: one line.
+  const funds = (cls: "fixedIncome" | "alternative", share: number): LayerFund[] => {
+    const byName = new Map<string, { symbol: string; name: string; w: number }>();
+    for (const h of group.holdings) {
+      if (h.assetClass !== cls || !(h.weightInClass > 0)) continue;
+      const name = h.name || h.symbol;
+      const key = managerName(name).toUpperCase();
+      const seen = byName.get(key);
+      if (seen) seen.w += h.weightInClass;
+      else byName.set(key, { symbol: h.symbol, name, w: h.weightInClass });
+    }
+    return [...byName.values()].map(({ symbol, name, w }) => ({ symbol, name, pct: pct(w * share) })).sort((x, y) => y.pct - x.pct);
+  };
 
   const offered = MANDATES.filter((m) => group.profiles[m.id]);
   return {

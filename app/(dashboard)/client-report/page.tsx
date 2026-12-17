@@ -39,7 +39,7 @@ import { displayTicker } from "@/app/lib/ticker";
 import { LOOKTHROUGH_RULES, nestedBondFund, nonEquityLeaf, shareClassSaysFund, type FundFacts, type HoldingsOrigin } from "@/app/lib/lookthrough-check";
 import { LookthroughCheck } from "@/app/components/client-report/LookthroughCheck";
 import { XRayUpload } from "@/app/components/client-report/XRayUpload";
-import { LayersSlide } from "@/app/components/client-report/LayersSlide";
+import { LayersSlide, LayersSlideOriginal } from "@/app/components/client-report/LayersSlide";
 import { layersFacts, type LayersFacts } from "@/app/lib/portfolio-layers";
 import { xrayClientSide, type XRayReport } from "@/app/lib/xray-report";
 
@@ -3029,6 +3029,9 @@ function SlideDeck({
   metricsOverride: MetricsOverride;
   layers: LayersFacts | null;
 }) {
+  // Which intro slide the deck opens with; saved, so it is the same next time.
+  const { uiPrefs, setUiPref } = useStocks();
+  const intro = uiPrefs["clientreport.introSlide"] === "original" ? "original" : "detailed";
   const hostRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   // Set by slide 1 when the highlights don't fit even at the smallest
@@ -3068,7 +3071,7 @@ function SlideDeck({
   const slides: React.ReactNode[] = [];
   if (data) {
     // Intro for prospects: the approach in four layers, for this mandate.
-    if (layers) slides.push(<LayersSlide key="layers" facts={layers} />);
+    if (layers) slides.push(intro === "original" ? <LayersSlideOriginal key="layers" facts={layers} /> : <LayersSlide key="layers" facts={layers} />);
     slides.push(
       <OverviewSlide
         key="overview"
@@ -3100,6 +3103,24 @@ function SlideDeck({
 
   return (
     <div ref={hostRef} className="report-slide-host px-6">
+      {data && layers && (
+        <div className="print:hidden mx-auto mt-3 flex max-w-4xl items-center justify-center gap-2 text-xs text-slate-600">
+          <span className="font-semibold">Intro slide</span>
+          <div className="flex rounded border border-slate-300 overflow-hidden" role="group" aria-label="Intro slide version">
+            {([["detailed", "With model figures"], ["original", "Original"]] as const).map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setUiPref("clientreport.introSlide", id)}
+                aria-pressed={intro === id}
+                className={`px-2.5 h-7 font-semibold ${intro === id ? "text-white" : "bg-white text-slate-600 hover:bg-slate-50"}`}
+                style={intro === id ? { backgroundColor: RBC_NAVY } : undefined}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="print:hidden mx-auto my-3 max-w-4xl text-[11px] text-slate-500 text-center">
         {slides.length > 0 && `${slides.length} slide${slides.length === 1 ? "" : "s"} · `}16:9 (1280×720). Screenshot a
         slide straight into Prezi, or use <span className="font-semibold">Generate slide PDF</span> for

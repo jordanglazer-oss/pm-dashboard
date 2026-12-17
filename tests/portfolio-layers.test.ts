@@ -51,6 +51,14 @@ describe("layersFacts", () => {
     expect(layersFacts(group, "allEquity", []).fixedIncome.every((x) => x.pct === 0)).toBe(true);
   });
 
+  it("lists a fund held in two share classes once, at the combined weight", () => {
+    const holdings = [
+      { ...group.holdings[8], name: "ALT YIELD PLUS", symbol: "A1", weightInClass: 0.5 },
+      { ...group.holdings[8], name: "ALT YIELD PLUS USD", symbol: "A2", weightInClass: 0.5 },
+    ];
+    expect(layersFacts({ ...group, holdings }, "balanced", []).alternatives).toEqual([{ symbol: "A1", name: "ALT YIELD PLUS", pct: 6 }]);
+  });
+
   it("always adds to 100 after rounding", () => {
     const thirds = { ...group, holdings: group.holdings.filter((h) => h.assetClass === "equity").slice(0, 3).map((h, i) => ({ ...h, weightInClass: 1 / 3, bucket: (["core", "thematic", "alpha"] as const)[i] })) };
     const e = layersFacts(thirds, "balanced", []).equity!;
