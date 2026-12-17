@@ -152,14 +152,66 @@ export type ModelEffect = {
   buyAfter: number | null;
 };
 
-export type TicketCheck = { errors: string[]; warnings: string[]; effects: ModelEffect[]; ok: boolean };
+export type TicketCheck = {
+  errors: string[]; warnings: string[]; effects: ModelEffect[]; ok: boolean;
+  /** Managed Alpha sold into a fund the models already hold as Core: the weight
+   *  moves to Core, and the bucket targets move with it. */
+  intoCore: boolean;
+};
 
 const CLASS_LABEL: Record<PimAssetClass, string> = { equity: "equity", fixedIncome: "fixed income", alternative: "alternatives" };
 const BUCKET_LABEL: Record<EquityBucket, string> = { core: "Core", thematic: "Managed Alpha", alpha: "individual stocks" };
 
+/** True when `buy` is in the models and every model that holds it has it as Core. */
+function isCoreEverywhere(groups: TicketContext["groups"], buy: string, bucketOf: TicketContext["bucketOf"]): boolean {
+  const held = groups.flatMap((g) => g.holdings.filter((h) => h.assetClass === "equity" && sameName(h.symbol, buy)));
+  return held.length > 0 && held.every((h) => bucketOf(h) === "core");
+}
+
+/** Bucket targets after `moved` (a share of equity) went from Managed Alpha to Core. */
+export function shiftTargetsToCore<T extends { core: number; thematic: number }>(t: T, moved: number): T {
+  const m = Math.min(Math.max(moved, 0), t.thematic);
+  const r6 = (n: number) => parseFloat(n.toFixed(6));
+  return { ...t, core: r6(t.core + m), thematic: r6(t.thematic - m) };
+}
+
+type Pos = { symbol: string; units: number; costBasis: number };
+const scaleUnits = (p: Pos, k: number, priceCad: number): Pos => {
+  const units = p.units * k;
+  return {
+    ...p, units: parseFloat(units.toFixed(4)),
+    // Units added are bought at today's price; units removed leave the average cost alone.
+    costBasis: units > p.units && units > 0 ? parseFloat(((p.units * p.costBasis + (units - p.units) * priceCad) / units).toFixed(4)) : p.costBasis,
+  };
+};
+
+/** A book that holds no Core names (Alpha, Managed Alpha) after such a sale:
+ *  the proceeds are spread over what it still holds, so its drift is kept. */
+export function spreadProceeds<P extends Pos>(rest: P[], proceedsCad: number, priceCad: (s: string) => number): P[] {
+  const value = rest.reduce((a, p) => a + p.units * priceCad(p.symbol), 0);
+  if (!(value > 0)) return rest;
+  return rest.map((p) => ({ ...p, ...scaleUnits(p, 1 + proceedsCad / value, priceCad(p.symbol)) }));
+}
+
+/** The Core book after such a sale: the bought name takes in `intake` (the
+ *  weight that arrived ÷ the Core weight before) and the whole book is scaled
+ *  back to the same value, so the other names keep their drift. */
+export function coreBookIntake<P extends Pos>(positions: P[], buy: string, intake: number, priceCad: (s: string) => number): P[] {
+  const total = positions.reduce((a, p) => a + p.units * priceCad(p.symbol), 0);
+  const px = priceCad(buy);
+  if (!(total > 0) || !(px > 0) || !(intake > 0) || !positions.some((p) => sameName(p.symbol, buy) && p.units > 0)) return positions;
+  return positions.map((p) => {
+    const value = p.units * priceCad(p.symbol);
+    if (!(value > 0)) return p;
+    const next = (value + (sameName(p.symbol, buy) ? total * intake : 0)) / (1 + intake);
+    return { ...p, ...scaleUnits(p, next / value, priceCad(p.symbol)) };
+  });
+}
+
 export function checkTicket(t: TradeTicket, ctx: TicketContext): TicketCheck {
   const errors: string[] = [];
   const warnings: string[] = [];
+  let intoCore = false;
   const sells = filledSells(t);
   const buy = t.buyTicker.trim().toUpperCase();
   const excluded = new Set(ctx.excludedGroupIds);
@@ -185,7 +237,7 @@ export function checkTicket(t: TradeTicket, ctx: TicketContext): TicketCheck {
       buyAfter: buyIsFund && sells.length > 0 ? buyBefore + freed : null,
     };
   });
-  const done = (): TicketCheck => ({ errors, warnings, effects, ok: errors.length === 0 && !isBlankTicket(t) });
+  const done = (): TicketCheck => ({ errors, warnings, effects, intoCore, ok: errors.length === 0 && !isBlankTicket(t) });
   if (isBlankTicket(t)) return done();
 
   // ── the sold names
@@ -258,6 +310,11 @@ export function checkTicket(t: TradeTicket, ctx: TicketContext): TicketCheck {
       const buckets = [...new Set(soldHoldings.map((h) => ctx.bucketOf(h)))];
       if (buckets.length > 1) {
         errors.push(`The names sold sit in different buckets (${buckets.map((b) => BUCKET_LABEL[b]).join(" and ")}), and ${buy} can only be in one. Use Stage changes on Models.`);
+      } else if (buckets[0] === "thematic" && isCoreEverywhere(ctx.groups, buy, ctx.bucketOf)) {
+        intoCore = true;
+        const ref = effects.find((e) => e.groupId === "pim" && e.included && e.sells.length) ?? effects.find((e) => e.included && e.sells.length);
+        const moved = ref ? (ref.buyAfter ?? 0) - ref.buyBefore : 0;
+        warnings.push(`${buy} is a Core holding, so this moves ${(moved * 100).toFixed(2)}% of equity from Managed Alpha to Core${ref ? ` in ${ref.name}` : ""}. The bucket targets move with it.`);
       } else {
         const other = included.filter((g) => {
           const b = find(g, buy);

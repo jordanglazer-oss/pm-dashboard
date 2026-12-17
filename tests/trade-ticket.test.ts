@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  carriedRebalancePrice, checkQueue, checkTicket, defaultBuyCurrency, isFundCode, moveWeightToBuy, sameName, symbolCurrency, verifySaved,
+  carriedRebalancePrice, checkQueue, checkTicket, coreBookIntake, shiftTargetsToCore, spreadProceeds, defaultBuyCurrency, isFundCode, moveWeightToBuy, sameName, symbolCurrency, verifySaved,
   type TicketContext, type TradeTicket,
 } from "@/app/lib/trade-ticket";
 import { planTrade } from "@/app/lib/trade-plan";
@@ -111,7 +111,6 @@ describe("refusals", () => {
   it("names from different sleeves or buckets", () => {
     expect(err(ticket(["GRNJ", "JBND"], "XLK"))).toMatch(/different sleeves/);
     expect(err(ticket(["GRNJ", "XUS.U"], "XLK"))).toMatch(/different buckets/);
-    expect(err(ticket(["GRNJ"], "XUS.U"))).toMatch(/already held as Core/);
   });
   it("selling a sleeve's only holding with nothing bought, unless that model is unticked", () => {
     expect(err(ticket(["JBND"], ""))).toMatch(/Nothing else in that sleeve .*KPMG/);
@@ -136,4 +135,36 @@ it("verifySaved names the model that did not take the change", () => {
   const want = { groups: [group("pim", [h("XLK", 1)])] };
   expect(verifySaved(want, want, ["XLK", "GRNJ"])).toEqual([]);
   expect(verifySaved({ groups: [group("pim", [h("GRNJ", 1)])] }, want, ["XLK", "GRNJ"])).toEqual(["PIM: XLK is missing", "PIM: GRNJ is still there"]);
+});
+
+describe("Managed Alpha sold into a fund the models already hold as Core", () => {
+  it("is allowed, says so, and adds the weight to the Core holding", () => {
+    const r = checkTicket(ticket(["GRNJ", "GRNY"], "XUS.U"), ctx());
+    expect(r.ok).toBe(true);
+    expect(r.intoCore).toBe(true);
+    expect(r.warnings.join()).toMatch(/14\.00% of equity from Managed Alpha to Core in PIM/);
+    expect(r.effects.find((e) => e.groupId === "pim")!.buyAfter).toBeCloseTo(0.64);
+  });
+  it("stays refused when models disagree on the bought name's bucket, and the flag stays off otherwise", () => {
+    const c = ctx();
+    const mixed = { ...c, groups: c.groups.map((g) => (g.id === "kpmg" ? { ...g, holdings: g.holdings.map((x) => (x.symbol === "XUS.U" ? { ...x, bucket: "thematic" as const } : x)) } : g)) };
+    expect(checkTicket(ticket(["GRNJ"], "XUS.U"), mixed).errors.join()).toMatch(/already held as Core/);
+    expect(checkTicket(ticket(["GRNJ"], "XLK"), c).intoCore).toBe(false);
+  });
+  it("moves the targets, never below zero", () => {
+    expect(shiftTargetsToCore({ core: 0.6, thematic: 0.2, alpha: 0.2 }, 0.14)).toEqual({ core: 0.74, thematic: 0.06, alpha: 0.2 });
+    expect(shiftTargetsToCore({ core: 0.6, thematic: 0.1 }, 0.14)).toEqual({ core: 0.7, thematic: 0 });
+  });
+  it("sleeve books keep their value and the drift between the other names", () => {
+    const px = () => 10;
+    const val = (ps: { units: number }[]) => ps.reduce((a, p) => a + p.units * 10, 0);
+    const spread = spreadProceeds([{ symbol: "A", units: 30, costBasis: 8 }, { symbol: "B", units: 10, costBasis: 8 }], 100, px);
+    expect(val(spread)).toBeCloseTo(500);
+    expect(spread[0].units / spread[1].units).toBeCloseTo(3);
+    const core = coreBookIntake([{ symbol: "XLK", units: 20, costBasis: 8 }, { symbol: "B", units: 60, costBasis: 8 }, { symbol: "C", units: 20, costBasis: 8 }], "XLK", 0.25, px);
+    expect(val(core)).toBeCloseTo(1000);
+    expect(core[0].units).toBeCloseTo(36);
+    expect(core[0].costBasis).toBeCloseTo((20 * 8 + 16 * 10) / 36, 3);
+    expect(core[1]).toMatchObject({ units: 48, costBasis: 8 });
+  });
 });

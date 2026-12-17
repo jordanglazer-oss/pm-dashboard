@@ -37,7 +37,7 @@ import { apportionColumn, fmtPct2, sameAtDisplay } from "@/app/lib/display-weigh
 import { planTrade } from "@/app/lib/trade-plan";
 import { checkSwitches, isBlankSwitch, pricesAfterSwitches, normalizeBuyTicker, switchReachesGroup, type SwitchDraft, type SwitchKind } from "@/app/lib/rebalance-switch";
 import {
-  carriedRebalancePrice, checkQueue, checkTicket, defaultBuyCurrency, filledSells, isBlankTicket, isFundCode, moveWeightToBuy, sameName,
+  carriedRebalancePrice, checkQueue, checkTicket, coreBookIntake, shiftTargetsToCore, spreadProceeds, defaultBuyCurrency, filledSells, isBlankTicket, isFundCode, moveWeightToBuy, sameName,
   sellPct, symbolCurrency, verifySaved, type TicketSell, type TradeTicket,
 } from "@/app/lib/trade-ticket";
 import { allowedBackdates, backdateLabel, prevWeekday as prevTradingDay } from "@/app/lib/rebalance-backdate";
@@ -86,6 +86,10 @@ type QueuedTrade = {
    *  replaceOnly: the bought name only REPLACES the sold name where it is
    *  held; it is not added (at a zero weight) to models that never held it. */
   buyBucket?: "core" | "thematic";
+  /** Managed Alpha sold into a fund the models hold as Core: the name joins as
+   *  Core, the bucket targets shift, and the Alpha / Managed Alpha books spread
+   *  the proceeds over what they still hold instead of buying a Core name. */
+  intoCore?: boolean;
   buyInstrumentType?: InstrumentType;
   replaceOnly?: boolean;
 };
@@ -2499,6 +2503,27 @@ export function PimPortfolio({ groups }: Props) {
       };
     }
 
+    /** C$ price for sizing the sleeve books: the trade's own, else the live one. */
+    const bookPriceCad = (sym: string): number => {
+      const px = trade.sellSymbol && tickerEq(sym, trade.sellSymbol) ? sellPrice
+        : buyTicker && tickerEq(sym, buyTicker) ? buyPrice
+        : livePrices[sym] || boughtPxRef.current.get(sym) || 0;
+      return px * (isUsd(sym) ? tradeFx : 1);
+    };
+    if (trade.intoCore) {
+      const unpriced = new Set(positionsRef.current
+        .filter((pp) => !excludedSet.has(pp.groupId) && (pp.profile === "alpha" || pp.profile === "thematic" || pp.profile === "core"))
+        .flatMap((pp) => pp.positions.filter((x) => x.units > 0 && !(bookPriceCad(x.symbol) > 0)).map((x) => displayTicker(x.symbol))));
+      if (unpriced.size > 0) return { ok: false, error: `no price yet for ${[...unpriced].join(", ")}. Press Refresh, wait for prices, then try again.` };
+    }
+    /** Bucket targets after this trade (unchanged unless weight moved to Core). */
+    const targetsAfter = (): Pick<PimModelData, "sleeveTargets"> => {
+      const pimSold = trade.intoCore ? modelPlan.find((x) => x.groupId === "pim")?.soldHolding : undefined;
+      return originalPim.sleeveTargets && pimSold
+        ? { sleeveTargets: shiftTargetsToCore(originalPim.sleeveTargets, pimSold.weightInClass * (sellPercent / 100)) }
+        : {};
+    };
+
     type SwapPlan = {
       groupId: string;
       groupName: string;
@@ -2806,7 +2831,7 @@ export function PimPortfolio({ groups }: Props) {
             ...g,
             holdings: moveWeightToBuy(g.holdings, plan.soldHolding, {
               name: buyName.toUpperCase(), symbol: buyTicker, currency: partialBuyCurrency, assetClass: soldAC,
-              ...(trade.buyBucket ? { bucket: plan.soldHolding.bucket ?? trade.buyBucket } : {}),
+              ...(trade.intoCore ? { bucket: "core" as const } : trade.buyBucket ? { bucket: plan.soldHolding.bucket ?? trade.buyBucket } : {}),
             }, sellPercent / 100),
           };
         }
@@ -2836,7 +2861,7 @@ export function PimPortfolio({ groups }: Props) {
       const guardError = assertClassSumsSafe(originalPim.groups, updatedGroups, affectedGroupIds);
       if (guardError) return { ok: false, error: guardError };
 
-      const nextPim = { ...originalPim, groups: updatedGroups, lastUpdated: nowIso };
+      const nextPim = { ...originalPim, groups: updatedGroups, ...targetsAfter(), lastUpdated: nowIso };
       updatePimModels(nextPim, buyStockForRebalance ? [buyStockForRebalance] : undefined);
       pimModelsRef.current = nextPim;
 
@@ -2891,7 +2916,7 @@ export function PimPortfolio({ groups }: Props) {
             symbol: buyTicker,
             currency: buyCurrency,
             assetClass: plan.soldHolding.assetClass,
-            ...(trade.buyBucket ? { bucket: plan.soldHolding.bucket ?? trade.buyBucket } : {}),
+            ...(trade.intoCore ? { bucket: "core" as const } : trade.buyBucket ? { bucket: plan.soldHolding.bucket ?? trade.buyBucket } : {}),
           }),
         };
       });
@@ -2900,7 +2925,7 @@ export function PimPortfolio({ groups }: Props) {
       const guardError = assertClassSumsSafe(originalPim.groups, updatedGroups, affectedGroupIds);
       if (guardError) return { ok: false, error: guardError };
 
-      const nextPim = { ...originalPim, groups: updatedGroups, lastUpdated: nowIso };
+      const nextPim = { ...originalPim, groups: updatedGroups, ...targetsAfter(), lastUpdated: nowIso };
       updatePimModels(nextPim, buyStockForRebalance ? [buyStockForRebalance] : undefined);
       // Sync the ref so the next trade in the queue sees this update.
       pimModelsRef.current = nextPim;
@@ -3124,6 +3149,13 @@ export function PimPortfolio({ groups }: Props) {
       // with no error anywhere. Collect those groups and report them.
       const updatedPositions = currentPositions.map((pp) => {
         if (!positionGroupsToTouch.has(pp.groupId)) return pp;
+        if (trade.intoCore && pp.profile === "core") {
+          const plan = modelPlan.find((x) => x.groupId === pp.groupId);
+          const before = originalPim.groups.find((g) => g.id === pp.groupId)?.holdings
+            .filter((h) => h.assetClass === "equity" && holdingBucket(h, stocks) === "core").reduce((a, h) => a + h.weightInClass, 0) ?? 0;
+          if (!plan || !(before > 0)) return pp;
+          return { ...pp, positions: coreBookIntake(pp.positions, buyTicker, (plan.soldHolding.weightInClass * sellFraction) / before, bookPriceCad), lastUpdated: nowIso };
+        }
         const soldPos = pp.positions.find((p) => tickerEq(p.symbol, trade.sellSymbol));
         if (!soldPos || soldPos.units <= 0) {
           // The "alpha" and "core" sleeves are single-designation by
@@ -3162,6 +3194,12 @@ export function PimPortfolio({ groups }: Props) {
           ? [{ symbol: soldPos.symbol, units: remainingSoldUnits, costBasis: soldPos.costBasis }]
           : [];
         const baseList = [...withoutSold, ...carryResidualSold];
+        if (trade.intoCore && (pp.profile === "alpha" || pp.profile === "thematic")) {
+          const rest = baseList.filter((p) => p.units > 0);
+          return rest.length > 0
+            ? { ...pp, positions: spreadProceeds(baseList, proceedsCad, bookPriceCad), lastUpdated: nowIso }
+            : { ...pp, positions: baseList, cashBalance: (pp.cashBalance || 0) + proceedsCad, lastUpdated: nowIso };
+        }
         const existingBought = baseList.find((p) => tickerEq(p.symbol, buyTicker));
         let nextPositions;
         if (existingBought) {
@@ -3716,7 +3754,8 @@ export function PimPortfolio({ groups }: Props) {
             buyAssetClass: v.assetClass,
             ...(v.buy ? { buyCurrency: v.currency } : {}),
             ...(isFund ? { buyInstrumentType: v.info!.instrumentType, ...(leg ? { replaceOnly: true } : {}) } : {}),
-            ...(soldBucket === "core" || soldBucket === "thematic" ? { buyBucket: soldBucket } : {}),
+            ...(v.check.intoCore ? { buyBucket: "core" as const, intoCore: true }
+              : soldBucket === "core" || soldBucket === "thematic" ? { buyBucket: soldBucket } : {}),
           });
         } catch (e) {
           res = { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -5268,6 +5307,8 @@ export function PimPortfolio({ groups }: Props) {
                   affectedGroupIds: pimModels.groups.map((g) => g.id).filter((id) => !v.excludedGroupIds.includes(id)),
                 }).rows) {
                   if (!(row.unitsToSell > 0)) continue;
+                  // A Core name is not bought in the books that hold no Core.
+                  if (v.check.intoCore && (row.profile === "alpha" || row.profile === "thematic")) continue;
                   const key = `${row.groupId}|${row.profile}`;
                   const b = books.get(key) ?? { groupId: row.groupId, groupName: row.groupName, profile: row.profile, proceeds: 0, sold: [], units: 0 };
                   b.proceeds += row.proceedsCad;
@@ -5489,6 +5530,8 @@ export function PimPortfolio({ groups }: Props) {
               Each trade sells one or more names and can buy one name with the proceeds. A fund or ETF bought this way takes over the
               combined model weight of the funds sold, in the same bucket (Core or Managed Alpha) or sleeve, and only in models that held
               them. A stock takes the equal stock weight in every ticked model. Positions are sized from the sale proceeds at the prices you enter.
+              When the fund bought is already a Core holding, the weight moves from Managed Alpha to Core and the bucket targets move with
+              it; the Alpha and Managed Alpha books then spread the proceeds over the names they still hold.
               Selling less than 100% moves that share of the weight. With nothing bought, the proceeds stay in cash and the model weight
               goes to the Core ETFs (or to the other holdings in that fixed income or alternatives sleeve). An unticked model is left
               exactly as it is. The bought name is also marked not eligible for the models left unticked.
