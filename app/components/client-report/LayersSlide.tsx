@@ -1,5 +1,5 @@
 import { titleSerif } from "@/app/fonts";
-import { managerName, type LayerFund, type LayersFacts } from "@/app/lib/portfolio-layers";
+import type { LayersFacts } from "@/app/lib/portfolio-layers";
 
 /**
  * "Your Portfolio, Built in Layers": the intro slide shown to prospects
@@ -7,7 +7,7 @@ import { managerName, type LayerFund, type LayersFacts } from "@/app/lib/portfol
  *
  *   01 Direct     the mandate, with the one selected for this client lit
  *   02 Build      Core and Explore, at the model's split of the equity portion
- *   03 Diversify  the mandate's asset mix and the outside managers
+ *   03 Diversify  the mandate's asset mix (class totals only)
  *   04 Protect    hedging
  *
  * Two versions, chosen above the slides: `LayersSlide` (with the model's
@@ -36,7 +36,6 @@ const SERIF = titleSerif.style.fontFamily;
 const SANS = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
 const fmt = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)}%`;
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 // ── Artwork ────────────────────────────────────────────────────────────────
 
@@ -181,31 +180,13 @@ const Divider = ({ color, height = "64%" }: { color: string; height?: string | n
   <div style={{ width: 1, height, background: color, flexShrink: 0 }} />
 );
 
-/** An asset class with its share of the portfolio and the managers behind it. */
-function MixColumn({ label, pct, funds, note, grow = 1.3, width }: { label: string; pct: number; funds?: LayerFund[]; note?: string; grow?: number; width?: number }) {
-  const shown = (funds ?? []).slice(0, 3);
-  const more = (funds ?? []).length - shown.length;
-  // One or two funds have room for a second line each; three take one line.
-  const nameStyle: React.CSSProperties =
-    shown.length <= 2
-      ? { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", lineHeight: 1.25, marginBottom: 3 }
-      : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+/** An asset class and its share of the portfolio. Nothing about what is held inside it. */
+function MixTile({ label, pct, note }: { label: string; pct: number; note?: string }) {
   return (
-    <div style={{ flex: width ? `0 0 ${width}px` : grow, boxSizing: "border-box", minWidth: 0, background: "rgba(255,255,255,0.62)", border: `1px solid ${SKY_DEEP}`, padding: "8px 12px", alignSelf: "stretch" }}>
-      <div style={{ display: "flex", flexDirection: width ? "column" : "row", alignItems: "baseline", justifyContent: "space-between", gap: width ? 5 : 8 }}>
-        <span className="uppercase" style={{ color: NAVY, fontSize: 10.5, letterSpacing: "0.12em", fontWeight: 600, whiteSpace: "nowrap" }}>{label}</span>
-        <span style={{ fontFamily: SERIF, color: NAVY, fontSize: 22, lineHeight: 1 }}>{fmt(pct)}</span>
-      </div>
-      <div style={{ marginTop: 6, fontSize: 11, color: INK, lineHeight: 1.4 }}>
-        {note && <div style={{ color: MUTED }}>{note}</div>}
-        {shown.map((f) => (
-          <div key={f.symbol} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-            <span style={nameStyle}>{managerName(f.name)}</span>
-            <span style={{ color: MUTED, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{fmt(f.pct)}</span>
-          </div>
-        ))}
-        {more > 0 && <div style={{ color: MUTED }}>+ {more} more</div>}
-      </div>
+    <div style={{ flex: 1, minWidth: 0, boxSizing: "border-box", background: "rgba(255,255,255,0.62)", border: `1px solid ${SKY_DEEP}`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6 }}>
+      <span style={{ fontFamily: SERIF, color: NAVY, fontSize: 30, lineHeight: 1 }}>{fmt(pct)}</span>
+      <span className="uppercase" style={{ color: NAVY, fontSize: 10.5, letterSpacing: "0.14em", fontWeight: 600, whiteSpace: "nowrap" }}>{label}</span>
+      {note && <span style={{ color: MUTED, fontSize: 11 }}>{note}</span>}
     </div>
   );
 }
@@ -312,10 +293,10 @@ function MandateLayer({ height, mandates }: { height: number; mandates: LayersFa
 
 // ── The detailed version: this mandate's model figures ─────────────────────
 
-const H: Heights = { mandate: 124, build: 158, mix: 130, protect: 64 };
+const H: Heights = { mandate: 132, build: 154, mix: 120, protect: 70 };
 
 export function LayersSlide({ facts }: { facts: LayersFacts }) {
-  const { equity, counts, mix } = facts;
+  const { equity, mix } = facts;
   return (
     <Frame
       h={H}
@@ -336,10 +317,7 @@ export function LayersSlide({ facts }: { facts: LayersFacts }) {
                   {equity && <span style={{ fontFamily: SERIF, color: NAVY, fontSize: 28, lineHeight: 1 }}>{fmt(equity.core)}</span>}
                 </div>
                 <div style={{ marginTop: 4 }}><Eyebrow>Market exposure (beta)</Eyebrow></div>
-                <div style={{ fontSize: 12, color: INK, marginTop: 5 }}>
-                  {counts.core > 0 ? `${plural(counts.core, "index ETF", "index ETFs")}` : "Index ETFs"}
-                </div>
-                <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>Index selection · Currency management · Tax optimization</div>
+                <div style={{ fontSize: 12, color: INK, marginTop: 7 }}>Index selection · Currency management · Tax optimization</div>
               </div>
             </div>
 
@@ -357,22 +335,7 @@ export function LayersSlide({ facts }: { facts: LayersFacts }) {
                   {equity && <span style={{ fontFamily: SERIF, color: GOLD, fontSize: 28, lineHeight: 1 }}>{fmt(equity.explore)}</span>}
                 </div>
                 <div style={{ marginTop: 4 }}><Eyebrow>Seeking added value (alpha)</Eyebrow></div>
-                {equity && (
-                  <div style={{ fontSize: 12, color: INK, marginTop: 5, whiteSpace: "nowrap" }}>
-                    {equity.managedAlpha > 0 && (
-                      <div>
-                        Managed Alpha <b>{fmt(equity.managedAlpha)}</b>
-                        <span style={{ color: MUTED }}> ({plural(counts.managedAlpha, "manager", "managers")})</span>
-                      </div>
-                    )}
-                    {equity.stocks > 0 && (
-                      <div>
-                        Individual stocks <b>{fmt(equity.stocks)}</b>
-                        <span style={{ color: MUTED }}> ({counts.stocks})</span>
-                      </div>
-                    )}
-                  </div>
-                )}
+                <div style={{ fontSize: 12, color: INK, marginTop: 7 }}>External managers · Individual stocks</div>
                 <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>DFW Portfolio Scoring System · AI idea &amp; trend identification · Research</div>
               </div>
             </div>
@@ -384,8 +347,7 @@ export function LayersSlide({ facts }: { facts: LayersFacts }) {
               <span className="uppercase" style={{ fontSize: 9.5, letterSpacing: "0.16em", color: MUTED, flexShrink: 0 }}>Share of equities · model weights</span>
               <div style={{ display: "flex", flex: 1, height: 8, border: `1px solid ${RULE}` }}>
                 <div style={{ width: `${equity.core}%`, background: NAVY }} />
-                <div style={{ width: `${equity.managedAlpha}%`, background: GOLD }} />
-                <div style={{ flex: 1, background: GOLD_BAND }} />
+                <div style={{ flex: 1, background: GOLD }} />
               </div>
               <span style={{ fontSize: 10.5, color: MUTED, flexShrink: 0 }}>RBC Dominion Securities · RBC Capital Markets · J.P. Morgan</span>
             </div>
@@ -402,10 +364,10 @@ export function LayersSlide({ facts }: { facts: LayersFacts }) {
           <div style={{ marginTop: 5 }}><Eyebrow>Diversified across asset classes &amp; managers</Eyebrow></div>
         </div>
         <div style={{ display: "flex", gap: 8, flex: 1, minWidth: 0, padding: "10px 14px 10px 0", alignSelf: "stretch", boxSizing: "border-box" }}>
-          <MixColumn label="Equity" pct={mix.equity} note="Core & Explore" width={104} />
-          {mix.fixedIncome > 0 && <MixColumn label="Fixed income" pct={mix.fixedIncome} funds={facts.fixedIncome} />}
-          {mix.alternatives > 0 && <MixColumn label="Alternatives" pct={mix.alternatives} funds={facts.alternatives} />}
-          {mix.cash > 0 && <MixColumn label="Cash" pct={mix.cash} grow={0.5} />}
+          <MixTile label="Equity" pct={mix.equity} note="Core & Explore" />
+          {mix.fixedIncome > 0 && <MixTile label="Fixed income" pct={mix.fixedIncome} />}
+          {mix.alternatives > 0 && <MixTile label="Alternatives" pct={mix.alternatives} />}
+          {mix.cash > 0 && <MixTile label="Cash" pct={mix.cash} />}
         </div>
       </Slab>
 
